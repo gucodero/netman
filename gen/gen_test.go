@@ -84,8 +84,8 @@ func TestExamplesUpToDate(t *testing.T) {
 			t.Errorf("%s is %s; run go generate ./examples/... or go test ./gen -update", s.Path, s.Status)
 		}
 	}
-	if len(statuses) != 4 {
-		t.Errorf("want the files of tagman, newman (2) and netman, got %v", statuses)
+	if len(statuses) != 5 {
+		t.Errorf("want the files of tagman, newman (2) and netman (2), got %v", statuses)
 	}
 }
 
@@ -104,7 +104,7 @@ func TestStale(t *testing.T) {
 	if !res.OK() {
 		t.Fatal(res.Diagnostics.Format(src))
 	}
-	if len(res.Files) != 4 || !strings.Contains(string(res.Files[3].Source), "func serve() int") {
+	if len(res.Files) != 5 || !strings.Contains(string(res.Files[3].Source), "func serve() int") {
 		t.Errorf("files: %v", res.Files)
 	}
 }
@@ -149,4 +149,48 @@ func TestParams(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("go test in testdata/params: %v\n%s", err, out)
 	}
+}
+
+// TestOpenAPI compares the openapi.json of a fixture with every shape of
+// type and rule with openapi.golden, and checks that each $ref resolves.
+func TestOpenAPI(t *testing.T) {
+	dir := fixture("openapi")
+	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.OK() {
+		t.Fatal(res.Diagnostics.Format(dir))
+	}
+	var spec []byte
+	for _, f := range res.Files {
+		if filepath.Base(f.Path) == "openapi.json" {
+			spec = f.Source
+		}
+	}
+	golden(t, filepath.Join(dir, "openapi.golden"), string(spec))
+	var doc map[string]any
+	if err := json.Unmarshal(spec, &doc); err != nil {
+		t.Fatal(err)
+	}
+	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			if r, ok := v["$ref"].(string); ok {
+				if _, found := schemas[strings.TrimPrefix(r, "#/components/schemas/")]; !found {
+					t.Errorf("$ref %s does not resolve", r)
+				}
+			}
+			for _, x := range v {
+				walk(x)
+			}
+		case []any:
+			for _, x := range v {
+				walk(x)
+			}
+		}
+	}
+	walk(doc)
 }

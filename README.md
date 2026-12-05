@@ -6,10 +6,10 @@ services, repositories y guards, con la inyección de dependencias de
 [tagman](https://github.com/gucodero/tagman). Todo se genera al compilar: sin
 reflection en runtime.
 
-> **Estado: v0.1 en construcción.** Ya están el runtime (errores, binding y
-> servidor) y el [generador](#generador) (rutas, binding, validación, guards y
-> `serve()`), según el [diseño](doc/diseno-generadores.md). Faltan OpenAPI, el
-> cliente tipado, `inspect`, `init` y `dev`.
+> **Estado: en construcción.** Ya están el runtime (errores, binding y
+> servidor) y el [generador](#generador) (rutas, binding, validación, guards,
+> `serve()` y [OpenAPI](#openapi)), según el [diseño](doc/diseno-generadores.md).
+> Faltan el cliente tipado, `inspect`, `init` y `dev`.
 
 ## Cómo se ve
 
@@ -121,8 +121,8 @@ El paquete `netman` es lo que usan los handlers y el código generado:
 (los `Validate`), newman (el contenedor) y netman (las rutas), cada uno
 viendo lo que generaron los anteriores. Compila el resultado una sola vez y
 escribe los archivos solo si todo está bien: `tagman_gen.go`,
-`newman_gen.go`, `newman_structs_gen.go` y `netman_gen.go`, que va junto a
-`NewmanScope`. Un archivo que ya tiene lo que netman generaría no se
+`newman_gen.go`, `newman_structs_gen.go`, y `netman_gen.go` y `openapi.json`,
+que van junto a `NewmanScope`. Un archivo que ya tiene lo que netman generaría no se
 reescribe. El ejemplo completo está en [examples/basic](examples/basic).
 
 ### newman.yaml
@@ -184,6 +184,34 @@ struct (`struct{}` si no lee nada) y `Out` se responde como JSON.
   responder: una transacción del scope se confirma o se deshace antes de que
   el cliente vea la respuesta.
 
+### OpenAPI
+
+`openapi.json` describe la API en OpenAPI 3.1 y se versiona en el repo:
+`netman -check` en CI falla si quedó desactualizado.
+
+- Cada ruta es una operación: `operationId` es `ControllerMétodo`, el tag es el
+  controller sin `Controller`, y el comentario del handler da `summary` (su
+  primera oración) y `description`.
+- Los parámetros, el cuerpo y la respuesta llevan el esquema de su tipo Go como
+  lo escribe `encoding/json`: nombres de los tags `json`, campos embebidos
+  promovidos, punteros que admiten `null`, `time.Time` como `date-time`,
+  `[]byte` en base64. Cada struct con nombre es un componente.
+- Las respuestas de error (400, 413, 415, 422 y `default`) usan el esquema
+  `Problem`.
+- Las reglas de tagman pasan a JSON Schema:
+
+| Regla de tagman | JSON Schema |
+|---|---|
+| `required` | en `required` del objeto; strings con `minLength: 1`, slices con `minItems: 1` |
+| `min`, `max`, `len` | `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`/`maxItems` o `minProperties`/`maxProperties` según el tipo |
+| `gt`, `gte`, `lt`, `lte` | `exclusiveMinimum`, `minimum`, `exclusiveMaximum`, `maximum` |
+| `eq`, `ne`, `oneof` | `const`, `not: {const}`, `enum` |
+| `email`, `url`, `uuid`, `ip` | `format`: `email`, `uri`, `uuid`, `ipv4`/`ipv6` |
+| `alpha`, `alphanum`, `numeric`, `lowercase`, `uppercase`, `contains`, `startswith`, `endswith` | `pattern` |
+| `dive` | las reglas siguientes van en `items` o `additionalProperties` |
+| `omitempty` | `anyOf` entre el valor vacío y las reglas |
+| regla propia | `x-tagman-rules: [{"rule": "cuit"}]` |
+
 Una app de netman no declara `NewmanApplication` (NT004): su entrada es
 `serve()`. Los identificadores `serve` y los que empiezan con `netman` están
 reservados en el paquete de `main`.
@@ -222,7 +250,9 @@ err = res.Write()      // o res.Check(), como -check
 
 - La configuración del servidor es la de `netman.Config{}` (puerto de `$PORT`
   o `:8080`).
-- Todavía no hay middleware por ruta, OpenAPI ni cliente tipado.
+- Todavía no hay middleware por ruta ni cliente tipado.
+- `info` de `openapi.json` lleva el nombre del paquete de `main` como título y
+  la versión `0.0.0`.
 - netman corre desde el directorio del paquete de `main`, como hace
   `//go:generate`: en la primera generación, ahí declara `serve` para que
   `main` compile antes de que exista `netman_gen.go`.

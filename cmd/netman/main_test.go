@@ -30,7 +30,7 @@ func TestCheckJSON(t *testing.T) {
 		t.Fatalf("exit %d: %s%s", code, stdout.String(), stderr.String())
 	}
 	var out jsonOutcome
-	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || !out.OK || out.Version != 1 || len(out.Files) != 4 {
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || !out.OK || out.Version != 1 || len(out.Files) != 5 {
 		t.Errorf("%v: %s", err, stdout.String())
 	}
 

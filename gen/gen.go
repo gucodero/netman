@@ -29,6 +29,7 @@ import (
 	"github.com/gucodero/netman/internal/analysis"
 	"github.com/gucodero/netman/internal/codegen"
 	"github.com/gucodero/netman/internal/diag"
+	"github.com/gucodero/netman/internal/openapi"
 )
 
 // Config configures a run.
@@ -58,7 +59,8 @@ type File struct {
 // Result is the outcome of a run. When there are errors, only Diagnostics
 // is set.
 type Result struct {
-	// Files are those of tagman, newman and netman, in that order.
+	// Files are those of tagman, newman and netman (netman_gen.go and
+	// openapi.json), in that order.
 	Files []File
 	// Diagnostics are those of the three generators, errors and warnings,
 	// sorted by position.
@@ -138,7 +140,11 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 		return nil, err
 	}
 	path := filepath.Join(filepath.Dir(nres.Path), analysis.Filename)
-	files := []File{{Path: path, Source: src}}
+	spec, err := openapi.Generate(prog, tres.Program, openapi.Info{Title: pathBase(nres.Program.Package), Version: "0.0.0"})
+	if err != nil {
+		return nil, err
+	}
+	files := []File{{Path: path, Source: src}, {Path: filepath.Join(filepath.Dir(path), openapi.Filename), Source: spec}}
 	for _, f := range own.netman {
 		if f != path {
 			files = append(files, File{Path: f}) // stale: in another package
@@ -167,6 +173,8 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	res.Diagnostics = sorted(diags)
 	return res, nil
 }
+
+func pathBase(path string) string { return path[strings.LastIndexByte(path, '/')+1:] }
 
 func failed(diags Diagnostics) *Result { return &Result{Diagnostics: sorted(diags)} }
 
@@ -266,6 +274,7 @@ func verify(ctx context.Context, cfg Config, tags string, files []File) (Diagnos
 	}
 	for _, f := range files {
 		switch {
+		case filepath.Ext(f.Path) != ".go":
 		case f.Source != nil:
 			overlay[f.Path] = f.Source
 		default:
