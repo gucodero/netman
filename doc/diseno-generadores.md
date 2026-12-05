@@ -1,0 +1,184 @@
+# Diseño: netman sobre newman y tagman
+
+> Diseño acordado el 2026-12-05, todavía sin implementar. Primer paso de netman: lo que newman y tagman
+> tienen que exponer para que `netman generate` los use como librerías.
+
+## Lo que necesita netman
+
+`go generate` con netman corre tres generadores en orden: tagman (métodos
+`Validate`), newman (contenedor) y netman (rutas, binding, `serve()` y
+OpenAPI). Hoy newman y tagman solo existen como comandos, y eso no alcanza:
+
+1. **Encadenar en memoria.** newman tiene que ver los `tagman_gen.go` nuevos y
+   netman los dos anteriores, sin escribir nada entre pasos: si un paso falla
+   no se escribe ningún archivo, y `-check` compara los tres juntos.
+2. **Saber qué se generó.** netman llama a los módulos de newman desde su
+   código (necesita los nombres de los accesores) y arma el `openapi.json` con
+   las reglas de tagman (`min`, `max`, `email`, `oneof`…).
+3. **Diagnósticos uniformes.** `netman -json` junta los NMxxx, TMxxx y los
+   suyos (NTxxx) en una sola lista con la misma forma.
+4. **Cancelar.** `netman dev` aborta una generación en curso cuando cambia otro
+   archivo.
+
+Correr en el mismo proceso no trae problemas de versiones: `go run
+github.com/gucodero/netman/cmd/netman` usa la lista de módulos del proyecto,
+así que el generador de tagman que corre es el de la misma versión que el
+runtime de tagman que compila el proyecto.
+
+## 1. Paquete `gen` en newman y tagman
+
+`github.com/gucodero/newman/gen` y `github.com/gucodero/tagman/gen`, con la
+misma forma. Lo que hoy está en `internal/generator` pasa a este paquete; los
+comandos quedan como una capa fina sobre él.
+
+```go
+package gen
+
+type Config struct {
+	Dir      string
+	Patterns []string
+	Tags     []string            // se suman a los de GOFLAGS
+	Overlay  map[string][]byte   // archivos de pasos anteriores, aún sin escribir
+	NoVerify bool                // quien orquesta verifica una sola vez al final
+}
+
+func Run(ctx context.Context, cfg Config) (*Result, error)
+
+type Result struct {
+	Files       []File       // ruta, contenido (nil: se borra) y estado
+	Diagnostics []Diagnostic // también las advertencias
+	Program     *Program     // qué se generó; nil si hay errores
+}
+
+func (r *Result) OK() bool                    // sin errores
+func (r *Result) Overlay() map[string][]byte  // Files listo para el paso siguiente
+func (r *Result) Check() ([]FileStatus, error)
+func (r *Result) Write() error                // atómico; no toca lo que no cambió
+
+type Diagnostic struct { // misma forma JSON en los dos, la de newman -json
+	File     string   `json:"file,omitempty"`
+	Line     int      `json:"line,omitempty"`
+	Column   int      `json:"column,omitempty"`
+	Severity string   `json:"severity"` // error | warning
+	Code     string   `json:"code"`
+	Message  string   `json:"message"`
+	Details  []string `json:"details,omitempty"`
+	Doc      string   `json:"doc"`
+}
+```
+
+- **Errores:** `Run` devuelve `error` solo por fallas del entorno (no está
+  `go`, se canceló el contexto); los problemas del código del usuario van en
+  `Diagnostics`. Hoy los dos los mezclan en el `error`.
+- **`Program` de newman:** el que ya imprime `-inspect`, con un campo nuevo por
+  módulo, `Accessor`: la expresión que lo obtiene (`newmanInstance.dbSingleton()`
+  o `s.usersControllerScoped()`). Así netman no adivina nombres.
+- **`Program` de tagman:** los structs con `Validate` y, por campo, su ruta
+  JSON, sus reglas con argumentos y si valida elementos o un valor anidado. De
+  ahí sale el esquema de OpenAPI.
+- **tagman `-json`** (pendiente desde v0.1.0) se implementa sobre esto, con el
+  mismo formato que `newman -json`.
+
+## 2. `netman generate`, paso a paso
+
+```
+tagman.Run(NoVerify)                       → overlay A
+newman.Run(Overlay: A, NoVerify)           → overlay A+B, Program de newman
+netman: análisis (con A+B) + codegen       → overlay A+B+C
+verificación única: compila con A+B+C      → TM901 / NM901 / NT901 según el archivo
+Write() de los tres, o Check() con -check
+```
+
+- Una sola verificación en vez de tres (cada una cuesta ~0,1–0,2 s).
+- **Archivos propios desactualizados:** newman deja de usar el build tag
+  `newmangen` y, como tagman, ignora sus `newman_gen.go` con un overlay. Así
+  ningún paso depende de tags y un archivo viejo de un paso no rompe al
+  siguiente.
+- Cada herramienta sigue funcionando sola y genera exactamente lo mismo que
+  dentro de netman: `newman -check` en CI no se contradice con `netman -check`.
+
+## 3. Cómo netman usa el contenedor
+
+- **Controllers, services, repositories y guards son módulos de newman**
+  desde structs: `netman init` escribe un `newman.yaml` con
+  `structs: ["*Controller", "*Service", "*Repository", "*Guard"]`, y
+  `lifetime: auto` decide si cada uno es singleton o uno por petición.
+- **`NewmanScope` lo declara el usuario** en `main.go` (lo escribe `netman
+  init`): `func NewmanScope(ctx context.Context, r *http.Request) {}`. netman
+  lee sus parámetros en el `Program` de newman y acepta solo esos dos tipos
+  (otro parámetro es un diagnóstico NT con la explicación).
+- **`serve()`** (en `netman_gen.go`, paquete `main`) abre un scope por
+  petición con `newmanBeginScope(r.Context(), r)`, obtiene el controller con su
+  `Accessor`, hace el binding, llama a `Validate`, al handler, y cierra el
+  scope con `End(err)`.
+- **Sin `NewmanApplication`** en una app de netman: el punto de entrada es
+  `serve()`. Para eso newman genera además `newmanStart()` (construye los
+  singletons `eager`) y `newmanStop()` (cierra los singletons), y `runApp` pasa
+  a usarlos. netman rechaza un `NewmanApplication` con un diagnóstico.
+- **Pruebas:** el cliente tipado de netman usa los `newmanReplace` que newman
+  ya genera para sustituir módulos.
+
+## 4. Errores de validación en la respuesta
+
+netman responde 422 con `application/problem+json` (RFC 9457) y un error por
+campo:
+
+```json
+{
+  "type": "https://netman.dev/problems/validation",
+  "title": "Invalid request",
+  "status": 422,
+  "errors": [
+    {"in": "body",  "pointer": "#/contacts/1/phone", "rule": "required", "detail": "is required"},
+    {"in": "query", "name": "limit", "rule": "max", "params": ["100"], "detail": "must be at most 100"}
+  ]
+}
+```
+
+Para el `pointer` netman necesita la ruta por segmentos: hoy `FieldError.Path`
+es un string (`contacts[1].phone`, `labels[x]`), y una clave de mapa con `.` o
+`]` no se puede separar sin ambigüedad. En tagman v0.2.0:
+
+- `FieldError.Path` pasa a ser `tagman.Path`, una lista de segmentos (campo,
+  índice o clave): `Path.String()` da el texto de hoy y `Path.Pointer()` el
+  JSON Pointer;
+- `FieldError` y `Errors` se serializan a JSON con `path`, `pointer`, `rule`,
+  `params` y `message`.
+
+Rompe el código generado por v0.1.0 (se regenera con `go generate`), y el
+costo se paga solo cuando un campo falla: validar un valor correcto sigue sin
+reservar memoria.
+
+En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
+`Body` es el cuerpo y los demás llevan su tag (`path`, `query`, `header`,
+`cookie`), que también da el `name` del error.
+
+## 5. OpenAPI desde las reglas
+
+| Regla de tagman | JSON Schema |
+|---|---|
+| `required` | en `required` del objeto; strings con `minLength: 1`, slices con `minItems: 1` |
+| `min`, `max`, `len` | `minimum`/`maximum`, `minLength`/`maxLength` o `minItems`/`maxItems` según el tipo |
+| `gt`, `lt`, `gte`, `lte` | `exclusiveMinimum`, `exclusiveMaximum`, `minimum`, `maximum` |
+| `oneof` | `enum` |
+| `email`, `url`, `uuid`, `ip` | `format`: `email`, `uri`, `uuid`, `ipv4`/`ipv6` (`ip` → `anyOf`) |
+| `alpha`, `alphanum`, `numeric`, `lowercase`… | `pattern` |
+| regla propia | `x-tagman-rules: [{"rule": "cuit"}]` |
+
+## 6. Orden de trabajo
+
+1. **tagman v0.2.0:** paquete `gen`, `-json`, `Program` y segmentos de ruta.
+2. **newman v0.6.0:** paquete `gen`, `Accessor` en el `Program`, overlay en vez
+   del tag `newmangen`, `newmanStart`/`newmanStop`.
+3. **netman v0.1.0:** análisis de controllers y rutas, binding, `serve()`,
+   errores RFC 9457, `generate` con `-check` y `-json`. Después OpenAPI, el
+   cliente tipado, `inspect`, `init` y `dev`.
+
+## Decisiones tomadas
+
+- **`FieldError.Path` como segmentos** (sección 4), con el cambio incompatible
+  en tagman v0.2.0 (implementado en gucodero/tagman#4).
+- **Sin `NewmanApplication` en apps de netman** (sección 3): `serve()` es la
+  entrada, y newman genera `newmanStart`/`newmanStop`.
+- **El paquete se llama `gen`** y no va en la raíz del módulo, para que el
+  runtime que importa cada proyecto no arrastre `go/packages`.
