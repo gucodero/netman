@@ -1,4 +1,4 @@
-# netman
+<h1 align="center"><img src="doc/gopher-logo.svg" alt="netman" width="200"></h1>
 
 Framework para APIs REST en Go inspirado en NestJS y Angular: controllers,
 services, repositories y guards, con la inyección de dependencias de
@@ -50,6 +50,8 @@ Esa línea corre tagman, newman y el generador de netman, en ese orden. Cada
 herramienta se puede usar sola.
 
 ## Decisiones
+
+<img src="doc/gopher.svg" alt="El gopher de netman: un cartero con bolso y un sobre 200" width="150" align="right">
 
 - **Una sola forma de hacer cada cosa.** El generador rechaza las demás con un
   error que explica la forma correcta.
