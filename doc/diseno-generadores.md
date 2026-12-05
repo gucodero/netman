@@ -125,9 +125,10 @@ campo:
 
 ```json
 {
-  "type": "https://netman.dev/problems/validation",
-  "title": "Invalid request",
+  "type": "about:blank",
+  "title": "Unprocessable Entity",
   "status": 422,
+  "detail": "the request has invalid values",
   "errors": [
     {"in": "body",  "pointer": "#/contacts/1/phone", "rule": "required", "detail": "is required"},
     {"in": "query", "name": "limit", "rule": "max", "params": ["100"], "detail": "must be at most 100"}

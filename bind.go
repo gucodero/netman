@@ -1,0 +1,121 @@
+package netman
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"strings"
+)
+
+// DecodeJSON reads the body of r into v, strictly: it must be JSON (by its
+// Content-Type), hold one value, and name no field that v lacks. Its
+// failures are Problems: 415 for another media type, 413 past the body
+// limit of the server, and 400 for malformed JSON or a value of the wrong
+// type. Generated code calls it.
+func DecodeJSON(r *http.Request, v any) error {
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		mt, _, err := mime.ParseMediaType(ct)
+		if err != nil || mt != "application/json" && !strings.HasSuffix(mt, "+json") {
+			return NewProblem(http.StatusUnsupportedMediaType, "the body must be JSON, with Content-Type application/json")
+		}
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return jsonProblem(err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return jsonProblem(err)
+		}
+		return BadRequest("the body must hold one JSON value")
+	}
+	return nil
+}
+
+// jsonProblem explains an error of encoding/json to the client.
+func jsonProblem(err error) *Problem {
+	var (
+		tooLarge *http.MaxBytesError
+		syntax   *json.SyntaxError
+		typ      *json.UnmarshalTypeError
+	)
+	switch {
+	case errors.As(err, &tooLarge):
+		return NewProblem(http.StatusRequestEntityTooLarge, "the body is larger than %d bytes", tooLarge.Limit)
+	case errors.Is(err, io.EOF):
+		return BadRequest("the body is empty; it must be JSON")
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return BadRequest("the body ends before its JSON value does")
+	case errors.As(err, &syntax):
+		return BadRequest("the body is not valid JSON at byte %d", syntax.Offset)
+	case errors.As(err, &typ):
+		p := BadRequest("the body has a value of the wrong type")
+		p.Errors = []InvalidParam{{In: "body", Pointer: "#/" + strings.ReplaceAll(typ.Field, ".", "/"), Detail: "must be " + jsonKind(typ.Type.Kind().String())}}
+		return p
+	case strings.HasPrefix(err.Error(), "json: unknown field "):
+		field := strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`)
+		p := BadRequest("the body has a field that the request does not take")
+		p.Errors = []InvalidParam{{In: "body", Pointer: "#/" + field, Detail: "is not a field of the request"}}
+		return p
+	}
+	return BadRequest("the body is not valid JSON").WithCause(err)
+}
+
+// jsonKind names a reflect.Kind as JSON would.
+func jsonKind(kind string) string {
+	switch {
+	case strings.HasPrefix(kind, "int"), strings.HasPrefix(kind, "uint"):
+		return "an integer"
+	case strings.HasPrefix(kind, "float"):
+		return "a number"
+	case kind == "bool":
+		return "true or false"
+	case kind == "string":
+		return "a string"
+	case kind == "slice", kind == "array":
+		return "an array"
+	}
+	return "an object"
+}
+
+// WriteJSON writes v as the JSON body of a response with status. Generated
+// code calls it.
+func WriteJSON(w http.ResponseWriter, status int, v any) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return fmt.Errorf("netman: encoding the response: %w", err)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, err := w.Write(buf.Bytes())
+	return err
+}
+
+// WriteError writes err as a problem: a *Problem with its status, and any
+// other error as a 500 without details. The log of the request records the
+// error of a 5xx. Generated code calls it.
+func WriteError(w http.ResponseWriter, r *http.Request, err error) {
+	var p *Problem
+	if !errors.As(err, &p) {
+		p = &Problem{Status: http.StatusInternalServerError, Cause: err}
+	}
+	if p.Status >= 500 {
+		failed(r, err)
+	}
+	body, mErr := json.Marshal(p)
+	if mErr != nil {
+		body = []byte(`{"type":"about:blank","title":"Internal Server Error","status":500}`)
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(p.Status)
+	_, _ = w.Write(append(body, '\n'))
+}
