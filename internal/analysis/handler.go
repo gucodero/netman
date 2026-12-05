@@ -19,7 +19,7 @@ import (
 
 // handler checks a method with directives and adds its route.
 func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDecl, dirs []directive) {
-	r := &Route{Pos: a.fset.Position(fd.Name.Pos()), Handler: fd.Name.Name, Status: http.StatusOK}
+	r := &Route{Pos: a.fset.Position(fd.Name.Pos()), Handler: fd.Name.Name, Status: http.StatusOK, Doc: strings.TrimSpace(fd.Doc.Text())}
 	var statusSet bool
 	var guards []directive
 	ok := true

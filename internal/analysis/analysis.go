@@ -80,6 +80,8 @@ type Route struct {
 	Out          types.Type
 	Status       int
 	Guards       []Access
+	// Doc is the doc comment of the handler, without its directives.
+	Doc string
 }
 
 // Access is how the output package reaches a module of newman:
