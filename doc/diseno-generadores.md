@@ -139,11 +139,11 @@ Para el `pointer` netman necesita la ruta por segmentos: hoy `FieldError.Path`
 es un string (`contacts[1].phone`, `labels[x]`), y una clave de mapa con `.` o
 `]` no se puede separar sin ambigüedad. En tagman v0.2.0:
 
-- `FieldError` guarda los segmentos (`[]tagman.Segment`: nombre, índice o
-  clave) y `Path` queda como método que da el string de hoy;
-- `FieldError.Pointer()` da el JSON Pointer;
-- `FieldError` y `Errors` implementan `json.Marshaler` con `path`, `pointer`,
-  `rule`, `params` y `message`.
+- `FieldError.Path` pasa a ser `tagman.Path`, una lista de segmentos (campo,
+  índice o clave): `Path.String()` da el texto de hoy y `Path.Pointer()` el
+  JSON Pointer;
+- `FieldError` y `Errors` se serializan a JSON con `path`, `pointer`, `rule`,
+  `params` y `message`.
 
 Rompe el código generado por v0.1.0 (se regenera con `go generate`), y el
 costo se paga solo cuando un campo falla: validar un valor correcto sigue sin
@@ -176,8 +176,8 @@ En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
 
 ## Decisiones tomadas
 
-- **Segmentos en `FieldError`** (sección 4), con el cambio incompatible en
-  tagman v0.2.0.
+- **`FieldError.Path` como segmentos** (sección 4), con el cambio incompatible
+  en tagman v0.2.0 (implementado en gucodero/tagman#4).
 - **Sin `NewmanApplication` en apps de netman** (sección 3): `serve()` es la
   entrada, y newman genera `newmanStart`/`newmanStop`.
 - **El paquete se llama `gen`** y no va en la raíz del módulo, para que el
