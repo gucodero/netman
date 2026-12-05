@@ -1,0 +1,135 @@
+package netman
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+	"time"
+)
+
+// Middleware wraps a handler: it runs code before and after the requests
+// that reach it, or answers them itself.
+type Middleware func(http.Handler) http.Handler
+
+// Handler wraps h with what every request of netman goes through, outermost
+// first: a request ID, the log of the request, recovering from a panic as a
+// 500, and the limit of the body. Serve applies it; it is exported for tests
+// and other servers.
+func Handler(cfg Config, h http.Handler) http.Handler {
+	cfg = cfg.withDefaults()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		st := &requestState{id: requestID(r)}
+		r = r.WithContext(context.WithValue(r.Context(), stateKey{}, st))
+		w.Header().Set("X-Request-ID", st.id)
+		rec := &recorder{ResponseWriter: w}
+		if cfg.MaxBodyBytes > 0 {
+			r.Body = http.MaxBytesReader(rec, r.Body, cfg.MaxBodyBytes)
+		}
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				st.err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+				if !rec.wrote {
+					WriteError(rec, r, errors.New("panic"))
+				}
+			}
+			level := slog.LevelInfo
+			attrs := []slog.Attr{
+				slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Int("status", rec.status()),
+				slog.Duration("duration", time.Since(start)), slog.Int64("bytes", rec.bytes), slog.String("id", st.id),
+			}
+			if st.err != nil {
+				level = slog.LevelError
+				attrs = append(attrs, slog.String("err", st.err.Error()))
+			}
+			cfg.Logger.LogAttrs(r.Context(), level, "request", attrs...)
+		}()
+		h.ServeHTTP(rec, r)
+	})
+}
+
+type stateKey struct{}
+
+// requestState is what the log of a request needs from inside it.
+type requestState struct {
+	id  string
+	err error // the error behind a 5xx, or the cause of a problem
+}
+
+// RequestID returns the ID of the request of ctx: the X-Request-ID header
+// of the request when it has a valid one, or a random one. The response
+// carries it in the same header.
+func RequestID(ctx context.Context) string {
+	if st, ok := ctx.Value(stateKey{}).(*requestState); ok {
+		return st.id
+	}
+	return ""
+}
+
+// failed records err in the log of the request r.
+func failed(r *http.Request, err error) {
+	if st, ok := r.Context().Value(stateKey{}).(*requestState); ok && st.err == nil {
+		st.err = err
+	}
+}
+
+// requestID returns the ID of r: its header when it is short and plain, so
+// that it is safe in logs, or 16 random bytes in hex.
+func requestID(r *http.Request) string {
+	if id := r.Header.Get("X-Request-ID"); id != "" && len(id) <= 128 && plain(id) {
+		return id
+	}
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func plain(s string) bool {
+	for i := range len(s) {
+		c := s[i]
+		if c <= ' ' || c > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// recorder remembers the status and size of a response.
+type recorder struct {
+	http.ResponseWriter
+	code  int
+	bytes int64
+	wrote bool
+}
+
+func (r *recorder) WriteHeader(code int) {
+	if !r.wrote {
+		r.code, r.wrote = code, true
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	r.wrote = true
+	n, err := r.ResponseWriter.Write(b)
+	r.bytes += int64(n)
+	return n, err
+}
+
+func (r *recorder) status() int {
+	if r.code == 0 {
+		return http.StatusOK
+	}
+	return r.code
+}
+
+// Unwrap lets http.ResponseController reach the writer of the server.
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }

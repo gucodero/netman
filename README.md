@@ -6,8 +6,9 @@ services, repositories y guards, con la inyección de dependencias de
 [tagman](https://github.com/gucodero/tagman). Todo se genera al compilar: sin
 reflection en runtime.
 
-> **Estado: en diseño.** Este README describe la API acordada hasta ahora;
-> todavía no hay código.
+> **Estado: en construcción.** Este README describe la API acordada. Ya está
+> el runtime (errores, binding y servidor, abajo); falta el generador, que
+> sigue el [diseño](doc/diseno-generadores.md).
 
 ## Cómo se ve
 
@@ -72,6 +73,43 @@ herramienta se puede usar sola.
   `-json`, `netman inspect --json` con las rutas y sus tipos, `openapi.json`
   versionado en el repo con `-check` en CI, cliente tipado para pruebas, y
   `netman init` con un `AGENTS.md`.
+
+## Runtime
+
+El paquete `netman` es lo que usan los handlers y el código generado:
+
+- **Errores:** un handler devuelve `netman.NotFound("user %d does not exist", id)`,
+  `BadRequest`, `Unauthorized`, `Forbidden`, `Conflict`, `Unprocessable`,
+  `TooManyRequests` o un `*netman.Problem` propio (status, `Type`, `Title`).
+  `WithCause(err)` agrega la causa, que queda en el log y no llega al cliente.
+  Cualquier otro error es un 500 sin detalles, con el error en el log.
+
+  ```json
+  {"type":"about:blank","title":"Not Found","status":404,"detail":"user 7 does not exist"}
+  ```
+
+- **Validación:** si la petición no pasa sus tags, la respuesta es un 422 con un
+  error por campo, ubicado en el cuerpo con un JSON Pointer o como parámetro
+  con su nombre:
+
+  ```json
+  {"type":"about:blank","title":"Unprocessable Entity","status":422,
+   "detail":"the request has invalid values",
+   "errors":[{"in":"path","name":"id","rule":"min","params":["1"],"detail":"must be at least 1"},
+             {"in":"body","pointer":"#/items/2/sku","rule":"required","detail":"is required"}]}
+  ```
+
+- **Cuerpo JSON estricto:** `Content-Type` JSON (415 si no), un solo valor, sin
+  campos desconocidos y con tipos correctos (400 con el campo), y límite de
+  tamaño (413).
+- **Guards:** un struct con `Allow(ctx, r) error` (`netman.Guard`), módulo de
+  newman como los demás, que devuelve `nil` o el error con el que responder.
+- **Servidor:** `netman.Config` con defaults: `:8080` o `$PORT`, body de 1 MiB,
+  timeouts (5 s de cabeceras, 30 s de lectura y escritura, 2 min ocioso) y
+  apagado ordenado de 10 s al recibir SIGINT o SIGTERM. Cada petición lleva un
+  `X-Request-ID` (el del cliente si es seguro, o uno nuevo;
+  `netman.RequestID(ctx)`), una línea de log con `slog` y recover de panics
+  como 500.
 
 ## Desarrollo con recarga: `netman dev`
 
