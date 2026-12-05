@@ -1,0 +1,524 @@
+package analysis
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"net/http"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/gucodero/netman/internal/diag"
+)
+
+// handler checks a method with directives and adds its route.
+func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDecl, dirs []directive) {
+	r := &Route{Pos: a.fset.Position(fd.Name.Pos()), Handler: fd.Name.Name, Status: http.StatusOK}
+	var statusSet bool
+	var guards []directive
+	ok := true
+	for _, d := range dirs {
+		switch verb, isVerb := verbs[d.name]; {
+		case isVerb:
+			if r.Method != "" {
+				a.diags.Report(diag.BadDirective, d.pos, "%s has two routes; a handler serves one route", fd.Name.Name)
+				ok = false
+				continue
+			}
+			if len(d.args) != 1 || !strings.HasPrefix(d.args[0], "/") {
+				a.diags.Report(diag.BadDirective, d.pos, "//netman:%s takes one path that starts with /, as in //netman:%s /users/{id}", d.name, d.name)
+				ok = false
+				continue
+			}
+			r.Method, r.Pattern = verb, d.args[0]
+		case d.name == "status":
+			n, err := strconv.Atoi(strings.Join(d.args, " "))
+			if err != nil || statusSet || n < 200 || n > 299 {
+				a.diags.Report(diag.BadStatus, d.pos, "//netman:status takes one status of success, from 200 to 299, as in //netman:status 201").
+					Details = []string{"errors set their status with a problem: return netman.NotFound(...)"}
+				ok = false
+				continue
+			}
+			r.Status, statusSet = n, true
+		case d.name == "use":
+			if len(d.args) == 0 {
+				a.diags.Report(diag.BadDirective, d.pos, "//netman:use takes the guards of the route, as in //netman:use AuthGuard AdminGuard")
+				ok = false
+				continue
+			}
+			guards = append(guards, d)
+		default:
+			a.diags.Report(diag.BadDirective, d.pos, "unknown directive //netman:%s; netman has get, post, put, patch, delete, status and use", d.name)
+			ok = false
+		}
+	}
+	if r.Method == "" {
+		if ok {
+			a.diags.Report(diag.BadDirective, dirs[0].pos, "%s has //netman directives but no route; add one such as //netman:get /path", fd.Name.Name)
+		}
+		return
+	}
+	if !a.checkPattern(r) {
+		ok = false
+	}
+	fn, _ := pkg.TypesInfo.Defs[fd.Name].(*types.Func)
+	if fn == nil || !a.signature(pkg, fn, r) {
+		return
+	}
+	for _, d := range guards {
+		for _, name := range d.args {
+			if g, found := a.guard(pkg, file, name, d.pos); found {
+				r.Guards = append(r.Guards, g)
+			} else {
+				ok = false
+			}
+		}
+	}
+	if ok {
+		a.routes = append(a.routes, r)
+	}
+}
+
+// wildcard matches the wildcards of a pattern of net/http.
+var wildcard = regexp.MustCompile(`\{([^{}]*)\}`)
+
+// checkPattern checks the pattern of r as net/http does.
+func (a *analyzer) checkPattern(r *Route) (ok bool) {
+	defer func() {
+		if e := recover(); e != nil {
+			a.diags.Report(diag.BadRoute, r.Pos, "route %s %s: %v", r.Method, r.Pattern, e).
+				Details = []string{"the path is a pattern of net/http: segments, wildcards such as {id}, {path...} at the end, or {$}"}
+			ok = false
+		}
+	}()
+	http.NewServeMux().Handle(r.Method+" "+r.Pattern, http.NotFoundHandler())
+	return true
+}
+
+// checkConflicts reports routes that match the same requests, which
+// net/http would refuse when serve() starts.
+func (a *analyzer) checkConflicts() {
+	mux := http.NewServeMux()
+	kept := a.routes[:0]
+	for _, r := range a.routes {
+		if a.register(mux, r) {
+			kept = append(kept, r)
+		}
+	}
+	a.routes = kept
+}
+
+func (a *analyzer) register(mux *http.ServeMux, r *Route) (ok bool) {
+	defer func() {
+		if e := recover(); e != nil {
+			// net/http says where each pattern was registered, in netman;
+			// its last line says how they conflict.
+			msg := fmt.Sprint(e)
+			if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
+				msg = msg[i+1:]
+			}
+			a.diags.Report(diag.RouteConflict, r.Pos, "route %s %s conflicts with another one: %s", r.Method, r.Pattern, msg).
+				Details = []string{"net/http would refuse both when serve() starts; change one of the paths"}
+			ok = false
+		}
+	}()
+	mux.Handle(r.Method+" "+r.Pattern, http.NotFoundHandler())
+	return true
+}
+
+// wildcards returns the names of the wildcards of a pattern.
+func wildcards(pattern string) []string {
+	var out []string
+	for _, m := range wildcard.FindAllStringSubmatch(pattern, -1) {
+		if name := strings.TrimSuffix(m[1], "..."); name != "$" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// signature checks that fn is func (c *T) M(ctx context.Context, in In)
+// (Out, error), with T a newman module.
+func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bool {
+	sig := fn.Type().(*types.Signature)
+	bad := func(format string, args ...any) bool {
+		a.diags.Report(diag.BadHandler, r.Pos, format, args...).
+			Details = []string{"a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing"}
+		return false
+	}
+	ptr, isPtr := sig.Recv().Type().(*types.Pointer)
+	var named *types.Named
+	if isPtr {
+		named, _ = types.Unalias(ptr.Elem()).(*types.Named)
+	}
+	if named == nil || named.TypeParams().Len() > 0 {
+		return bad("handler %s must have a pointer receiver to a non-generic controller type", fn.Name())
+	}
+	if _, isStruct := named.Underlying().(*types.Struct); !isStruct {
+		return bad("the controller of %s must be a struct", fn.Name())
+	}
+	r.Type = named
+	if !fn.Exported() && pkg.Types != a.out.Types {
+		a.diags.Report(diag.Unexported, r.Pos, "handler %s must be exported: netman_gen.go calls it from package %s", fn.Name(), a.out.Name)
+		return false
+	}
+	params, results := sig.Params(), sig.Results()
+	if params.Len() != 2 || params.At(0).Type().String() != "context.Context" {
+		return bad("handler %s must take (ctx context.Context, in In)", fn.Name())
+	}
+	if _, isStruct := params.At(1).Type().Underlying().(*types.Struct); !isStruct || sig.Variadic() {
+		return bad("the request of %s must be a struct, not %s", fn.Name(), types.TypeString(params.At(1).Type(), types.RelativeTo(pkg.Types)))
+	}
+	if results.Len() != 2 || !types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type()) {
+		return bad("handler %s must return (Out, error)", fn.Name())
+	}
+	r.In, r.Out = params.At(1).Type(), results.At(0).Type()
+	ok := true
+	for _, t := range []types.Type{r.In, r.Out} {
+		if name := a.hidden(t); name != "" {
+			a.diags.Report(diag.Unexported, r.Pos, "the type %s of handler %s is not exported: netman_gen.go cannot name it from package %s", name, fn.Name(), a.out.Name)
+			ok = false
+		}
+	}
+	if r.Status == http.StatusNoContent && !isEmptyStruct(r.Out) {
+		a.diags.Report(diag.BadStatus, r.Pos, "a 204 response has no body: %s must return (struct{}, error)", fn.Name())
+		ok = false
+	}
+	m, found := a.modules[types.TypeString(sig.Recv().Type(), nil)]
+	if !found {
+		a.diags.Report(diag.NotModule, r.Pos, "controller %s is not a module of newman", types.TypeString(sig.Recv().Type(), types.RelativeTo(a.out.Types))).
+			Details = []string{`add a rule to newman.yaml, such as: structs: "*Controller", lifetime: auto`}
+		ok = false
+	} else {
+		r.Controller = Access{Method: m.Method, InScope: m.InScope}
+	}
+	return a.request(r) && ok
+}
+
+func isEmptyStruct(t types.Type) bool {
+	s, ok := t.Underlying().(*types.Struct)
+	return ok && s.NumFields() == 0
+}
+
+// hidden returns the name of a type in t that the output package cannot
+// name, or "".
+func (a *analyzer) hidden(t types.Type) string {
+	var found string
+	seen := make(map[types.Type]bool)
+	var walk func(types.Type)
+	walk = func(t types.Type) {
+		if found != "" || seen[t] {
+			return
+		}
+		seen[t] = true
+		switch t := t.(type) {
+		case *types.Alias:
+			walk(types.Unalias(t))
+		case *types.Named:
+			if obj := t.Obj(); obj.Pkg() != nil && obj.Pkg() != a.out.Types && !obj.Exported() {
+				found = obj.Pkg().Name() + "." + obj.Name()
+			}
+			if obj := t.Obj(); obj.Pkg() != nil && obj.Pkg().Path() != a.out.Types.Path() && obj.Pkg().Name() == "main" {
+				found = obj.Pkg().Path() + "." + obj.Name()
+			}
+			for i := range t.TypeArgs().Len() {
+				walk(t.TypeArgs().At(i))
+			}
+		case *types.Pointer:
+			walk(t.Elem())
+		case *types.Slice:
+			walk(t.Elem())
+		case *types.Array:
+			walk(t.Elem())
+		case *types.Map:
+			walk(t.Key())
+			walk(t.Elem())
+		case *types.Chan:
+			walk(t.Elem())
+		case *types.Struct:
+			for i := range t.NumFields() {
+				walk(t.Field(i).Type())
+			}
+		}
+	}
+	walk(t)
+	return found
+}
+
+var sources = []string{"path", "query", "header", "cookie"}
+
+// request checks the fields of the request struct of r.
+func (a *analyzer) request(r *Route) bool {
+	st := r.In.Underlying().(*types.Struct)
+	ok := true
+	path := make(map[string]bool)
+	for i := range st.NumFields() {
+		f := st.Field(i)
+		tag := reflect.StructTag(st.Tag(i))
+		field := Field{Name: f.Name(), JSON: jsonName(f.Name(), tag), Type: f.Type()}
+		at := a.fset.Position(f.Pos())
+		var in []string
+		for _, s := range sources {
+			if _, has := tag.Lookup(s); has {
+				in = append(in, s)
+			}
+		}
+		if f.Embedded() {
+			a.diags.Report(diag.BadSource, at, "embedded field %s: a request reads each field from one place; give it a name", f.Name())
+			ok = false
+			continue
+		}
+		if !f.Exported() && f.Pkg() != a.out.Types {
+			a.diags.Report(diag.Unexported, at, "field %s must be exported: netman_gen.go sets it from package %s", f.Name(), a.out.Name)
+			ok = false
+			continue
+		}
+		if f.Name() == "Body" {
+			if len(in) > 0 {
+				a.diags.Report(diag.BadSource, at, "field Body is always the JSON of the body; remove its %s tag", in[0])
+				ok = false
+				continue
+			}
+			if r.Method == http.MethodGet || r.Method == http.MethodDelete {
+				a.diags.Report(diag.BodyNotAllowed, at, "%s requests have no body; read the field from path, query or header", r.Method)
+				ok = false
+				continue
+			}
+			r.Body = &field
+			continue
+		}
+		if len(in) != 1 {
+			msg := "field %s has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body"
+			if len(in) > 1 {
+				msg = "field %s has several sources; a field is read from one place"
+			}
+			a.diags.Report(diag.BadSource, at, msg, f.Name())
+			ok = false
+			continue
+		}
+		key := tag.Get(in[0])
+		if in[0] == "path" {
+			path[key] = true // also when the field is wrong, not to report it twice
+		}
+		if key == "" || strings.ContainsAny(key, ", ") {
+			a.diags.Report(diag.BadSource, at, "field %s: %s:%q must name the parameter, as in %s:\"id\"", f.Name(), in[0], key, in[0])
+			ok = false
+			continue
+		}
+		p := Param{Field: field, In: in[0], Key: key}
+		if !classify(&p, in[0] == "query" || in[0] == "header") {
+			a.diags.Report(diag.BadParamType, at, "netman cannot read field %s, of type %s, from the %s", f.Name(), types.TypeString(f.Type(), types.RelativeTo(f.Pkg())), in[0]).
+				Details = []string{"a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them"}
+			ok = false
+			continue
+		}
+		r.Params = append(r.Params, p)
+	}
+	want := wildcards(r.Pattern)
+	for _, w := range want {
+		if !path[w] {
+			a.diags.Report(diag.PathMismatch, r.Pos, "route %s %s has {%s}, and no field of %s has path:%q", r.Method, r.Pattern, w, types.TypeString(r.In, types.RelativeTo(a.out.Types)), w)
+			ok = false
+		}
+	}
+	for _, p := range r.Params {
+		if p.In == "path" && !slices.Contains(want, p.Key) {
+			a.diags.Report(diag.PathMismatch, a.fset.Position(fieldPos(st, p.Name)), "field %s has path:%q, and route %s %s has no {%s}", p.Name, p.Key, r.Method, r.Pattern, p.Key)
+			ok = false
+		}
+	}
+	r.Validate = hasValidate(r.In)
+	if !r.Validate && r.Body != nil {
+		r.BodyValidate = hasValidate(r.Body.Type)
+	}
+	return ok
+}
+
+func fieldPos(st *types.Struct, name string) token.Pos {
+	for i := range st.NumFields() {
+		if st.Field(i).Name() == name {
+			return st.Field(i).Pos()
+		}
+	}
+	return token.NoPos
+}
+
+// jsonName is the name of a field in the paths of tagman.
+func jsonName(name string, tag reflect.StructTag) string {
+	if j, _, _ := strings.Cut(tag.Get("json"), ","); j != "" && j != "-" {
+		return j
+	}
+	return name
+}
+
+// hasValidate reports whether t or *t has Validate() error.
+func hasValidate(t types.Type) bool {
+	return hasMethod(t, "Validate", 0, false)
+}
+
+// hasMethod reports whether t or *t has a method name that takes params
+// arguments (a []byte for UnmarshalText) and returns only error.
+func hasMethod(t types.Type, name string, params int, pointerOnly bool) bool {
+	var ms *types.MethodSet
+	if pointerOnly {
+		ms = types.NewMethodSet(types.NewPointer(t))
+	} else if _, isPtr := t.(*types.Pointer); isPtr {
+		ms = types.NewMethodSet(t)
+	} else {
+		ms = types.NewMethodSet(types.NewPointer(t))
+	}
+	sel := ms.Lookup(nil, name)
+	if sel == nil {
+		for i := range ms.Len() {
+			if ms.At(i).Obj().Name() == name && ms.At(i).Obj().Exported() {
+				sel = ms.At(i)
+			}
+		}
+	}
+	if sel == nil {
+		return false
+	}
+	sig := sel.Type().(*types.Signature)
+	return sig.Params().Len() == params && sig.Results().Len() == 1 &&
+		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("error").Type())
+}
+
+// classify sets how p is read; slices are allowed when many is set.
+func classify(p *Param, many bool) bool {
+	p.Elem = p.Type
+	if many {
+		if s, ok := p.Type.Underlying().(*types.Slice); ok && !hasMethod(p.Type, "UnmarshalText", 1, true) {
+			p.Elem, p.Slice = s.Elem(), true
+		}
+	}
+	if hasMethod(p.Elem, "UnmarshalText", 1, true) {
+		p.Kind = Text
+		return true
+	}
+	b, ok := p.Elem.Underlying().(*types.Basic)
+	if !ok {
+		return false
+	}
+	switch b.Kind() {
+	case types.String:
+		p.Kind = String
+	case types.Bool:
+		p.Kind = Bool
+	case types.Int:
+		p.Kind = Int
+	case types.Int8, types.Int16, types.Int32, types.Int64:
+		p.Kind, p.Bits = Int, bits(b.Kind())
+	case types.Uint:
+		p.Kind = Uint
+	case types.Uint8, types.Uint16, types.Uint32, types.Uint64:
+		p.Kind, p.Bits = Uint, bits(b.Kind())
+	case types.Float32:
+		p.Kind, p.Bits = Float, 32
+	case types.Float64:
+		p.Kind, p.Bits = Float, 64
+	default:
+		return false
+	}
+	return true
+}
+
+func bits(k types.BasicKind) int {
+	switch k {
+	case types.Int8, types.Uint8:
+		return 8
+	case types.Int16, types.Uint16:
+		return 16
+	case types.Int32, types.Uint32:
+		return 32
+	}
+	return 64
+}
+
+// guard finds the module of the guard name, a type of the package of the
+// controller or pkg.Type of a package that its file imports.
+func (a *analyzer) guard(pkg *packages.Package, file *ast.File, name string, at token.Position) (Access, bool) {
+	var obj types.Object
+	if qual, typ, dotted := strings.Cut(name, "."); dotted {
+		for _, imp := range file.Imports {
+			path, _ := strconv.Unquote(imp.Path.Value)
+			dep := pkg.Imports[path]
+			if dep == nil {
+				continue
+			}
+			local := dep.Name
+			if imp.Name != nil {
+				local = imp.Name.Name
+			}
+			if local == qual {
+				obj = dep.Types.Scope().Lookup(typ)
+			}
+		}
+	} else {
+		obj = pkg.Types.Scope().Lookup(name)
+	}
+	tn, isType := obj.(*types.TypeName)
+	if !isType {
+		a.diags.Report(diag.UnknownGuard, at, "//netman:use %s: no type %s in package %s or in a package that this file imports", name, name, pkg.Types.Name())
+		return Access{}, false
+	}
+	for _, t := range []types.Type{types.NewPointer(tn.Type()), tn.Type()} {
+		m, found := a.modules[types.TypeString(t, nil)]
+		if !found {
+			continue
+		}
+		if !allows(t) {
+			a.diags.Report(diag.NotGuard, at, "guard %s has no method Allow(ctx context.Context, r *http.Request) error", name)
+			return Access{}, false
+		}
+		return Access{Method: m.Method, InScope: m.InScope}, true
+	}
+	a.diags.Report(diag.NotGuard, at, "guard %s is not a module of newman", name).
+		Details = []string{`add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto`}
+	return Access{}, false
+}
+
+// allows reports whether t implements netman.Guard.
+func allows(t types.Type) bool {
+	sel := types.NewMethodSet(t).Lookup(nil, "Allow")
+	if sel == nil {
+		return false
+	}
+	sig := sel.Type().(*types.Signature)
+	return sig.Params().Len() == 2 && sig.Params().At(0).Type().String() == "context.Context" &&
+		sig.Params().At(1).Type().String() == "*net/http.Request" && sig.Results().Len() == 1 &&
+		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("error").Type())
+}
+
+// nameFuncs gives each route a unique name for its generated functions.
+func (a *analyzer) nameFuncs() {
+	count := make(map[string]int)
+	for _, r := range a.routes {
+		count[r.Type.Obj().Name()+r.Handler]++
+	}
+	used := make(map[string]bool)
+	for _, r := range a.routes {
+		name := upper(r.Type.Obj().Name()) + r.Handler
+		if count[r.Type.Obj().Name()+r.Handler] > 1 {
+			name = upper(r.Type.Obj().Pkg().Name()) + name
+		}
+		base := name
+		for i := 2; used[name]; i++ {
+			name = base + strconv.Itoa(i)
+		}
+		used[name] = true
+		r.Func = name
+	}
+}
+
+func upper(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}

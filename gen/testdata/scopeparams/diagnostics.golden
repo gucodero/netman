@@ -1,0 +1,4 @@
+../newman.yaml:3:5: newman: warning: rule structs: "*Controller" of newman.yaml matches no type of the scanned packages (NM603)
+../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
+main.go:11:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
+	netman begins a scope per request with newmanBeginScope(r.Context(), r)

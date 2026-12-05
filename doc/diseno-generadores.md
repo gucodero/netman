@@ -1,7 +1,8 @@
 # Diseño: netman sobre newman y tagman
 
-> Diseño acordado el 2026-12-05, todavía sin implementar. Primer paso de netman: lo que newman y tagman
-> tienen que exponer para que `netman generate` los use como librerías.
+> Diseño acordado el 2026-12-05. Implementado en tagman v0.2.0, newman v0.6.0 y el generador de
+> netman v0.1; los cambios respecto de este documento están en
+> [Cambios al implementar](#cambios-al-implementar).
 
 ## Lo que necesita netman
 
@@ -174,6 +175,23 @@ En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
 3. **netman v0.1.0:** análisis de controllers y rutas, binding, `serve()`,
    errores RFC 9457, `generate` con `-check` y `-json`. Después OpenAPI, el
    cliente tipado, `inspect`, `init` y `dev`.
+
+## Cambios al implementar
+
+- **Sin campo `Accessor`:** el `Program` de newman ya decía cómo llegar a cada
+  módulo con `method` (más `inScope`) y `field`. netman arma la expresión:
+  `newmanInstance.<method>()` o `s.<method>()`.
+- **`newmanClose` en vez de `newmanStop`:** newman ya generaba `newmanClose`.
+  Sin `NewmanApplication`, genera siempre `newmanStart` y `newmanClose`, y
+  escribe `newman_gen.go` junto a `NewmanScope` sin necesitar `-out`.
+- **Archivos de pasos posteriores:** tagman y newman corren antes que netman,
+  pero `main` llama a `serve()`, que está en `netman_gen.go`. netman les pasa en
+  el overlay un `netman_gen.go` mínimo que solo declara `serve` y
+  `netmanHandler`, así que un archivo que falta o quedó viejo no los rompe. A
+  tagman además le vacía los archivos de newman, que pueden no compilar. Ni
+  tagman ni newman tuvieron que cambiar para esto.
+- **`netman generate`** es por ahora el comando sin subcomando:
+  `netman [flags] ./...`.
 
 ## Decisiones tomadas
 

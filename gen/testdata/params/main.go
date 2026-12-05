@@ -1,0 +1,47 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+)
+
+func main() { os.Exit(serve()) }
+
+func NewmanScope(ctx context.Context, r *http.Request) {}
+
+type Level int8
+
+// Color reads itself from text.
+type Color struct{ Name string }
+
+func (c *Color) UnmarshalText(b []byte) error {
+	if len(b) == 0 || strings.ToLower(string(b)) != string(b) {
+		return errors.New("bad color")
+	}
+	c.Name = string(b)
+	return nil
+}
+
+type In struct {
+	Verbose bool    `query:"verbose"`
+	Count   uint16  `query:"count"`
+	Ratio   float32 `query:"ratio"`
+	Level   Level   `query:"level"`
+	Color   Color   `query:"color"`
+	Colors  []Color `query:"c"`
+	IDs     []int64 `header:"X-Id"`
+	Token   string  `header:"X-Token"`
+	Session string  `cookie:"session"`
+	Name    Name    `path:"name"`
+	Rest    string  `path:"rest"`
+}
+
+type Name string
+
+type ParamsController struct{}
+
+//netman:get /p/{name}/{rest...}
+func (c *ParamsController) Echo(ctx context.Context, in In) (In, error) { return in, nil }

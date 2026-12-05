@@ -1,0 +1,55 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func chdir(t *testing.T, dir string) {
+	t.Helper()
+	old, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(old) })
+}
+
+// TestCheckJSON runs -check -json on the example, which is up to date, and
+// on a fixture with errors.
+func TestCheckJSON(t *testing.T) {
+	chdir(t, filepath.Join("..", "..", "examples", "basic"))
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-check", "-json", "./..."}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+	var out jsonOutcome
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || !out.OK || out.Version != 1 || len(out.Files) != 4 {
+		t.Errorf("%v: %s", err, stdout.String())
+	}
+
+	chdir(t, filepath.Join("..", "..", "gen", "testdata", "guards"))
+	stdout.Reset()
+	if code := run([]string{"-json", "./..."}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || out.OK || !strings.Contains(stdout.String(), `"code": "NT301"`) {
+		t.Errorf("%v: %s", err, stdout.String())
+	}
+}
+
+func TestExplain(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-explain", "nt201"}, &stdout, &stderr); code != 0 || !strings.HasPrefix(stdout.String(), "NT201 (error)") {
+		t.Errorf("exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+	if code := run([]string{"-explain", "NM401"}, &stdout, &stderr); code != 2 {
+		t.Errorf("exit %d for a code of newman", code)
+	}
+}

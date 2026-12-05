@@ -1,0 +1,62 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gucodero/netman"
+)
+
+// TestRoutes serves the generated handler as serve does and checks each
+// route: binding, validation, guards, status and problems.
+func TestRoutes(t *testing.T) {
+	srv := httptest.NewServer(netman.Handler(netman.Config{}, netmanHandler()))
+	defer srv.Close()
+	for _, tt := range []struct {
+		name, method, path, body string
+		header                   map[string]string
+		status                   int
+		want                     string
+	}{
+		{"get", "GET", "/users/1", "", nil, 200, `"name":"Ada"`},
+		{"not found", "GET", "/users/9", "", nil, 404, `"detail":"user 9 does not exist"`},
+		{"path not an integer", "GET", "/users/abc", "", nil, 400, `{"in":"path","name":"id","detail":"must be an integer"}`},
+		{"path invalid", "GET", "/users/0", "", nil, 422, `{"in":"path","name":"id","rule":"min","params":["1"]`},
+		{"query invalid", "GET", "/users?limit=500", "", nil, 422, `{"in":"query","name":"limit","rule":"max","params":["100"]`},
+		{"query slice", "GET", "/users?tag=admin&tag=none", "", nil, 200, `[]`},
+		{"list", "GET", "/users?tag=admin&limit=1", "", nil, 200, `[{"id":1`},
+		{"create", "POST", "/users", `{"name":"Bob","email":"bob@example.com"}`, map[string]string{"X-User": "ana"}, 201, `"createdBy":"ana"`},
+		{"body invalid", "POST", "/users", `{"name":"","email":"bob"}`, nil, 422, `{"in":"body","pointer":"#/email","rule":"email"`},
+		{"body unknown field", "POST", "/users", `{"nme":"Bob"}`, nil, 400, `nme`},
+		{"body not json", "POST", "/users", `x`, map[string]string{"Content-Type": "text/plain"}, 415, `Unsupported Media Type`},
+		{"guard", "DELETE", "/users/1", "", nil, 403, `"detail":"only the admin can do this"`},
+		{"delete", "DELETE", "/users/1", "", map[string]string{"X-User": "admin"}, 204, ``},
+		{"deleted", "GET", "/users/1", "", nil, 404, ``},
+		{"no route", "GET", "/nope", "", nil, 404, ``},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := http.NewRequest(tt.method, srv.URL+tt.path, strings.NewReader(tt.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			for k, v := range tt.header {
+				req.Header.Set(k, v)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.status || !strings.Contains(string(body), tt.want) {
+				t.Errorf("%s %s: %d %s\nwant %d with %s", tt.method, tt.path, resp.StatusCode, body, tt.status, tt.want)
+			}
+		})
+	}
+}
