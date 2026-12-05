@@ -1,0 +1,437 @@
+// Package gen runs the generators of a netman application in memory, in
+// order: tagman (the Validate methods), newman (the container) and netman
+// (serve and the routes). Each one sees the output of those before it as an
+// overlay; the packages are compiled once with all of it, and nothing is
+// written unless everything is right:
+//
+//	res, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}})
+//	if err != nil { ... }    // the environment failed: no go command, cancelled
+//	if !res.OK() { ... }     // problems in the code: res.Diagnostics
+//	err = res.Write()        // or res.Check()
+package gen
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+
+	newman "github.com/gucodero/newman/gen"
+	tagman "github.com/gucodero/tagman/gen"
+
+	"github.com/gucodero/netman/internal/analysis"
+	"github.com/gucodero/netman/internal/codegen"
+	"github.com/gucodero/netman/internal/diag"
+)
+
+// Config configures a run.
+type Config struct {
+	// Dir is the working directory, where //go:generate runs: the directory
+	// of the package of main. Empty means the current directory.
+	Dir string
+	// Patterns select the packages, e.g. "./...". Empty means ".".
+	Patterns []string
+	// Tags are build tags, added to those of GOFLAGS.
+	Tags []string
+	// Overlay holds files that are not written yet, by absolute path.
+	Overlay map[string][]byte
+	// NoVerify skips compiling the packages with the generated code.
+	NoVerify bool
+}
+
+// File is a generated file.
+type File struct {
+	// Path is absolute.
+	Path string
+	// Source is nil for a file that is no longer generated, which Write
+	// removes.
+	Source []byte
+}
+
+// Result is the outcome of a run. When there are errors, only Diagnostics
+// is set.
+type Result struct {
+	// Files are those of tagman, newman and netman, in that order.
+	Files []File
+	// Diagnostics are those of the three generators, errors and warnings,
+	// sorted by position.
+	Diagnostics Diagnostics
+	// Newman is the program that newman generated.
+	Newman *newman.Program
+}
+
+// OK reports whether there are no errors, so the files can be written.
+func (r *Result) OK() bool { return !r.Diagnostics.HasErrors() }
+
+// Run runs tagman, newman and netman on the packages of cfg. It returns an
+// error only when it cannot run; problems in the code are in the
+// Diagnostics of the Result.
+func Run(ctx context.Context, cfg Config) (*Result, error) {
+	res, err := run(ctx, cfg)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return res, err
+}
+
+func run(ctx context.Context, cfg Config) (*Result, error) {
+	dir, err := filepath.Abs(orDot(cfg.Dir))
+	if err != nil {
+		return nil, err
+	}
+	cfg.Dir = dir
+	tags := analysis.TagsFlag(dir, cfg.Tags)
+	own, err := ownFiles(ctx, cfg, tags)
+	if err != nil {
+		return nil, err
+	}
+
+	// tagman: without the files of newman, which may be stale, and with a
+	// stub of netman_gen.go, so that main finds serve.
+	tres, err := tagman.Run(ctx, tagman.Config{
+		Dir: dir, Patterns: cfg.Patterns, Tags: cfg.Tags, NoVerify: true,
+		Overlay: merge(cfg.Overlay, own.stubs, own.blankNewman),
+	})
+	if err != nil {
+		return nil, err
+	}
+	diags := fromTagman(tres.Diagnostics)
+	if !tres.OK() {
+		return failed(diags), nil
+	}
+	tagmanOverlay := tres.Overlay()
+
+	nres, err := newman.Run(ctx, newman.Config{
+		Dir: dir, Patterns: cfg.Patterns, Tags: cfg.Tags, NoVerify: true,
+		Overlay: merge(cfg.Overlay, own.stubs, tagmanOverlay),
+	})
+	if err != nil {
+		return nil, err
+	}
+	diags = append(diags, fromNewman(nres.Diagnostics)...)
+	if !nres.OK() {
+		return failed(diags), nil
+	}
+	newmanOverlay := nres.Overlay()
+
+	prog, adiags, err := analysis.Load(analysis.Config{
+		Context: ctx, Dir: dir, Patterns: cfg.Patterns, Tags: tags,
+		Overlay: merge(cfg.Overlay, own.stubs, tagmanOverlay, newmanOverlay),
+		Newman:  nres.Program, Stubs: own.isStub,
+	})
+	if err != nil {
+		return nil, err
+	}
+	diags = append(diags, fromList(adiags)...)
+	if adiags.HasErrors() {
+		return failed(diags), nil
+	}
+	src, err := codegen.Generate(prog)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(filepath.Dir(nres.Path), analysis.Filename)
+	files := []File{{Path: path, Source: src}}
+	for _, f := range own.netman {
+		if f != path {
+			files = append(files, File{Path: f}) // stale: in another package
+		}
+	}
+
+	res := &Result{Newman: nres.Program}
+	for _, f := range tres.Files {
+		res.Files = append(res.Files, File{Path: f.Path, Source: f.Source})
+	}
+	res.Files = append(res.Files, File{Path: nres.Path, Source: nres.Source})
+	for _, f := range nres.Files {
+		res.Files = append(res.Files, File{Path: f.Path, Source: f.Source})
+	}
+	res.Files = append(res.Files, files...)
+	if !cfg.NoVerify {
+		vdiags, err := verify(ctx, cfg, tags, res.Files)
+		if err != nil {
+			return nil, err
+		}
+		diags = append(diags, vdiags...)
+		if vdiags.HasErrors() {
+			return failed(diags), nil
+		}
+	}
+	res.Diagnostics = sorted(diags)
+	return res, nil
+}
+
+func failed(diags Diagnostics) *Result { return &Result{Diagnostics: sorted(diags)} }
+
+func orDot(s string) string {
+	if s == "" {
+		return "."
+	}
+	return s
+}
+
+// merge returns the union of overlays; later ones win.
+func merge(overlays ...map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte)
+	for _, o := range overlays {
+		maps.Copy(out, o)
+	}
+	return out
+}
+
+// own describes the files of newman and netman on disk.
+type own struct {
+	// netman are the paths of the netman_gen.go files.
+	netman []string
+	// stubs replace each netman_gen.go, and add one in the package of Dir,
+	// with a serve that does nothing, so that the code that calls it
+	// compiles before netman runs. isStub has their paths.
+	stubs  map[string][]byte
+	isStub map[string]bool
+	// blankNewman empties the files of newman, for tagman: they may refer
+	// to code that no longer exists.
+	blankNewman map[string][]byte
+}
+
+var newmanNames = map[string]bool{newman.DefaultFilename: true, "newman_structs_gen.go": true}
+
+const newmanHeader = "// Code generated by newman. DO NOT EDIT."
+
+// ownFiles lists the packages of cfg, and those of the main module they
+// import, without type-checking them, to find the generated files.
+func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
+	patterns := cfg.Patterns
+	if len(patterns) == 0 {
+		patterns = []string{"."}
+	}
+	pkgs, err := packages.Load(&packages.Config{
+		Context:    ctx,
+		Mode:       packages.NeedName | packages.NeedFiles | packages.NeedImports | packages.NeedDeps | packages.NeedModule,
+		Dir:        cfg.Dir,
+		BuildFlags: []string{tags},
+		Overlay:    cfg.Overlay,
+	}, patterns...)
+	if err != nil {
+		return nil, fmt.Errorf("netman: loading packages: %w", err)
+	}
+	o := &own{stubs: make(map[string][]byte), isStub: make(map[string]bool), blankNewman: make(map[string][]byte)}
+	read := func(f string) []byte {
+		if src, ok := cfg.Overlay[f]; ok {
+			return src
+		}
+		src, _ := os.ReadFile(f)
+		return src
+	}
+	roots := make(map[*packages.Package]bool)
+	for _, p := range pkgs {
+		roots[p] = true
+	}
+	stub := func(path, pkg string) {
+		o.stubs[path] = fmt.Appendf(nil, "%s\n\npackage %s\n\nimport \"net/http\"\n\nfunc serve() int { return 0 }\n\nfunc netmanHandler() http.Handler { return nil }\n", analysis.Header, pkg)
+		o.isStub[path] = true
+	}
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		if !roots[p] && (p.Module == nil || !p.Module.Main) {
+			return
+		}
+		for _, f := range slices.Concat(p.GoFiles, p.IgnoredFiles) {
+			switch base := filepath.Base(f); {
+			case newmanNames[base] && bytes.HasPrefix(read(f), []byte(newmanHeader+"\n")):
+				o.blankNewman[f] = fmt.Appendf(nil, "package %s\n", p.Name)
+			case base == analysis.Filename && bytes.HasPrefix(read(f), []byte(analysis.Header+"\n")):
+				o.netman = append(o.netman, f)
+				stub(f, p.Name)
+			}
+		}
+		if roots[p] && len(p.GoFiles) > 0 && filepath.Dir(p.GoFiles[0]) == cfg.Dir {
+			stub(filepath.Join(cfg.Dir, analysis.Filename), p.Name)
+		}
+	})
+	return o, nil
+}
+
+// verify type-checks the packages with every generated file in place, and
+// reports an error in a generated file as a bug of its generator.
+func verify(ctx context.Context, cfg Config, tags string, files []File) (Diagnostics, error) {
+	overlay := maps.Clone(cfg.Overlay)
+	if overlay == nil {
+		overlay = make(map[string][]byte)
+	}
+	for _, f := range files {
+		switch {
+		case f.Source != nil:
+			overlay[f.Path] = f.Source
+		default:
+			if src, err := os.ReadFile(f.Path); err == nil {
+				overlay[f.Path] = packageClause(src)
+			}
+		}
+	}
+	patterns := cfg.Patterns
+	if len(patterns) == 0 {
+		patterns = []string{"."}
+	}
+	pkgs, err := packages.Load(&packages.Config{
+		Context:    ctx,
+		Mode:       packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps,
+		Dir:        cfg.Dir,
+		BuildFlags: []string{tags},
+		Overlay:    overlay,
+	}, patterns...)
+	if err != nil {
+		return nil, fmt.Errorf("netman: checking the generated code: %w", err)
+	}
+	var l diag.List
+	analysis.CompileErrors(pkgs, &l)
+	var out Diagnostics
+	for _, d := range fromList(l) {
+		switch base := filepath.Base(d.File); {
+		case base == "tagman_gen.go":
+			d.Code, d.Doc = "TM901", "https://github.com/gucodero/tagman/blob/main/README.md#diagnósticos"
+			d.Message = "tagman generated code that does not compile: " + d.Message
+		case newmanNames[base]:
+			d.Code, d.Doc = "NM901", "https://github.com/gucodero/newman/blob/main/doc/diagnostics.md#nm901"
+			d.Message = "newman generated code that does not compile: " + d.Message
+		case base == analysis.Filename:
+			info, _ := diag.Explain(diag.Internal)
+			d.Code, d.Doc = string(info.Code), diag.DocURL
+			d.Message = "netman generated code that does not compile: " + d.Message
+			d.Details = append(d.Details, "please report it at https://github.com/gucodero/netman/issues")
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// packageClause returns the package clause of a Go file.
+func packageClause(src []byte) []byte {
+	for line := range bytes.Lines(src) {
+		if name, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("package ")); ok {
+			return fmt.Appendf(nil, "package %s\n", name)
+		}
+	}
+	return nil
+}
+
+// Overlay returns the files of r for a later step: the new sources, and the
+// files to remove as Go files with only their package clause.
+func (r *Result) Overlay() map[string][]byte {
+	out := make(map[string][]byte, len(r.Files))
+	for _, f := range r.Files {
+		if f.Source != nil {
+			out[f.Path] = f.Source
+		} else if src, err := os.ReadFile(f.Path); err == nil {
+			out[f.Path] = packageClause(src)
+		}
+	}
+	return out
+}
+
+// errNotGenerated is the error of Write and Check on a Result with errors.
+var errNotGenerated = errors.New("netman: there are errors; nothing was generated")
+
+// Status is what Check finds for a file.
+type Status string
+
+const (
+	UpToDate  Status = "up-to-date"
+	OutOfDate Status = "out-of-date"
+	Missing   Status = "missing"
+	Stale     Status = "stale" // no longer generated, and it still exists
+)
+
+// FileStatus is the status of a generated file.
+type FileStatus struct {
+	Path   string
+	Status Status
+}
+
+// Check compares the files of r with those on disk, without writing.
+func (r *Result) Check() ([]FileStatus, error) {
+	if !r.OK() {
+		return nil, errNotGenerated
+	}
+	out := make([]FileStatus, 0, len(r.Files))
+	for _, f := range r.Files {
+		current, err := os.ReadFile(f.Path)
+		st := UpToDate
+		switch {
+		case f.Source == nil && errors.Is(err, os.ErrNotExist):
+		case f.Source == nil && err == nil:
+			st = Stale
+		case errors.Is(err, os.ErrNotExist):
+			st = Missing
+		case err != nil:
+			return nil, err
+		case !bytes.Equal(current, f.Source):
+			st = OutOfDate
+		}
+		out = append(out, FileStatus{f.Path, st})
+	}
+	return out, nil
+}
+
+// Write writes the files of r and removes those no longer generated. A file
+// that already holds its content is not touched, which keeps the build
+// cache of its package.
+func (r *Result) Write() error {
+	if !r.OK() {
+		return errNotGenerated
+	}
+	for _, f := range r.Files {
+		if f.Source == nil {
+			if err := os.Remove(f.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		if current, err := os.ReadFile(f.Path); err == nil && bytes.Equal(current, f.Source) {
+			continue
+		}
+		tmp, err := os.CreateTemp(filepath.Dir(f.Path), "."+filepath.Base(f.Path)+".*")
+		if err != nil {
+			return err
+		}
+		_, werr := tmp.Write(f.Source)
+		if cerr := tmp.Close(); werr == nil {
+			werr = cerr
+		}
+		if werr == nil {
+			werr = os.Chmod(tmp.Name(), 0o644)
+		}
+		if werr == nil {
+			werr = os.Rename(tmp.Name(), f.Path)
+		}
+		if werr != nil {
+			_ = os.Remove(tmp.Name())
+			return werr
+		}
+	}
+	return nil
+}
+
+func sorted(ds Diagnostics) Diagnostics {
+	slices.SortStableFunc(ds, func(a, b Diagnostic) int {
+		if (a.File == "") != (b.File == "") {
+			if a.File == "" {
+				return 1
+			}
+			return -1
+		}
+		if c := strings.Compare(a.File, b.File); c != 0 {
+			return c
+		}
+		if a.Line != b.Line {
+			return a.Line - b.Line
+		}
+		return a.Column - b.Column
+	})
+	return ds
+}

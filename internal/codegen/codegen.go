@@ -1,0 +1,310 @@
+// Package codegen writes netman_gen.go: serve(), the router and one
+// function per route that opens a scope of newman, runs the guards, reads
+// and validates the request, calls the handler and writes the response.
+package codegen
+
+import (
+	"bytes"
+	"fmt"
+	"go/format"
+	"go/types"
+	nethttp "net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/gucodero/netman/internal/analysis"
+)
+
+// locals are the names of the variables of the generated code, which an
+// import must not take.
+var locals = []string{"w", "r", "s", "in", "out", "err", "c", "q", "v", "vs", "x", "b", "n", "f", "errs", "mux", "code", "ck"}
+
+// Generate returns the source of netman_gen.go for prog.
+func Generate(prog *analysis.Program) ([]byte, error) {
+	g := &generator{prog: prog, names: make(map[string]string), taken: make(map[string]bool)}
+	for _, n := range locals {
+		g.taken[n] = true
+	}
+	for _, n := range prog.Out.Scope().Names() {
+		g.taken[n] = true
+	}
+	g.serve()
+	g.router()
+	for _, r := range prog.Routes {
+		g.route(r)
+	}
+	var src bytes.Buffer
+	src.WriteString(analysis.Header + "\n\n")
+	fmt.Fprintf(&src, "package %s\n\n", prog.Out.Name())
+	if len(g.imports) > 0 {
+		src.WriteString("import (\n")
+		std := true
+		for _, path := range g.imports {
+			if std && !isStd(path) {
+				std = false
+				src.WriteString("\n")
+			}
+			name := g.names[path]
+			if name == pathBase(path) {
+				fmt.Fprintf(&src, "\t%q\n", path)
+			} else {
+				fmt.Fprintf(&src, "\t%s %q\n", name, path)
+			}
+		}
+		src.WriteString(")\n\n")
+	}
+	src.Write(g.buf.Bytes())
+	out, err := format.Source(src.Bytes())
+	if err != nil {
+		return src.Bytes(), fmt.Errorf("netman: formatting generated code: %w", err)
+	}
+	return out, nil
+}
+
+type generator struct {
+	prog    *analysis.Program
+	buf     bytes.Buffer
+	imports []string          // paths, in order of use
+	names   map[string]string // path → local name
+	taken   map[string]bool
+}
+
+func (g *generator) printf(format string, args ...any) { fmt.Fprintf(&g.buf, format, args...) }
+
+// pkg returns the local name of the package at path, importing it.
+func (g *generator) pkg(path, name string) string {
+	if n, ok := g.names[path]; ok {
+		return n
+	}
+	local := name
+	for i := 2; g.taken[local]; i++ {
+		local = name + strconv.Itoa(i)
+	}
+	g.taken[local] = true
+	g.names[path] = local
+	g.imports = append(g.imports, path)
+	slices.SortFunc(g.imports, func(a, b string) int {
+		if isStd(a) != isStd(b) {
+			if isStd(a) {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+	return local
+}
+
+// isStd reports whether path is of the standard library: its first element
+// has no dot.
+func isStd(path string) bool {
+	first, _, _ := strings.Cut(path, "/")
+	return !strings.Contains(first, ".")
+}
+
+func pathBase(path string) string { return path[strings.LastIndexByte(path, '/')+1:] }
+
+// typ writes t as the output package names it.
+func (g *generator) typ(t types.Type) string {
+	return types.TypeString(t, func(p *types.Package) string {
+		if p == g.prog.Out {
+			return ""
+		}
+		return g.pkg(p.Path(), p.Name())
+	})
+}
+
+func (g *generator) serve() {
+	netman, slog := g.pkg("github.com/gucodero/netman", "netman"), g.pkg("log/slog", "slog")
+	g.printf(`// serve runs the application: it builds the eager singletons of newman,
+// serves the routes until the process gets SIGINT or SIGTERM, and closes the
+// singletons. It returns the exit status: call it as os.Exit(serve()).
+func serve() int {
+	if err := newmanStart(); err != nil {
+		%[2]s.Error("netman: starting the application", "err", err)
+		if err := newmanClose(); err != nil {
+			%[2]s.Error("netman: closing the application", "err", err)
+		}
+		return 1
+	}
+	code := %[1]s.Main(%[1]s.Config{}, netmanHandler())
+	if err := newmanClose(); err != nil {
+		%[2]s.Error("netman: closing the application", "err", err)
+		code = 1
+	}
+	return code
+}
+
+`, netman, slog)
+}
+
+func (g *generator) router() {
+	http := g.pkg("net/http", "http")
+	g.printf("// netmanHandler routes each request to its handler. Tests can serve it\n")
+	g.printf("// with net/http/httptest, wrapped by netman.Handler as serve does.\n")
+	g.printf("func netmanHandler() %s.Handler {\n", http)
+	g.printf("mux := %s.NewServeMux()\n", http)
+	for _, r := range g.prog.Routes {
+		g.printf("mux.HandleFunc(%q, netman%s)\n", r.Method+" "+r.Pattern, r.Func)
+	}
+	g.printf("return mux\n}\n\n")
+}
+
+// access is the expression that gets a module.
+func access(a analysis.Access) string {
+	if a.InScope {
+		return "s." + a.Method + "()"
+	}
+	return "newmanInstance." + a.Method + "()"
+}
+
+func (g *generator) route(r *analysis.Route) {
+	http, netman := g.pkg("net/http", "http"), g.pkg("github.com/gucodero/netman", "netman")
+	handler := g.typ(types.NewPointer(r.Type)) + "." + r.Handler
+	g.printf("// netman%s serves %s %s with %s.\n", r.Func, r.Method, r.Pattern, strings.TrimPrefix(handler, "*"))
+	g.printf("func netman%s(w %s.ResponseWriter, r *%s.Request) {\n", r.Func, http, http)
+	g.printf("s := newmanBeginScope(r.Context(), r)\n")
+	g.printf("out, err := netmanCall%s(r, s)\n", r.Func)
+	g.printf("if err = s.End(err); err != nil {\n%s.WriteError(w, r, err)\nreturn\n}\n", netman)
+	if r.Status == nethttp.StatusNoContent {
+		g.printf("_ = out\nw.WriteHeader(%s.StatusNoContent)\n}\n\n", http)
+	} else {
+		g.printf("_ = %s.WriteJSON(w, %s, out)\n}\n\n", netman, statusExpr(http, r.Status))
+	}
+
+	g.printf("// netmanCall%s runs %s %s in the scope s.\n", r.Func, r.Method, r.Pattern)
+	g.printf("func netmanCall%s(r *%s.Request, s *newmanScope) (out %s, err error) {\n", r.Func, http, g.typ(r.Out))
+	for i, a := range r.Guards {
+		g.printf("g%d, err := %s\nif err != nil {\nreturn out, err\n}\n", i, access(a))
+		g.printf("if err := g%d.Allow(r.Context(), r); err != nil {\nreturn out, err\n}\n", i)
+	}
+	g.printf("var in %s\n", g.typ(r.In))
+	g.params(r)
+	if r.Body != nil {
+		g.printf("if err := %s.DecodeJSON(r, &in.%s); err != nil {\nreturn out, err\n}\n", netman, r.Body.Name)
+	}
+	switch {
+	case r.Validate:
+		g.printf("if err := in.Validate(); err != nil {\nreturn out, %s.Invalid(err, netmanParams%s)\n}\n", netman, r.Func)
+	case r.BodyValidate:
+		tagman := g.pkg("github.com/gucodero/tagman", "tagman")
+		g.printf("if err := in.%s.Validate(); err != nil {\n", r.Body.Name)
+		g.printf("var errs %s.Errors\nerrs.Nested(%s.Path{%s.Field(%q)}, err)\n", tagman, tagman, tagman, r.Body.JSON)
+		g.printf("return out, %s.Invalid(errs.Err(), netmanParams%s)\n}\n", netman, r.Func)
+	}
+	g.printf("c, err := %s\nif err != nil {\nreturn out, err\n}\n", access(r.Controller))
+	g.printf("return c.%s(r.Context(), in)\n}\n\n", r.Handler)
+
+	if r.Validate || r.BodyValidate {
+		g.printf("// netmanParams%s places the errors of validation in the request.\n", r.Func)
+		g.printf("var netmanParams%s = []%s.Param{\n", r.Func, netman)
+		for _, p := range r.Params {
+			g.printf("{Field: %q, In: %q, Name: %q},\n", p.JSON, p.In, p.Key)
+		}
+		if r.Body != nil {
+			g.printf("{Field: %q, In: \"body\"},\n", r.Body.JSON)
+		}
+		g.printf("}\n\n")
+	}
+}
+
+func statusExpr(pkg string, status int) string {
+	names := map[int]string{200: "StatusOK", 201: "StatusCreated", 202: "StatusAccepted"}
+	if n, ok := names[status]; ok {
+		return pkg + "." + n
+	}
+	return strconv.Itoa(status)
+}
+
+// params writes the reading of the parameters of r into in.
+func (g *generator) params(r *analysis.Route) {
+	query := false
+	for _, p := range r.Params {
+		if p.In == "query" && !query {
+			g.printf("q := r.URL.Query()\n")
+			query = true
+		}
+		target := "in." + p.Name
+		switch {
+		case p.Slice:
+			src := "q[" + strconv.Quote(p.Key) + "]"
+			if p.In == "header" {
+				src = "r.Header.Values(" + strconv.Quote(p.Key) + ")"
+			}
+			g.printf("for _, v := range %s {\n", src)
+			if b, ok := p.Elem.(*types.Basic); ok && b.Kind() == types.String {
+				g.printf("%s = append(%s, v)\n}\n", target, target)
+				break
+			}
+			g.printf("var x %s\n", g.typ(p.Elem))
+			g.parse("x", p, "v")
+			g.printf("%s = append(%s, x)\n}\n", target, target)
+		case p.In == "path":
+			g.printf("{\nv := r.PathValue(%q)\n", p.Key)
+			g.parse(target, p, "v")
+			g.printf("}\n")
+		case p.In == "query":
+			g.printf("if q.Has(%q) {\nv := q.Get(%q)\n", p.Key, p.Key)
+			g.parse(target, p, "v")
+			g.printf("}\n")
+		case p.In == "header":
+			g.printf("if vs := r.Header.Values(%q); len(vs) > 0 {\nv := vs[0]\n", p.Key)
+			g.parse(target, p, "v")
+			g.printf("}\n")
+		case p.In == "cookie":
+			g.printf("if ck, err := r.Cookie(%q); err == nil {\nv := ck.Value\n", p.Key)
+			g.parse(target, p, "v")
+			g.printf("}\n")
+		}
+	}
+}
+
+// parse writes target = the value of the text in variable v, read as p
+// says, returning a 400 if it cannot be read.
+func (g *generator) parse(target string, p analysis.Param, v string) {
+	netman := g.pkg("github.com/gucodero/netman", "netman")
+	bad := func(want string) string {
+		return fmt.Sprintf("return out, %s.BadParam(%q, %q, %q)", netman, p.In, p.Key, want)
+	}
+	conv := func(expr string) string { // expr converted to the type of target
+		if b, ok := p.Elem.(*types.Basic); ok && (b.Kind() == types.Int64 || b.Kind() == types.Uint64 || b.Kind() == types.Float64 || b.Kind() == types.Bool) {
+			return expr
+		}
+		return g.typ(p.Elem) + "(" + expr + ")"
+	}
+	switch p.Kind {
+	case analysis.String:
+		if b, ok := p.Elem.(*types.Basic); ok && b.Kind() == types.String {
+			g.printf("%s = %s\n", target, v)
+		} else {
+			g.printf("%s = %s(%s)\n", target, g.typ(p.Elem), v)
+		}
+	case analysis.Text:
+		g.printf("if err := %s.UnmarshalText([]byte(%s)); err != nil {\n%s\n}\n", target, v, bad("is not valid"))
+	case analysis.Bool:
+		strconv := g.pkg("strconv", "strconv")
+		g.printf("b, err := %s.ParseBool(%s)\nif err != nil {\n%s\n}\n%s = %s\n", strconv, v, bad("must be true or false"), target, conv("b"))
+	case analysis.Int:
+		strconv := g.pkg("strconv", "strconv")
+		g.printf("n, err := %s.ParseInt(%s, 10, %d)\nif err != nil {\n%s\n}\n%s = %s\n", strconv, v, p.Bits, bad(intWant(p.Bits, false)), target, conv("n"))
+	case analysis.Uint:
+		strconv := g.pkg("strconv", "strconv")
+		g.printf("n, err := %s.ParseUint(%s, 10, %d)\nif err != nil {\n%s\n}\n%s = %s\n", strconv, v, p.Bits, bad(intWant(p.Bits, true)), target, conv("n"))
+	case analysis.Float:
+		strconv := g.pkg("strconv", "strconv")
+		g.printf("f, err := %s.ParseFloat(%s, %d)\nif err != nil {\n%s\n}\n%s = %s\n", strconv, v, p.Bits, bad("must be a number"), target, conv("f"))
+	}
+}
+
+func intWant(bits int, unsigned bool) string {
+	switch {
+	case unsigned && bits != 0 && bits != 64:
+		return fmt.Sprintf("must be an integer from 0 to %d", uint64(1)<<bits-1)
+	case unsigned:
+		return "must be an integer from 0"
+	case bits != 0 && bits != 64:
+		return fmt.Sprintf("must be an integer from %d to %d", -(int64(1) << (bits - 1)), int64(1)<<(bits-1)-1)
+	}
+	return "must be an integer"
+}

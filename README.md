@@ -6,9 +6,10 @@ services, repositories y guards, con la inyección de dependencias de
 [tagman](https://github.com/gucodero/tagman). Todo se genera al compilar: sin
 reflection en runtime.
 
-> **Estado: en construcción.** Este README describe la API acordada. Ya está
-> el runtime (errores, binding y servidor, abajo); falta el generador, que
-> sigue el [diseño](doc/diseno-generadores.md).
+> **Estado: v0.1 en construcción.** Ya están el runtime (errores, binding y
+> servidor) y el [generador](#generador) (rutas, binding, validación, guards y
+> `serve()`), según el [diseño](doc/diseno-generadores.md). Faltan OpenAPI, el
+> cliente tipado, `inspect`, `init` y `dev`.
 
 ## Cómo se ve
 
@@ -43,6 +44,9 @@ func (c *UsersController) Create(ctx context.Context, in CreateUserIn) (UserOut,
 ```go
 //go:generate go run github.com/gucodero/netman/cmd/netman ./...
 package main
+
+// Lo que trae cada petición: netman abre un scope de newman por petición.
+func NewmanScope(ctx context.Context, r *http.Request) {}
 
 func main() { os.Exit(serve()) } // serve() es generado
 ```
@@ -110,6 +114,151 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   `X-Request-ID` (el del cliente si es seguro, o uno nuevo;
   `netman.RequestID(ctx)`), una línea de log con `slog` y recover de panics
   como 500.
+
+## Generador
+
+`go run github.com/gucodero/netman/cmd/netman ./...` corre en memoria tagman
+(los `Validate`), newman (el contenedor) y netman (las rutas), cada uno
+viendo lo que generaron los anteriores. Compila el resultado una sola vez y
+escribe los archivos solo si todo está bien: `tagman_gen.go`,
+`newman_gen.go`, `newman_structs_gen.go` y `netman_gen.go`, que va junto a
+`NewmanScope`. Un archivo que ya tiene lo que netman generaría no se
+reescribe. El ejemplo completo está en [examples/basic](examples/basic).
+
+### newman.yaml
+
+Controllers, repositories y guards son
+[módulos de newman desde structs](https://github.com/gucodero/newman#módulos-desde-structs-structs):
+cada campo es una dependencia, salvo los marcados con `newman:"-"`.
+
+```yaml
+version: 1
+rules:
+  - structs: "*Controller"
+    lifetime: auto
+  - structs: "*Repository"
+    lifetime: auto
+  - structs: "*Guard"
+    lifetime: auto
+```
+
+Con `lifetime: auto`, un controller es singleton salvo que dependa de algo de
+la petición (un módulo `Scoped`, como uno que lee `*http.Request`): entonces
+newman crea uno por petición.
+
+### Directivas
+
+| Directiva | Qué hace |
+|---|---|
+| `//netman:get /users/{id}` | ruta del handler: `get`, `post`, `put`, `patch` o `delete`, con un patrón de `net/http` |
+| `//netman:status 201` | status de la respuesta correcta, de 200 a 299 (por defecto 200); con 204 el handler devuelve `struct{}` |
+| `//netman:use AdminGuard` | guards de la ruta, en orden: un tipo del paquete del controller o `pkg.Tipo` |
+
+Van en el comentario de un método exportado con receptor puntero, de firma
+`func (c *X) Nombre(ctx context.Context, in In) (Out, error)`. `In` es un
+struct (`struct{}` si no lee nada) y `Out` se responde como JSON.
+
+### La petición: `In`
+
+- Cada campo lleva de dónde viene: `path:"id"`, `query:"limit"`,
+  `header:"X-Id"` o `cookie:"session"`. El campo `Body` es el JSON del cuerpo
+  (no va en `GET` ni `DELETE`).
+- Un parámetro es `string`, `bool`, un entero, un float, un tipo con esos
+  tipos de base o uno con `UnmarshalText([]byte) error`; en query y header,
+  también un slice de ellos (`?tag=a&tag=b`). Un valor que no se puede leer es
+  un 400 con el nombre del parámetro.
+- Cada `{nombre}` de la ruta tiene su campo `path:"nombre"`, y al revés.
+- Los tags `validate` los convierte tagman en `Validate()`, que netman llama
+  antes del handler: un error es el 422 de arriba, con cada campo en su lugar.
+
+### Lo que se genera
+
+- `serve() int`: construye los singletons eager (`newmanStart`), sirve con
+  `netman.Main` hasta SIGINT o SIGTERM, y cierra los singletons
+  (`newmanClose`).
+- `netmanHandler() http.Handler`: el router, para probar con `httptest`:
+  `netman.Handler(netman.Config{}, netmanHandler())`.
+- Por cada ruta, una función que abre el scope de la petición
+  (`newmanBeginScope(r.Context(), r)`), corre los guards, lee y valida `In`,
+  llama al handler y cierra el scope con su error (`End(err)`) antes de
+  responder: una transacción del scope se confirma o se deshace antes de que
+  el cliente vea la respuesta.
+
+Una app de netman no declara `NewmanApplication` (NT004): su entrada es
+`serve()`. Los identificadores `serve` y los que empiezan con `netman` están
+reservados en el paquete de `main`.
+
+### CLI
+
+```
+netman [flags] [packages]
+
+  -tags list  build tags adicionales, separados por comas (se suman a los de GOFLAGS)
+  -dry-run    imprime los archivos generados en lugar de escribirlos
+  -check      no escribe nada; termina con 1 si un archivo generado falta, no
+              coincide o ya no debería existir (para CI)
+  -json       escribe el resultado en JSON en stdout, en lugar de texto en stderr
+  -explain NT201
+              muestra qué significa un código de netman y termina
+```
+
+Los diagnósticos de tagman (TMxxx) y newman (NMxxx) salen con su código, en la
+misma lista y con la misma forma JSON que los de netman. Un archivo generado
+desactualizado que ya no compila no impide regenerar.
+
+### Como librería: `gen`
+
+[`github.com/gucodero/netman/gen`](gen/gen.go) hace lo mismo desde otro
+programa, con la forma de los `gen` de tagman y newman:
+
+```go
+res, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}})
+if err != nil { ... }  // no se pudo correr: falta go, se canceló ctx
+if !res.OK() { ... }   // problemas en el código: res.Diagnostics
+err = res.Write()      // o res.Check(), como -check
+```
+
+### Límites de v0.1
+
+- La configuración del servidor es la de `netman.Config{}` (puerto de `$PORT`
+  o `:8080`).
+- Todavía no hay middleware por ruta, OpenAPI ni cliente tipado.
+- netman corre desde el directorio del paquete de `main`, como hace
+  `//go:generate`: en la primera generación, ahí declara `serve` para que
+  `main` compile antes de que exista `netman_gen.go`.
+
+## Diagnósticos
+
+Los problemas se informan como los del compilador, con un código estable:
+
+```
+users/users.go:12:2: netman: field Name has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
+```
+
+<!-- diagnostics:begin -->
+| Código | Qué pasa |
+|---|---|
+| NT001 | El código no compila |
+| NT002 | Ningún paquete coincide con los patrones |
+| NT003 | Falta NewmanScope(ctx context.Context, r *http.Request), o tiene otros parámetros |
+| NT004 | Una app de netman no declara NewmanApplication: su entrada es serve() |
+| NT005 | El paquete de salida declara un identificador reservado para netman |
+| NT006 | Ningún método tiene una directiva de ruta |
+| NT101 | Directiva //netman mal escrita o fuera de lugar |
+| NT102 | Ruta inválida |
+| NT103 | Dos rutas coinciden con las mismas peticiones |
+| NT104 | El handler no tiene la firma func (c *T) M(ctx context.Context, in In) (Out, error) |
+| NT105 | El controller no es un módulo de newman |
+| NT106 | Status inválido para la respuesta |
+| NT201 | Campo de In sin origen, con varios o mal escrito |
+| NT202 | Los parámetros de la ruta no coinciden con los campos path de In |
+| NT203 | Tipo de parámetro que netman no sabe leer |
+| NT204 | Body en un método que no lleva cuerpo |
+| NT205 | El código generado no puede nombrar el tipo o el campo |
+| NT301 | Guard desconocido en //netman:use |
+| NT302 | El guard no es un módulo de newman con Allow(ctx, r) error |
+| NT901 | Error interno de netman |
+<!-- diagnostics:end -->
 
 ## Desarrollo con recarga: `netman dev`
 

@@ -1,0 +1,187 @@
+// Command netman generates the code of a netman application: it runs
+// tagman, newman and the generator of netman, in that order, and writes
+// their files only if all of them succeed and the result compiles.
+//
+// Usage:
+//
+//	//go:generate go run github.com/gucodero/netman/cmd/netman ./...
+//
+// Flags:
+//
+//	-tags     build tags, comma separated, added to those of GOFLAGS
+//	-dry-run  print the generated files instead of writing them
+//	-check    write nothing; exit 1 if a generated file is missing, out of
+//	          date or stale (for CI)
+//	-json     print the result as JSON on stdout instead of text on stderr
+//	-explain  print what a diagnostic code means, such as NT201, and exit
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gucodero/netman/gen"
+	"github.com/gucodero/netman/internal/diag"
+)
+
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+// jsonVersion changes when the JSON output changes in a way that can break
+// whoever reads it.
+const jsonVersion = 1
+
+type fileOutcome struct {
+	File   string `json:"file"`
+	Status string `json:"status"`
+}
+
+type jsonOutcome struct {
+	Version     int             `json:"version"`
+	OK          bool            `json:"ok"`
+	Error       string          `json:"error,omitempty"`
+	Diagnostics gen.Diagnostics `json:"diagnostics"`
+	Files       []fileOutcome   `json:"files,omitempty"`
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("netman", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	tags := fs.String("tags", "", "build tags, comma separated, added to those of GOFLAGS")
+	dryRun := fs.Bool("dry-run", false, "print the generated files instead of writing them")
+	check := fs.Bool("check", false, "write nothing; exit 1 if a generated file is missing, out of date or stale")
+	asJSON := fs.Bool("json", false, "print the result as JSON on stdout instead of text on stderr")
+	explain := fs.String("explain", "", "print what a diagnostic code means, such as NT201, and exit")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *explain != "" {
+		return explainCode(*explain, stdout, stderr)
+	}
+	if *dryRun && (*check || *asJSON) {
+		fmt.Fprintln(stderr, "netman: -dry-run does not go with -check or -json")
+		return 2
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(stderr, "netman:", err)
+		return 1
+	}
+	cfg := gen.Config{Dir: cwd, Patterns: fs.Args()}
+	for t := range strings.SplitSeq(*tags, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			cfg.Tags = append(cfg.Tags, t)
+		}
+	}
+
+	out := jsonOutcome{Version: jsonVersion, Diagnostics: gen.Diagnostics{}}
+	status := 0
+	res, err := gen.Run(context.Background(), cfg)
+	switch {
+	case err != nil:
+		out.Error, status = strings.TrimPrefix(err.Error(), "netman: "), 1
+	case !res.OK():
+		out.Diagnostics, status = res.Diagnostics, 1
+	case *dryRun:
+		for _, f := range res.Files {
+			if f.Source != nil {
+				fmt.Fprintf(stdout, "// netman: %s\n\n", f.Path)
+				_, _ = stdout.Write(f.Source)
+				fmt.Fprintln(stdout)
+			}
+		}
+		out.Diagnostics = res.Diagnostics
+	case *check:
+		out.Diagnostics = res.Diagnostics
+		statuses, err := res.Check()
+		if err != nil {
+			out.Error, status = err.Error(), 1
+			break
+		}
+		for _, s := range statuses {
+			if s.Status != gen.UpToDate {
+				status = 1
+			}
+			out.Files = append(out.Files, fileOutcome{s.Path, string(s.Status)})
+		}
+	default:
+		out.Diagnostics = res.Diagnostics
+		statuses, _ := res.Check()
+		if err := res.Write(); err != nil {
+			out.Error, status = err.Error(), 1
+			break
+		}
+		for _, s := range statuses {
+			st := "up-to-date"
+			switch s.Status {
+			case gen.Stale:
+				st = "removed"
+			case gen.OutOfDate, gen.Missing:
+				st = "written"
+			case gen.UpToDate:
+				if s.Status == gen.UpToDate && fileGone(s.Path) {
+					continue
+				}
+			}
+			out.Files = append(out.Files, fileOutcome{s.Path, st})
+		}
+	}
+	out.OK = status == 0
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(out)
+		return status
+	}
+	writeText(stderr, cwd, out, *check)
+	return status
+}
+
+// fileGone reports whether a file that is up to date does not exist: one
+// that is no longer generated and was already removed.
+func fileGone(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func writeText(w io.Writer, cwd string, out jsonOutcome, check bool) {
+	if len(out.Diagnostics) > 0 {
+		fmt.Fprintln(w, out.Diagnostics.Format(cwd))
+	}
+	if out.Error != "" {
+		fmt.Fprintln(w, "netman:", out.Error)
+	}
+	for _, f := range out.Files {
+		rel, err := filepath.Rel(cwd, f.File)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			rel = f.File
+		}
+		switch f.Status {
+		case "written", "removed":
+			fmt.Fprintf(w, "netman: %s %s\n", f.Status, rel)
+		case "out-of-date", "missing", "stale":
+			fmt.Fprintf(w, "netman: %s is %s; run go generate\n", rel, f.Status)
+		}
+	}
+}
+
+// explainCode implements -explain.
+func explainCode(code string, stdout, stderr io.Writer) int {
+	if code == "all" {
+		fmt.Fprint(stdout, diag.Table())
+		return 0
+	}
+	info, ok := diag.Explain(diag.Code(strings.ToUpper(code)))
+	if !ok {
+		fmt.Fprintf(stderr, "netman: unknown code %s; netman -explain all lists them (TMxxx are of tagman and NMxxx of newman: use tagman -explain or newman -explain)\n", code)
+		return 2
+	}
+	fmt.Fprintf(stdout, "%s (%s): %s\n%s\n", info.Code, info.Severity, info.Title, diag.DocURL)
+	return 0
+}

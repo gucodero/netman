@@ -1,0 +1,32 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"os"
+)
+
+func main() { os.Exit(serve()) }
+
+func NewmanScope(ctx context.Context, r *http.Request) {}
+
+type In struct{}
+
+type ItemIn struct {
+	ID string `path:"id"`
+}
+
+type NameIn struct {
+	Name string `path:"name"`
+}
+
+type ItemsController struct{}
+
+//netman:get /items/{id
+func (c *ItemsController) A(ctx context.Context, in In) (string, error) { return "", nil }
+
+//netman:get /items/{id}
+func (c *ItemsController) B(ctx context.Context, in ItemIn) (string, error) { return "", nil }
+
+//netman:get /items/{name}
+func (c *ItemsController) C(ctx context.Context, in NameIn) (string, error) { return "", nil }
