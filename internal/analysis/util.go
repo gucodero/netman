@@ -7,17 +7,39 @@ import (
 	"strings"
 )
 
-// parsePos parses a position file:line:col or file:line.
+// What netman copies from the other two generators, which do not export
+// it. A fix in one of them goes in the others too:
+//   - parsePos is ParsePos of newman v0.6.0 (internal/analysis/loaderrors.go),
+//     with its cases in TestParsePos. tagman v0.2.0 has an older one, which
+//     loses the name of a file that comes alone or, with the colon of a
+//     Windows volume, without a column.
+//   - TagsFlag is goflagsTags of tagman and newman, with the -tags flag
+//     already written.
+//   - CompileErrors, in analysis.go, is collectLoadErrors of tagman v0.2.0
+//     (internal/analysis/util.go).
+
+// parsePos parses a position file:line:col or file:line, or a file alone:
+// only the numbers at the end are a line and a column, so that the colon of
+// C:\app\main.go stays in the name.
 func parsePos(s string) token.Position {
 	var pos token.Position
+	if s == "" || s == "-" {
+		return pos
+	}
 	parts := strings.Split(s, ":")
-	if len(parts) >= 3 {
+	nums := 0
+	for i := len(parts) - 1; i > 0 && nums < 2; i-- {
+		if _, err := strconv.Atoi(parts[i]); err != nil {
+			break
+		}
+		nums++
+	}
+	pos.Filename = strings.Join(parts[:len(parts)-nums], ":")
+	if nums >= 1 {
+		pos.Line, _ = strconv.Atoi(parts[len(parts)-nums])
+	}
+	if nums == 2 {
 		pos.Column, _ = strconv.Atoi(parts[len(parts)-1])
-		pos.Line, _ = strconv.Atoi(parts[len(parts)-2])
-		pos.Filename = strings.Join(parts[:len(parts)-2], ":")
-	} else if len(parts) == 2 {
-		pos.Line, _ = strconv.Atoi(parts[1])
-		pos.Filename = parts[0]
 	}
 	return pos
 }

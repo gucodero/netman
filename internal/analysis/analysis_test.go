@@ -51,12 +51,20 @@ func TestLoadErrors(t *testing.T) {
 	}
 }
 
+// TestParsePos has the cases of newman, where parsePos comes from: only
+// the numbers at the end are a line and a column.
 func TestParsePos(t *testing.T) {
 	for in, want := range map[string]token.Position{
 		"main.go:3:14":              {Filename: "main.go", Line: 3, Column: 14},
 		"/app/users/users.go:120:2": {Filename: "/app/users/users.go", Line: 120, Column: 2},
 		`C:\app\main.go:3:14`:       {Filename: `C:\app\main.go`, Line: 3, Column: 14},
+		`C:\app\main.go:12`:         {Filename: `C:\app\main.go`, Line: 12},
 		"main.go:3":                 {Filename: "main.go", Line: 3},
+		"go.mod":                    {Filename: "go.mod"},
+		"a.go:x:3":                  {Filename: "a.go:x", Line: 3},
+		"a.go:x":                    {Filename: "a.go:x"},
+		"a.go:1:2:3":                {Filename: "a.go:1", Line: 2, Column: 3},
+		"7":                         {Filename: "7"},
 		"":                          {},
 		"-":                         {},
 	} {
