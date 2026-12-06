@@ -157,6 +157,11 @@ Una aplicación de antes sigue generando, con avisos que dicen qué cambiar:
 | `NewmanScope`, `NetmanConfig` y `serve` en una librería que `main` llama (`os.Exit(srv.Serve())`) | genera en la librería `serve`, sin el `init` (que solo va en un paquete `main`), con NT010 y NT011 |
 | `netman.Run()` en `main` y `NewmanScope` todavía en la librería | [NT013](/netman/referencia/diagnosticos/#nt013) |
 
+Mientras el paquete de salida declare su propio `NewmanScope`, netman
+escribe `netman_scope_gen.go` con la cabecera, la cláusula `package` y un
+comentario. Cuando borres el de la aplicación y vuelvas a generar,
+`netman_scope_gen.go` declarará la función.
+
 Una versión posterior convierte NT010 y NT011 en errores y deja de generar
 `serve()`. Para pasar a `netman.Run()`:
 

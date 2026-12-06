@@ -223,18 +223,25 @@ exit status 1`}
 
 En el tutorial, `main` está en la raíz del módulo. Si en tu repositorio va en
 `cmd/tareas`, con `tasks/` y `health/` en la raíz, netman genera en ese
-directorio igual: el paquete de salida es el paquete `main` que llama a
-`netman.Run`, esté donde esté. Mueve `main.go`, `config.go` y `main_test.go`
-a `cmd/tareas`, borra los archivos generados de la raíz (`newman_gen.go`
-también: netman no borra el de newman) y genera desde la raíz del módulo:
+directorio, y borra los generados del paquete anterior, incluido el
+`newman_gen.go` de newman.
+
+Para trasladar la app de este paso, mueve `main.go`, `config.go` y
+`main_test.go` a `cmd/tareas`, ajusta la directiva como se indica abajo y
+genera desde la raíz. Esta es la salida, con las rutas absolutas abreviadas:
 
 <Terminal
-  commands="go run github.com/gucodero/netman/cmd/netman ./..."
-  output={`netman: written cmd/tareas/newman_gen.go
-netman: written cmd/tareas/netman_gen.go
-netman: written cmd/tareas/openapi.json
-netman: written cmd/tareas/netman_gen_test.go
-netman: written cmd/tareas/netman_scope_gen.go`}
+  commands="go generate ./..."
+  output={`netman: written newman_gen.go
+netman: removed …/tareas/newman_gen.go
+netman: written netman_gen.go
+netman: written openapi.json
+netman: written netman_gen_test.go
+netman: written netman_scope_gen.go
+netman: removed …/tareas/netman_gen.go
+netman: removed …/tareas/netman_gen_test.go
+netman: removed …/tareas/openapi.json
+netman: removed …/tareas/netman_scope_gen.go`}
 />
 
 - **La línea `//go:generate`** de `cmd/tareas/main.go` tiene que nombrar el
@@ -386,14 +393,14 @@ con dos avisos (NT010 y NT011, como en
 [el paso 1](/netman/tutorial/01-instalacion/#escribir-main-como-en-netman-v04)),
 y `netman -check ./...` falla hasta que generas, porque cambian
 `netman_gen.go` (el `init` que registra la app) y `netman_gen_test.go`.
-Mientras la app declare su `NewmanScope`, netman no escribe el suyo:
-`netman_scope_gen.go` aparece cuando lo borras. Para pasarla a
-`netman.Run()`, después de `go get`:
+Mientras la app declare su `NewmanScope`, netman escribe
+`netman_scope_gen.go` con la cabecera, la cláusula `package` y un
+comentario. Para pasarla a `netman.Run()` después de `go get`:
 
 1. En `main.go`, borra `NewmanScope` y su comentario, y escribe `main` como
    `func main() { netman.Run() }`, con el import de
    `github.com/gucodero/netman` (`goimports` ajusta los imports). Al
-   generar, netman escribe `netman_scope_gen.go`.
+   generar, netman declara `NewmanScope` en `netman_scope_gen.go`.
 2. En `AGENTS.md`, cambia la regla de `NewmanScope` («do not remove it») y la
    de «`serve()` is the entry point» por las del `AGENTS.md` nuevo, como el
    de este paso. Si no, un agente los vuelve a poner.

@@ -438,26 +438,21 @@ raíz del proyecto) y corre los comandos desde ahí. Más en
 
 Un ejemplo viejo, o un `main.go` escrito por `netman init` v0.4, declara
 `NewmanScope` y llama a `os.Exit(serve())`. Con ese `main.go` en la app de
-este paso, `go generate ./...` lo avisa dos veces y termina con un error (la
-ruta del final es absoluta; aquí va abreviada):
+este paso, `go generate ./...` termina con 0 y emite NT010 y NT011. La
+[referencia de diagnósticos](/netman/referencia/diagnosticos/#nt010)
+muestra la salida para una app con los generados originales de v0.4.1.
+Si solo agregas `NewmanScope` y dejas `netman.Run()`, la salida es:
 
 ```txt
-main.go:14:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
+main.go:15:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
 	each request brings its context.Context and *http.Request; netman begins the scope of newman with them
 	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
 	a later version of netman rejects it
-main.go:16:23: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
-	write main as: func main() { netman.Run() }
-	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
-netman: removed netman_scope_gen.go
-generate: open …/tareas/netman_scope_gen.go: no such file or directory
+netman: written netman_scope_gen.go
 ```
 
-netman usa el `NewmanScope` de `main.go` y borra el suyo, `netman_scope_gen.go`.
-El error de la última línea es de `go generate`, no de netman: netman borró
-ese archivo mientras `go generate` todavía recorría los del paquete. Es
-inofensivo: la generación quedó escrita, y la siguiente vez
-`go generate ./...` imprime solo los dos avisos y termina con 0. Si además le
+netman usa el `NewmanScope` de `main.go`. El archivo generado queda con la
+cabecera, la cláusula `package` y un comentario. Si además le
 cambias los parámetros, es un error
 ([NT003](/netman/referencia/diagnosticos/#nt003)). Y si borras `NewmanScope`
 pero dejas `os.Exit(serve())`, ningún `main` llama a `netman.Run`: es el

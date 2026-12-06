@@ -61,13 +61,16 @@ app del último paso del tutorial (los generados van marcados):
 - **Un archivo generado desactualizado que ya no compila no impide
   regenerar.** Si cambias una firma y `netman_gen.go` queda roto, `go generate`
   lo arregla.
-- **Lo que ya no debería existir se borra.** Un archivo generado que quedó
+- **Los generados obsoletos se retiran al generar.** Un archivo generado que quedó
   donde ya no corresponde se borra al escribir (el estado `removed` de la
   salida `-json`), y `-check` lo informa como `stale`. Cuando netman borra un
   `netman_gen.go` que quedó en otro paquete, borra el `openapi.json` de al lado
   solo si lo generó él. Si el paquete de salida cambia, borra lo que generó en
-  el anterior, `netman_scope_gen.go` incluido; el `newman_gen.go` de newman
-  no, y ese se borra a mano.
+  el anterior, `netman_scope_gen.go` incluido. También borra el
+  `newman_gen.go` que quedó allí si el paquete no declara
+  `NewmanApplication`. Los archivos propios del paquete de salida se
+  conservan. Con NT010 se escribe `netman_scope_gen.go` sin declaraciones. Ver
+  [Borrados durante go generate](/netman/referencia/limites/#borrados-durante-go-generate).
 
 <Aside type="caution" title="Los generados no se editan">
   `tagman_gen.go`, `newman_gen.go`, `newman_structs_gen.go`, `netman_gen.go`,

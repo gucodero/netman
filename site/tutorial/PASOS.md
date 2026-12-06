@@ -281,55 +281,52 @@ abierto, recarga, genera solo si hace falta); la primera ruta con `path`,
 
   ```
   netman: no package main among the analyzed packages calls netman.Run; netman generates the application in the one that does (NT012)
-  	write main as: func main() { netman.Run() }
-  	if main calls os.Exit(serve()), replace it with netman.Run()
-  	netman ./... analyzes the packages below the current directory: run it from the directory of main or from the root of the module
+    write main as: func main() { netman.Run() }
+    if main calls os.Exit(serve()), replace it with netman.Run()
+    netman ./... analyzes the packages below the current directory: run it from the directory of main or from the root of the module
   ```
 
-- Escribir `main` como en netman v0.4.1 (un ejemplo viejo, o lo que escribe
-  `netman init` v0.4.1). Con `func main() { os.Exit(serve()) }` y sin
-  `NewmanScope`, es el mismo NT012 de arriba, idéntico (real). Con el
-  `main.go` viejo completo (`NewmanScope` y `os.Exit(serve())`) genera, con
-  dos avisos (real, con `go run github.com/gucodero/netman/cmd/netman ./...`
-  en este paso, exit 0):
+- Escribir `main` como en netman v0.4.1. Con
+  `func main() { os.Exit(serve()) }` y sin `NewmanScope`, sale el NT012
+  de arriba. En una app v0.4.1 con su `main.go` y los generados originales,
+  `netman -check ./...` da NT010 y NT011, informa que `netman_gen.go` y
+  `netman_gen_test.go` están desactualizados y que falta
+  `netman_scope_gen.go` (exit 1). `go generate ./...` termina con 0:
 
   ```
   main.go:14:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
-  	each request brings its context.Context and *http.Request; netman begins the scope of newman with them
-  	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
-  	a later version of netman rejects it
+    each request brings its context.Context and *http.Request; netman begins the scope of newman with them
+    if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
+    a later version of netman rejects it
   main.go:16:23: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
-  	write main as: func main() { netman.Run() }
-  	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
-  netman: removed netman_scope_gen.go
+    write main as: func main() { netman.Run() }
+    if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
+  netman: written netman_gen.go
+  netman: written netman_gen_test.go
+  netman: written netman_scope_gen.go
   ```
 
-  Con `go generate ./...` en este paso, a esas líneas les sigue un error de
-  `go generate`, exit 1: netman borra `netman_scope_gen.go` mientras
-  `go generate` todavía recorre los archivos del paquete (real; la ruta es
-  absoluta). Un segundo `go generate ./...` imprime solo los dos avisos y
-  termina con 0:
+  Tras generar, `netman -check ./...` termina con 0 y mantiene los dos
+  avisos. Si solo se añade `NewmanScope` a la app del paso 1, manteniendo
+  `netman.Run()`, `go generate ./...` termina con 0:
 
   ```
-  generate: open …/tareas/netman_scope_gen.go: no such file or directory
+  main.go:15:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
+    each request brings its context.Context and *http.Request; netman begins the scope of newman with them
+    if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
+    a later version of netman rejects it
+  netman: written netman_scope_gen.go
   ```
 
-  Una app de v0.4.1 de verdad (el `main.go`, `netman_gen.go` y
-  `netman_gen_test.go` de este paso antes de `netman.Run()`, sin
-  `netman_scope_gen.go`) no tiene ese archivo: `netman -check ./...` da los
-  dos avisos y `netman_gen.go is out-of-date` y `netman_gen_test.go is
-  out-of-date` (exit 1), y `go generate ./...` da los dos avisos,
-  `netman: written netman_gen.go` y `netman: written netman_gen_test.go`
-  (exit 0), sin escribir `netman_scope_gen.go` (real).
-
-  Con un `NewmanScope` propio, netman usa ese y borra su
-  `netman_scope_gen.go`. Si además tiene otros parámetros, al mismo NT010
+  En ambos casos, netman usa el `NewmanScope` de la aplicación y escribe
+  `netman_scope_gen.go` con la cabecera, la cláusula `package` y un
+  comentario. Si el `NewmanScope` propio tiene otros parámetros, al NT010
   (en `main.go:12:6`) le sigue el error NT003 (real, con
   `func NewmanScope(ctx context.Context) {}` y `netman.Run()`):
 
   ```
   main.go:12:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
-  	netman begins a scope per request with newmanBeginScope(r.Context(), r)
+    netman begins a scope per request with newmanBeginScope(r.Context(), r)
   ```
 
 - `netman dev` en Windows termina con un error (funciona en macOS, Linux y WSL).
@@ -1120,37 +1117,40 @@ netman: netman_gen_test.go is missing; run go generate
 netman: netman_scope_gen.go is missing; run go generate
 ```
 
-Con `main` en `cmd/tareas` (real: `main.go`, `config.go` y `main_test.go`
-movidos a `cmd/tareas`, y los generados de la raíz borrados, `newman_gen.go`
-incluido), `go run github.com/gucodero/netman/cmd/netman ./...` desde la raíz
-(exit 0):
+En 01-instalacion, al mover `main.go` y `main_test.go` a `cmd/tareas`,
+`netman -check ./...` desde la raíz marca el `newman_gen.go` anterior como
+`stale`. `go run github.com/gucodero/netman/cmd/netman ./...` desde la raíz
+termina con 0:
 
 ```
 netman: written cmd/tareas/newman_gen.go
+netman: removed newman_gen.go
 netman: written cmd/tareas/netman_gen.go
 netman: written cmd/tareas/openapi.json
 netman: written cmd/tareas/netman_gen_test.go
 netman: written cmd/tareas/netman_scope_gen.go
+netman: removed netman_gen.go
+netman: removed netman_gen_test.go
+netman: removed openapi.json
+netman: removed netman_scope_gen.go
 ```
 
-Después, con la línea `//go:generate ... ../../...` en `cmd/tareas/main.go`,
-`go generate ./...` no imprime nada, y `netman -check ./...`,
-`go build -o tareas ./cmd/tareas`, `go vet ./...` y `go test ./...` terminan
-con 0. Con la línea `./...`, `go generate` la corre en `cmd/tareas` (también
-lanzado desde la raíz): NT008 para `health` y `tasks`, NM603 para cada regla
-de `newman.yaml`, `netman: warning: no method has a //netman:get, post, put,
-patch or delete directive; the application answers 404 to every request
-(NT006)` y `netman: written` de `newman_gen.go`, `netman_gen.go`,
-`openapi.json` y `netman_gen_test.go`, con exit 0: reescribe la app sin
-rutas.
+En otra copia del paso 1, `go generate ./...` con la directiva
+`//go:generate go run github.com/gucodero/netman/cmd/netman ../../...` en
+`cmd/tareas/main.go` hizo los mismos cambios. Después,
+`go build ./...` y `netman -check ./...` desde la raíz terminaron con 0
+sin imprimir nada.
 
-Si en 01-instalacion se mueven solo `main.go` y `main_test.go` a
-`cmd/tareas`, `netman ./...` desde la raíz escribe los mismos cinco archivos
-y borra los suyos de la raíz (`removed netman_gen.go`, `netman_gen_test.go`,
-`openapi.json`, `netman_scope_gen.go`), pero no `newman_gen.go`: con él,
-`netman -check ./...` da 0 y `go build ./...` falla con
-`runtime.main_main·f: function main is undeclared in the main package`
-(real). Borrado a mano, `go build ./...` y `go vet ./...` dan 0.
+En 13-produccion, al mover además `config.go`, el `newman_gen.go` anterior
+nombra `Settings`, que ya no está en la raíz: netman lo carga reducido a su
+cláusula `package` y lo borra. `go generate ./...` con la misma directiva
+escribe los cinco generados en `cmd/tareas` y borra los de la raíz, también
+`newman_gen.go` (salida en la página del paso 13). `go build ./...` y
+`netman -check ./...` terminan con 0.
+
+Si la directiva conserva `./...`, Go la corre desde `cmd/tareas` y deja
+fuera `health` y `tasks`: NT008 para esos paquetes y NT006 por falta de
+rutas. Esa generación deja la app respondiendo 404 a todo.
 
 `netman -json -check ./...` con todo al día (rutas abreviadas a `./`):
 

@@ -93,12 +93,15 @@ vez y escribe los archivos solo si todo está bien:
 | `newman_gen.go` | newman | en el paquete de salida, junto a `NewmanScope` |
 | `newman_structs_gen.go` | newman | en cada paquete con módulos desde structs |
 | `netman_gen.go`, `openapi.json`, `netman_gen_test.go` | netman | en el paquete de salida |
-| `netman_scope_gen.go` | netman | en el paquete de salida: declara `NewmanScope`, lo que trae cada petición |
+| `netman_scope_gen.go` | netman | en el paquete de salida. Declara `NewmanScope`, lo que trae cada petición, salvo con NT010 |
 
 - Un archivo que ya tiene lo que netman generaría no se reescribe.
-- Un archivo generado que ya no corresponde se borra. Si el paquete de
-  salida cambia, netman borra lo que generó en el anterior, pero no el
-  `newman_gen.go` de newman: ese se borra a mano.
+- Si cambia el paquete de salida, netman borra sus archivos del anterior.
+  También borra el `newman_gen.go` que quedó allí si el paquete no declara
+  `NewmanApplication`. `-check` informa los archivos que sobran como `stale`.
+- netman conserva sus propios archivos en el paquete de salida. Con NT010,
+  escribe `netman_scope_gen.go` con la cabecera, la cláusula `package` y un
+  comentario. Ver [Límites](/netman/referencia/limites/#borrados-durante-go-generate).
 - Con un error, no escribe ningún archivo.
 - Un archivo generado desactualizado que ya no compila no impide regenerar.
 
@@ -123,6 +126,7 @@ Salida real de `netman ./...` desde la raíz de la app del
 
 ```
 netman: written cmd/tareas/newman_gen.go
+netman: removed newman_gen.go
 netman: written cmd/tareas/netman_gen.go
 netman: written cmd/tareas/openapi.json
 netman: written cmd/tareas/netman_gen_test.go
@@ -133,11 +137,8 @@ netman: removed openapi.json
 netman: removed netman_scope_gen.go
 ```
 
-En la raíz queda el `newman_gen.go` de newman, que netman no borra: es un
-`package main` sin `func main`, y con él `go build ./...` y `go vet ./...`
-fallan (`function main is undeclared in the main package`). Bórralo a mano.
 Después, `netman -check ./...` y `go build ./...` desde la raíz terminan con
-0: CI los corre ahí.
+0. CI los corre ahí.
 Con un archivo de un paquete `main` a medio escribir, que no parsea, el
 error que sale es el de sintaxis y no NT012.
 
