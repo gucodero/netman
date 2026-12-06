@@ -64,11 +64,16 @@ func Files() []string {
 }
 
 // Init writes a new application in o.Dir: go.mod if there is none, main.go,
-// newman.yaml, a first controller, a test and AGENTS.md. Then it requires
+// newman.yaml, a first controller, a test and AGENTS.md. It requires
 // netman, newman and tagman, declares the generator as a tool of the
 // module, generates the code and tidies go.mod. It writes nothing if one of
 // its files exists already.
-func Init(ctx context.Context, o Options) error {
+//
+// Init can run again after it fails. The requirements, which need the
+// network, come before its files: a failure there leaves at most go.mod,
+// which the next run uses. If a later step fails, Init removes the files
+// that it wrote, and only those: the ones that were not there before it ran.
+func Init(ctx context.Context, o Options) (err error) {
 	if o.Log == nil {
 		o.Log = io.Discard
 	}
@@ -91,8 +96,14 @@ func Init(ctx context.Context, o Options) error {
 	if len(existing) > 0 {
 		return fmt.Errorf("%s already has %s: netman init writes a new application", dir, strings.Join(existing, ", "))
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		// No directory, so no go.mod: Init makes it only to write one.
+		if o.Module == "" {
+			return errNeedsModule
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
 	}
 	goCmd := func(args ...string) ([]byte, error) { return o.goCmd(ctx, dir, args...) }
 
@@ -103,7 +114,7 @@ func Init(ctx context.Context, o Options) error {
 		return fmt.Errorf("go.mod is of module %s, not %s", mod.Path, o.Module)
 	case errors.Is(err, errNoModule):
 		if o.Module == "" {
-			return errors.New("there is no go.mod: give the module path, as netman init example.com/app")
+			return errNeedsModule
 		}
 		if _, err := goCmd("mod", "init", o.Module); err != nil {
 			return err
@@ -114,26 +125,6 @@ func Init(ctx context.Context, o Options) error {
 		}
 	case err != nil:
 		return err
-	}
-
-	data := struct{ Module, Name string }{mod.Path, path.Base(mod.Path)}
-	for _, f := range Files() {
-		tmpl, err := template.ParseFS(templates, "template/"+f+".tmpl")
-		if err != nil {
-			return err
-		}
-		var buf bytes.Buffer
-		if err := tmpl.Execute(&buf, data); err != nil {
-			return err
-		}
-		target := filepath.Join(dir, filepath.FromSlash(f))
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, buf.Bytes(), 0o644); err != nil {
-			return err
-		}
-		fmt.Fprintf(o.Log, "netman: written %s\n", f)
 	}
 
 	// The modules of netman, in the versions of this netman, unless go.mod
@@ -162,12 +153,47 @@ func Init(ctx context.Context, o Options) error {
 		fmt.Fprintf(o.Log, "netman: declared the tool %s\n", Tool)
 	}
 
+	// From here Init writes its files, and takes them back if it fails.
+	var w written
+	defer func() {
+		if err != nil && w.undo() {
+			err = fmt.Errorf("%w\nnetman init removed the files that it had written: run it again once this is solved", err)
+		}
+	}()
+	data := struct{ Module, Name string }{mod.Path, path.Base(mod.Path)}
+	for _, f := range Files() {
+		tmpl, err := template.ParseFS(templates, "template/"+f+".tmpl")
+		if err != nil {
+			return err
+		}
+		var buf bytes.Buffer
+		if err := tmpl.Execute(&buf, data); err != nil {
+			return err
+		}
+		if err := w.create(dir, filepath.Join(dir, filepath.FromSlash(f)), buf.Bytes()); err != nil {
+			return err
+		}
+		fmt.Fprintf(o.Log, "netman: written %s\n", f)
+	}
+
 	res, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}})
 	if err != nil {
 		return err
 	}
 	if !res.OK() {
 		return fmt.Errorf("generating the code:\n%s", res.Diagnostics.Format(dir))
+	}
+	if len(res.Diagnostics) > 0 {
+		fmt.Fprintln(o.Log, res.Diagnostics.Format(dir))
+	}
+	statuses, err := res.Check()
+	if err != nil {
+		return err
+	}
+	for _, s := range statuses {
+		if s.Status == gen.Missing {
+			w.files = append(w.files, s.Path)
+		}
 	}
 	if err := res.Write(); err != nil {
 		return err
@@ -178,6 +204,53 @@ func Init(ctx context.Context, o Options) error {
 	}
 	fmt.Fprintln(o.Log, "netman: tidied go.mod")
 	return nil
+}
+
+var errNeedsModule = errors.New("there is no go.mod: give the module path, as netman init example.com/app")
+
+// written is what a run of Init wrote that was not there before: undo
+// removes it, and so nothing that Init did not write.
+type written struct {
+	files []string
+	dirs  []string // from the outside in
+}
+
+// create writes a file that does not exist, below root, with the
+// directories it needs.
+func (w *written) create(root, name string, src []byte) error {
+	var missing []string
+	for d := filepath.Dir(name); d != root && len(d) > len(root); d = filepath.Dir(d) {
+		if _, err := os.Stat(d); errors.Is(err, fs.ErrNotExist) {
+			missing = append(missing, d)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		return err
+	}
+	slices.Reverse(missing)
+	w.dirs = append(w.dirs, missing...)
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	w.files = append(w.files, name)
+	_, err = f.Write(src)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// undo removes the files, and the directories that are left empty. It
+// reports whether there was something to remove.
+func (w *written) undo() bool {
+	for _, f := range w.files {
+		_ = os.Remove(f)
+	}
+	for _, d := range slices.Backward(w.dirs) {
+		_ = os.Remove(d) // not one that has something else by now
+	}
+	return len(w.files)+len(w.dirs) > 0
 }
 
 var errNoModule = errors.New("no go.mod")

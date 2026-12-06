@@ -21,11 +21,39 @@ func TestInit(t *testing.T) {
 	}
 	dir := t.TempDir()
 	testmod.Prepare(t, dir)
+	all := append(Files(), "netman_gen.go", "netman_gen_test.go", "openapi.json", "newman_gen.go", "hello/newman_structs_gen.go", "hello/tagman_gen.go")
+
+	// An Init that fails at its last step takes back what it wrote, and
+	// nothing else, so that it can run again.
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tidy := errors.New("no network")
+	err := Init(context.Background(), Options{Dir: dir, goCmd: func(ctx context.Context, dir string, args ...string) ([]byte, error) {
+		if strings.Join(args, " ") == "mod tidy" {
+			return nil, tidy
+		}
+		return runGo(ctx, dir, args...)
+	}})
+	if !errors.Is(err, tidy) || !strings.Contains(err.Error(), "run it again") {
+		t.Fatalf("Init with a go mod tidy that fails: %v", err)
+	}
+	for _, f := range append(all, "hello") {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Errorf("%s is left after an Init that failed", f)
+		}
+	}
+	for _, f := range []string{"go.mod", "notes.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Errorf("an Init that failed removed %s: %v", f, err)
+		}
+	}
+
 	var log bytes.Buffer
 	if err := Init(context.Background(), Options{Dir: dir, Log: &log}); err != nil {
 		t.Fatalf("%v\n%s", err, log.String())
 	}
-	for _, f := range append(Files(), "netman_gen.go", "netman_gen_test.go", "openapi.json", "newman_gen.go", "hello/newman_structs_gen.go", "hello/tagman_gen.go") {
+	for _, f := range all {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("missing %s: %v", f, err)
 		}
@@ -49,7 +77,7 @@ func TestInit(t *testing.T) {
 	}
 
 	// A second time, it writes nothing.
-	err := Init(context.Background(), Options{Dir: dir})
+	err = Init(context.Background(), Options{Dir: dir})
 	if err == nil || !strings.Contains(err.Error(), "already has AGENTS.md, hello/hello.go, main.go") {
 		t.Errorf("second init: %v", err)
 	}
@@ -61,6 +89,9 @@ func TestInitModule(t *testing.T) {
 	err := Init(context.Background(), Options{Dir: filepath.Join(dir, "app")})
 	if err == nil || !strings.Contains(err.Error(), "give the module path") {
 		t.Errorf("without a module: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "app")); err == nil {
+		t.Error("the directory was made for an Init that had nothing to write")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/a\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -75,7 +106,9 @@ func TestInitModule(t *testing.T) {
 
 // TestInitNewModule follows Init in a directory without go.mod, and in one
 // whose go.mod requires netman already, up to the modules it asks go for,
-// with a `go get` that does not reach the network.
+// with a `go get` that does not reach the network. The second `go get`
+// fails: Init has written go.mod by then and none of its files, so it can
+// run again.
 func TestInitNewModule(t *testing.T) {
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOWORK", "off")
@@ -121,12 +154,21 @@ func TestInitNewModule(t *testing.T) {
 	}
 	for _, line := range []string{
 		"netman: written go.mod of example.com/app\n",
-		"netman: written main.go\n",
 		"netman: required " + Modules[0] + "@v0.3.0 " + Modules[1] + "@v0.6.0 " + Modules[2] + "@latest\n",
 	} {
 		if !strings.Contains(log, line) {
 			t.Errorf("the log has no %q:\n%s", line, log)
 		}
+	}
+	for _, f := range Files() {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Errorf("%s written before a go get that failed", f)
+		}
+	}
+	// And again, with the go.mod that the first run left.
+	gets, log, err = run(Options{Dir: dir, Module: "example.com/app"})
+	if !errors.Is(err, stop) || !slices.Equal(gets, want) || strings.Contains(log, "written go.mod") {
+		t.Errorf("a second Init: %v, go get ran as\n%s\n%s", err, strings.Join(gets, "\n"), log)
 	}
 
 	// The tool is of the netman that go.mod requires, not of the one that

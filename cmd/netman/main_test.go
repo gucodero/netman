@@ -250,14 +250,26 @@ func TestInitCommand(t *testing.T) {
 		t.Errorf("two modules: %d %s", code, stderr)
 	}
 	t.Setenv("GOFLAGS", "")
-	// -dir is relative to the directory netman runs in.
+	// Without a module to write, it does not make the directory.
 	dir := t.TempDir()
 	code, _, stderr = netman(dir, "init", "-dir", "app")
 	if code != 1 || !strings.Contains(stderr, "give the module path") {
 		t.Errorf("without go.mod: %d %s", code, stderr)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "app")); err != nil {
-		t.Errorf("init -dir app did not make the directory in %s: %v", dir, err)
+	if _, err := os.Stat(filepath.Join(dir, "app")); err == nil {
+		t.Errorf("init -dir app made the directory in %s and wrote nothing in it", dir)
+	}
+	// -dir is relative to the directory netman runs in.
+	app := filepath.Join(dir, "app")
+	if err := os.Mkdir(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = netman(dir, "init", "-dir", "app")
+	if code != 1 || !strings.Contains(stderr, "netman: "+app+" already has main.go") {
+		t.Errorf("in a directory with a main.go: %d %s", code, stderr)
 	}
 	if code, _, stderr := netman(t.TempDir(), "init", "-dir", t.TempDir()); code != 1 || !strings.Contains(stderr, "give the module path") {
 		t.Errorf("without go.mod, in an absolute directory: %d %s", code, stderr)

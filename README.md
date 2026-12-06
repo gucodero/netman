@@ -35,12 +35,16 @@ curl localhost:8080/hello/world
 - `main_test.go`, que prueba la ruta con el cliente generado.
 - `AGENTS.md`, con los comandos y las reglas para un agente.
 
-Después agrega netman, newman y tagman a `go.mod`, en las versiones con las que
-se compiló el netman que corre (o en la última publicada, si se compiló en su
-repositorio fuera de un commit etiquetado y sin cambios), y declara el
-generador como herramienta del módulo (la línea `tool` de `go.mod`). Al final
-genera el código y ordena `go.mod`. No escribe nada si alguno de esos archivos
-ya existe.
+Antes de escribirlos agrega netman, newman y tagman a `go.mod`, en las
+versiones con las que se compiló el netman que corre (o en la última publicada,
+si se compiló en su repositorio fuera de un commit etiquetado y sin cambios), y
+declara el generador como herramienta del módulo (la línea `tool` de `go.mod`).
+Al final genera el código y ordena `go.mod`. No escribe nada si alguno de esos
+archivos ya existe.
+
+Si falla, se puede volver a ejecutar. Un fallo al agregar los módulos (sin red,
+por ejemplo) deja a lo más el `go.mod`, que la siguiente ejecución usa. Uno
+posterior quita los archivos que `netman init` había escrito, y ningún otro.
 
 Para usar netman en un módulo que ya existe, sin `netman init`, declara la
 herramienta a mano:
