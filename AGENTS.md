@@ -89,7 +89,10 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
 - **La tabla del README está atada a los códigos:** `TestREADME`
   (`internal/diag`) compara lo que hay entre `<!-- diagnostics:begin -->` y
   `<!-- diagnostics:end -->` con `diag.Table()`. No tiene `-update`: cuando
-  falla imprime la tabla, y se pega en el README.
+  falla imprime la tabla, y se pega en el README. La tabla no lleva la
+  severidad: el párrafo que le sigue nombra los avisos, y la prueba lo
+  compara con los códigos. También exige el título «Diagnósticos», al que
+  apunta `diag.DocURL`, el campo `doc` de cada diagnóstico.
 - Un código nuevo lleva un fixture de diagnósticos que lo produzca:
   `TestEveryCodeHasFixture` (`internal/diag`) falla si ningún
   `diagnostics.golden` de `gen/testdata` lo trae. El que no puede tener
