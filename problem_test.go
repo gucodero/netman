@@ -3,6 +3,7 @@ package netman
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/gucodero/tagman"
@@ -28,6 +29,55 @@ func TestProblemJSON(t *testing.T) {
 	p := Conflict("taken").WithCause(cause)
 	if !errors.Is(p, cause) || p.Error() != "409 Conflict: taken: db down" {
 		t.Errorf("WithCause: %v", p)
+	}
+}
+
+// TestProblemByValue checks that a Problem that is not a pointer is written
+// as the body of its response too, without its cause.
+func TestProblemByValue(t *testing.T) {
+	p := Conflict("taken").WithCause(errors.New("db: private"))
+	const want = `{"type":"about:blank","title":"Conflict","status":409,"detail":"taken"}`
+	if got, err := json.Marshal(*p); err != nil || string(got) != want {
+		t.Errorf("JSON = %s, %v\nwant %s", got, err, want)
+	}
+	got, err := json.Marshal(map[string][]Problem{"problems": {*p}})
+	if err != nil || string(got) != `{"problems":[`+want+`]}` {
+		t.Errorf("JSON = %s, %v\nwant it with %s", got, err, want)
+	}
+}
+
+// TestProblemRoundTrip checks that encoding/json reads the body of a
+// problem back into a Problem, as the client that netman generates for
+// tests does: each member is named as its field.
+func TestProblemRoundTrip(t *testing.T) {
+	sent := &Problem{
+		Status: 422, Type: "https://example.com/invalid", Title: "Invalid", Detail: "the request has invalid values",
+		Errors: []InvalidParam{
+			{In: "body", Pointer: "#/items/2/sku", Rule: "min", Params: []string{"1"}, Detail: "must be at least 1"},
+			{In: "query", Name: "limit", Detail: "must be an integer"},
+		},
+		Cause: errors.New("private"),
+	}
+	body, err := json.Marshal(sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Problem
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := *sent
+	want.Cause = nil // it is not sent
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("read %+v\nwant %+v\nfrom %s", got, want, body)
+	}
+
+	// The type and the title that a problem does not set come back as the
+	// client saw them.
+	body, _ = json.Marshal(NotFound("no user"))
+	got = Problem{}
+	if err := json.Unmarshal(body, &got); err != nil || !reflect.DeepEqual(got, Problem{Status: 404, Type: "about:blank", Title: "Not Found", Detail: "no user"}) {
+		t.Errorf("read %+v, %v\nfrom %s", got, err, body)
 	}
 }
 
