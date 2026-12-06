@@ -255,20 +255,25 @@ quien lo pide no lo encuentra: `no provider for *users.UsersService` (NM401).
 
 ### Directivas
 
-| Directiva | Qué hace |
-|---|---|
-| `//netman:get /users/{id}` | ruta del handler: `get`, `post`, `put`, `patch` o `delete`, con un patrón de `net/http` |
-| `//netman:status 201` | status de la respuesta correcta, de 200 a 299 (por defecto 200); con 204 el handler devuelve `struct{}` |
-| `//netman:use AdminGuard Gzip` | guards y middlewares de la ruta, en orden: un nombre del paquete del controller o `pkg.Nombre` |
+Cada directiva va en el comentario de lo que describe, y ocupa toda su línea:
 
-Sobre el tipo del controller van `//netman:prefix /users`, que se antepone a
-todas sus rutas, y `//netman:use`, que vale para todas. Con el prefijo,
-`//netman:get /{id}` es `GET /users/{id}`, y `//netman:get /` es `GET /users`.
-El prefijo puede tener wildcards, como `/orgs/{org}`, que los `In` de sus rutas
-leen con `path:"org"`. Las directivas del comentario del paquete de `main` se
-explican en [OpenAPI](#openapi).
+| Directiva | Va sobre | Qué hace |
+|---|---|---|
+| `//netman:get /users/{id}` | un método | ruta del handler: `get`, `post`, `put`, `patch` o `delete`, con un patrón de `net/http` |
+| `//netman:status 201` | un método | status de la respuesta correcta, de 200 a 299 (por defecto 200); con 204 el handler devuelve `struct{}` |
+| `//netman:use AdminGuard Gzip` | un método o el tipo del controller | guards y middlewares, en orden: un nombre del paquete del controller o `pkg.Nombre`; sobre el tipo valen para todas sus rutas |
+| `//netman:prefix /users` | el tipo del controller | se antepone a la ruta de cada handler del controller |
+| `//netman:title Users API` | el paquete de `main` | título de la API en `openapi.json` |
+| `//netman:version 1.2.0` | el paquete de `main` | versión de la API en `openapi.json` |
+| `//netman:openapi /openapi.json` | el paquete de `main` | ruta en la que la aplicación sirve `openapi.json` |
 
-Van en el comentario de un método exportado con receptor puntero, de firma
+Con `//netman:prefix /users`, `//netman:get /{id}` es `GET /users/{id}`, y
+`//netman:get /` es `GET /users`. El prefijo puede tener wildcards, como
+`/orgs/{org}`, que los `In` de sus rutas leen con `path:"org"`. Las directivas
+del paquete de `main` se explican en [OpenAPI](#openapi).
+
+Las de un método van en el comentario de un método exportado con receptor
+puntero, de firma
 `func (c *X) Nombre(ctx context.Context, in In) (Out, error)`. `In` es un
 struct (`struct{}` si no lee nada) y `Out` se responde como JSON; si no se
 puede codificar, la respuesta es un 500 con el error en el log.

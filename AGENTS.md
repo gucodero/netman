@@ -116,7 +116,9 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   (`internal/analysis/directive.go`) y en la pasada que la lee.
   `TestVocabulary` (`internal/analysis`) exige que el README la documente:
   escrita como `//netman:nombre` o, si es de ruta, con su nombre en la fila
-  de `//netman:get` de la tabla de directivas.
+  de `//netman:get` de la tabla de directivas. `TestREADMEPlaces` exige su
+  fila en esa tabla, con la columna «Va sobre» de acuerdo con el lugar que le
+  da `vocabulary`.
 - **API pública:** el runtime (la raíz) y `gen`. También son contrato las
   directivas, la salida de `-json` e `-inspect`, los códigos de los
   diagnósticos y los nombres del código generado que usan las aplicaciones
