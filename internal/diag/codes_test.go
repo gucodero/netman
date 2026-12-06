@@ -53,10 +53,9 @@ func TestCodesUnique(t *testing.T) {
 
 // noFixture are the codes that no fixture of gen reports, and why.
 var noFixture = map[Code]string{
-	CompileError: "tagman loads the packages first and reports the code that does not compile; see TestOverlayDiagnostics of gen and TestLoadErrors of internal/analysis",
-	NoPackages:   "tagman loads the packages first and reports the patterns without packages; see TestNoPackages of gen and TestLoadErrors of internal/analysis",
-	Internal:     "it reports a bug of netman, and none is known",
-	NotAnalyzed:  "a fixture is one directory analyzed with ./..., and the package left out is outside it or needs other patterns; see TestUnanalyzed of gen",
+	NoPackages:  "tagman loads the packages first and reports the patterns without packages; see TestNoPackages of gen and TestLoadErrors of internal/analysis",
+	Internal:    "it reports a bug of netman, and none is known",
+	NotAnalyzed: "a fixture is one directory analyzed with ./..., and the package left out is outside it or needs other patterns; see TestUnanalyzed of gen",
 }
 
 // TestEveryCodeHasFixture checks that each code is in the diagnostics.golden

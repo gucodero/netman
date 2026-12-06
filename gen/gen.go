@@ -21,7 +21,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -117,24 +116,31 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	}
 
 	// tagman: without the files of newman, which may be stale, and with a
-	// stub of netman_gen.go, so that main finds serve.
+	// stub of netman_gen.go, so that main finds serve. What the code uses of
+	// the files of newman, tagman leaves to newman (Pending), which runs
+	// next: a name that newman does not declare after all is an error when
+	// netman loads the packages with its files.
+	ncfg := newman.Config{Dir: dir, Patterns: cfg.Patterns, Tags: cfg.Tags, NoVerify: true}
 	tres, err := tagman.Run(ctx, tagman.Config{
 		Dir: dir, Patterns: cfg.Patterns, Tags: cfg.Tags, NoVerify: true,
 		Overlay: merge(cfg.Overlay, own.stubs, own.blankNewman),
+		Pending: newman.Declares(ncfg),
 	})
 	if err != nil {
 		return nil, err
 	}
 	diags := slices.Concat(fromList(own.unanalyzed), fromTagman(tres.Diagnostics))
 	if !tres.OK() {
-		return failed(explainNewman(diags)), nil
+		cdiags, err := configErrors(ctx, ncfg, tres.Diagnostics, merge(cfg.Overlay, own.stubs))
+		if err != nil {
+			return nil, err
+		}
+		return failed(append(diags, cdiags...)), nil
 	}
 	tagmanOverlay := tres.Overlay()
 
-	nres, err := newman.Run(ctx, newman.Config{
-		Dir: dir, Patterns: cfg.Patterns, Tags: cfg.Tags, NoVerify: true,
-		Overlay: merge(cfg.Overlay, own.stubs, tagmanOverlay),
-	})
+	ncfg.Overlay = merge(cfg.Overlay, own.stubs, tagmanOverlay)
+	nres, err := newman.Run(ctx, ncfg)
 	if err != nil {
 		return nil, err
 	}
@@ -287,26 +293,40 @@ func foreignSpec(path string, overlay map[string][]byte) (diag.List, error) {
 // (see openapi.IsLegacy). The next Write gives that one the mark.
 func ownSpec(src []byte) bool { return openapi.IsGenerated(src) || openapi.IsLegacy(src) }
 
-// undefinedNewman matches the error of the compiler for an identifier that
-// newman_gen.go declares.
-var undefinedNewman = regexp.MustCompile(`^undefined: (newman[A-Z]\w*)$`)
+// newmanConfig is the name of the file with the rules of newman.
+const newmanConfig = "newman.yaml"
 
-// explainNewman adds, to the errors of tagman about identifiers of newman,
-// why they are undefined: tagman loads the application without the files
-// of newman, and does not tolerate what they declare as newman does.
-func explainNewman(diags Diagnostics) Diagnostics {
-	for i, d := range diags {
-		if m := undefinedNewman.FindStringSubmatch(d.Message); m != nil && strings.HasPrefix(d.Code, "TM") {
-			diags[i].Details = append(slices.Clone(d.Details),
-				"netman runs tagman without the files of newman, which may be stale: outside its tests, the code of the application cannot use "+m[1]+" yet",
-				"this is a limit of netman; see "+limitsURL)
-		}
+// configErrors returns the errors of newman.yaml, for a run that tagman
+// stopped with an undefined name that has the form of the constructor of a
+// struct module, New<T> or new<T>. tagman leaves to newman the constructors
+// of the rules of newman.yaml, and a file with errors has no rules: tagman
+// reports as undefined a constructor that the code is right to use, and
+// newman, which would report the file, does not get to run. Here it runs
+// for that alone: it stops at the file before it loads the packages. What
+// it reports with a file that is right, of packages that do not have the
+// output of tagman, is left out.
+func configErrors(ctx context.Context, cfg newman.Config, tdiags tagman.Diagnostics, overlay map[string][]byte) (Diagnostics, error) {
+	if !slices.ContainsFunc(tdiags, func(d tagman.Diagnostic) bool { return undefinedConstructor(d.Message) }) {
+		return nil, nil
 	}
-	return diags
+	cfg.Overlay = overlay
+	res, err := newman.Run(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(fromNewman(res.Diagnostics), func(d Diagnostic) bool {
+		return !d.IsError() || filepath.Base(d.File) != newmanConfig
+	}), nil
 }
 
-// limitsURL is where the README lists the limits of netman.
-const limitsURL = "https://github.com/gucodero/netman/blob/main/README.md#límites"
+// undefinedConstructor reports whether msg is the error of the compiler for
+// a name that starts as the constructors of newman do, with or without its
+// package: "undefined: users.NewUsersController".
+func undefinedConstructor(msg string) bool {
+	name, ok := strings.CutPrefix(msg, "undefined: ")
+	name = name[strings.LastIndexByte(name, '.')+1:]
+	return ok && (strings.HasPrefix(name, "New") || strings.HasPrefix(name, "new"))
+}
 
 func failed(diags Diagnostics) *Result { return &Result{Diagnostics: sorted(diags)} }
 
@@ -352,21 +372,17 @@ type own struct {
 	unanalyzed diag.List
 }
 
-// What netman knows of the files and the codes of tagman and newman, to
-// empty a stale file and to say whose bug an error in a generated file is.
-// Their gen packages export the first names; the rest are copies of what
-// they keep internal, and TestGeneratorContract fails when a copy is not
-// what the versions of go.mod do.
+// The code of tagman and of newman for generated code that does not compile,
+// and where each documents it, to say whose bug an error in a generated file
+// is. They are copies of what the two keep internal: TestGeneratorContract
+// fails when one is not what the versions of go.mod have.
 const (
-	newmanStructsFilename = "newman_structs_gen.go"
-	newmanHeader          = "// Code generated by newman. DO NOT EDIT."
-	// The code of each for generated code that does not compile, and where
-	// it is documented.
 	tagmanInternal, tagmanInternalDoc = "TM901", "https://github.com/gucodero/tagman/blob/main/README.md#diagnósticos"
 	newmanInternal, newmanInternalDoc = "NM901", "https://github.com/gucodero/newman/blob/main/doc/diagnostics.md#nm901"
 )
 
-var newmanNames = map[string]bool{newman.DefaultFilename: true, newmanStructsFilename: true}
+// newmanNames are the names of the files that newman writes.
+var newmanNames = map[string]bool{newman.DefaultFilename: true, newman.StructsFilename: true}
 
 // ownFiles lists the packages of cfg, and those of the main module they
 // import, without type-checking them, to find the generated files. It lists
@@ -421,7 +437,7 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 		}
 		for _, f := range slices.Concat(p.GoFiles, p.IgnoredFiles) {
 			switch base := filepath.Base(f); {
-			case newmanNames[base] && bytes.HasPrefix(read(f), []byte(newmanHeader+"\n")):
+			case newmanNames[base] && newman.IsGenerated(read(f)):
 				o.blankNewman[f] = fmt.Appendf(nil, "package %s\n", p.Name)
 			case base == analysis.Filename && bytes.HasPrefix(read(f), []byte(analysis.Header+"\n")):
 				o.netman = append(o.netman, f)
