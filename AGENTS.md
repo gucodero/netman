@@ -72,6 +72,12 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   `AGENTS.md.tmpl`: un ejemplo de ese archivo tiene que funcionar copiado tal
   cual, porque el archivo ya escrito en el repo de un usuario no se puede
   corregir.
+- `TestREADMERules` y `TestREADMEExample` (`internal/project`) atan el
+  README a lo que escribe `netman init`: el `newman.yaml` de la sección
+  «newman.yaml» es el del template sin sus comentarios, y el primer ejemplo
+  («Cómo se ve») genera con él. Los tipos que el ejemplo nombra y no declara
+  están en `internal/project/testdata/readme`, con una copia de ese
+  `newman.yaml`.
 
 ## Diagnósticos
 

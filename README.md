@@ -29,8 +29,8 @@ curl localhost:8080/hello/world
 
 - `go.mod`, si no hay uno; entonces necesita la ruta del módulo.
 - `main.go`, con `NewmanScope`, `serve()` y el `//go:generate`.
-- `newman.yaml`, con los sufijos `Controller`, `Service`, `Repository` y
-  `Guard`.
+- `newman.yaml`, con los sufijos `Controller`, `Service`, `Repository`,
+  `Guard` y `Middleware`.
 - `hello/hello.go`, con un controller y una ruta validada.
 - `main_test.go`, que prueba la ruta con el cliente generado.
 - `AGENTS.md`, con los comandos y las reglas para un agente.
@@ -191,24 +191,33 @@ reescribe. El ejemplo completo está en [examples/basic](examples/basic).
 
 ### newman.yaml
 
-Controllers, repositories y guards son
+Controllers, services, repositories, guards y middlewares son
 [módulos de newman desde structs](https://github.com/gucodero/newman#módulos-desde-structs-structs):
-cada campo es una dependencia, salvo los marcados con `newman:"-"`.
+el sufijo del nombre del tipo lo registra, y cada campo es una dependencia,
+salvo los marcados con `newman:"-"`. Las reglas van en `newman.yaml`, que
+newman busca desde el directorio de `main` hacia arriba, hasta la raíz del
+módulo. Estas son las que escribe `netman init`:
 
 ```yaml
 version: 1
 rules:
   - structs: "*Controller"
     lifetime: auto
+  - structs: "*Service"
+    lifetime: auto
   - structs: "*Repository"
     lifetime: auto
   - structs: "*Guard"
+    lifetime: auto
+  - structs: "*Middleware"
     lifetime: auto
 ```
 
 Con `lifetime: auto`, un controller es singleton salvo que dependa de algo de
 la petición (un módulo `Scoped`, como uno que lee `*http.Request`): entonces
-newman crea uno por petición.
+newman crea uno por petición. Mientras ningún tipo lleve el sufijo de una
+regla, newman lo avisa (NM603) y genera igual. Si a un tipo le falta su regla,
+quien lo pide no lo encuentra: `no provider for *users.UsersService` (NM401).
 
 ### Directivas
 
@@ -262,8 +271,8 @@ func (c *UsersController) List(ctx context.Context, in ListUsersIn) ([]UserOut, 
 Aquí `GET /users` pasa por `NoStoreMiddleware`, después por `Deprecated` y
 después por el handler. Para un `pkg.Nombre`, el archivo importa el paquete;
 si solo lo nombra la directiva, el import va con `_` y se busca por el nombre
-del paquete. Para registrar los middlewares como módulos, la regla de
-`newman.yaml` es `structs: "*Middleware"`, como la que escribe `netman init`.
+del paquete. Un middleware es un módulo por la regla `structs: "*Middleware"`
+de [newman.yaml](#newmanyaml).
 
 ### La petición: `In`
 
