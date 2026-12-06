@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -42,7 +43,8 @@ const defaultPattern = "."
 // Config configures a run.
 type Config struct {
 	// Dir is the working directory, where //go:generate runs: the directory
-	// of the package of main. Empty means the current directory.
+	// of the package main, or one above it, such as the root of the module,
+	// whose Patterns take it. Empty means the current directory.
 	Dir string
 	// Patterns select the packages, e.g. "./...". Empty means ".": the
 	// package of Dir alone. A package of the module with //netman
@@ -70,9 +72,10 @@ type File struct {
 // is set.
 type Result struct {
 	// Files are those of tagman, newman and netman (netman_gen.go,
-	// openapi.json and netman_gen_test.go), in that order. A file to
-	// remove, with a nil Source, is among those of its generator: the ones
-	// of netman come last.
+	// openapi.json, netman_gen_test.go and netman_scope_gen.go, unless the
+	// application declares NewmanScope), in that order. A file to remove,
+	// with a nil Source, is among those of its generator: the ones of
+	// netman come last.
 	Files []File
 	// Diagnostics are those of the three generators, errors and warnings,
 	// sorted by position.
@@ -111,13 +114,16 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(own.reserved) > 0 {
-		return failed(fromList(slices.Concat(own.reserved, own.unanalyzed))), nil
+	// Without an output package there is nowhere to generate: every
+	// correction goes in this run, before tagman.
+	if len(own.reserved) > 0 || own.app.HasErrors() {
+		return failed(fromList(slices.Concat(own.reserved, own.unanalyzed, own.app))), nil
 	}
 
 	// tagman: without the files of newman, which may be stale, and with a
 	// stub of netman_gen.go, so that the code that uses serve or
-	// netmanConfig compiles before netman runs. What the code uses of
+	// netmanConfig compiles before netman runs, and with
+	// netman_scope_gen.go, where newman finds NewmanScope. What the code uses of
 	// the files of newman, tagman leaves to newman (Pending), which runs
 	// next: a name that newman does not declare after all is an error when
 	// netman loads the packages with its files.
@@ -130,7 +136,7 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	diags := slices.Concat(fromList(own.unanalyzed), fromTagman(tres.Diagnostics))
+	diags := slices.Concat(fromList(own.unanalyzed), fromList(own.app), fromTagman(tres.Diagnostics))
 	if !tres.OK() {
 		cdiags, err := configErrors(ctx, ncfg, tres.Diagnostics, merge(cfg.Overlay, own.stubs))
 		if err != nil {
@@ -183,9 +189,14 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if bug != nil {
 		return failed(append(diags, *bug)), nil
 	}
+	if own.scope != "" {
+		files = append(files, File{Path: own.scope, Source: own.stubs[own.scope]})
+	}
 	for _, f := range own.netman {
-		if filepath.Dir(f) != outDir {
-			files = append(files, File{Path: f}) // stale: in another package
+		// Stale: in another package, or a netman_scope_gen.go next to the
+		// NewmanScope of the application.
+		if f != own.scope && (filepath.Dir(f) != outDir || filepath.Base(f) == codegen.ScopeFilename) {
+			files = append(files, File{Path: f})
 		}
 	}
 
@@ -351,13 +362,31 @@ func merge(overlays ...map[string][]byte) map[string][]byte {
 type own struct {
 	// netman are the paths of the files of netman on disk: each
 	// netman_gen.go with its header, and next to it the netman_gen_test.go
-	// with the header and the openapi.json that netman generated (ownSpec).
+	// with the header and the openapi.json that netman generated (ownSpec);
+	// and each netman_scope_gen.go with its header.
 	netman []string
-	// stubs replace each netman_gen.go, and add one in the package of Dir,
+	// stubs replace each netman_gen.go, and add one in the output package,
 	// with a serve that does nothing, so that the code that calls it
-	// compiles before netman runs. isStub has their paths.
+	// compiles before netman runs. They have netman_scope_gen.go too, in
+	// the output package, and only its package clause elsewhere. isStub has
+	// their paths.
 	stubs  map[string][]byte
 	isStub map[string]bool
+	// out is the output package, where netman generates: the package main
+	// of the patterns that calls netman.Run or, in an application of
+	// netman v0.4 that does not, the package that declares NewmanScope. It
+	// is nil when there is none, which app reports, and when a file of a
+	// package main does not parse, which tagman reports.
+	out *packages.Package
+	// appScope says that the application declares NewmanScope in out:
+	// netman does not declare it there.
+	appScope bool
+	// scope is the path of netman_scope_gen.go in out, whose source is in
+	// stubs; "" when the application declares NewmanScope.
+	scope string
+	// app reports a missing or ambiguous output package (NT012) and the
+	// NewmanScope of the application (NT010 and NT013).
+	app diag.List
 	// blankNewman empties the files of newman, for tagman: they may refer
 	// to code that no longer exists.
 	blankNewman map[string][]byte
@@ -440,6 +469,12 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 			switch base := filepath.Base(f); {
 			case newmanNames[base] && newman.IsGenerated(read(f)):
 				o.blankNewman[f] = fmt.Appendf(nil, "package %s\n", p.Name)
+			case base == codegen.ScopeFilename && bytes.HasPrefix(read(f), []byte(analysis.Header+"\n")):
+				// Only its package clause, unless it is the one of the
+				// output package, which is written below.
+				o.netman = append(o.netman, f)
+				o.stubs[f] = fmt.Appendf(nil, "package %s\n", p.Name)
+				o.isStub[f] = true
 			case base == analysis.Filename && bytes.HasPrefix(read(f), []byte(analysis.Header+"\n")):
 				o.netman = append(o.netman, f)
 				stub(f, p)
@@ -454,10 +489,29 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 				}
 			}
 		}
-		if roots[p] && len(p.GoFiles) > 0 && filepath.Dir(p.GoFiles[0]) == cfg.Dir {
-			stub(filepath.Join(cfg.Dir, analysis.Filename), p)
-		}
 	})
+	// The output package gets the stub and netman_scope_gen.go, wherever
+	// Dir is. Without one because a file of a package main does not parse,
+	// the package of Dir gets the stub if it is a package main, as before
+	// netman.Run: tagman reports the syntax error, and the code that calls
+	// serve compiles. A library there is not the application, and its
+	// names are its own.
+	switch o.findOut(fset, pkgs, read); {
+	case o.out != nil:
+		dir := filepath.Dir(o.out.GoFiles[0])
+		stub(filepath.Join(dir, analysis.Filename), o.out)
+		if !o.appScope {
+			o.scope = filepath.Join(dir, codegen.ScopeFilename)
+			o.stubs[o.scope] = codegen.Scope(o.out.Name)
+			o.isStub[o.scope] = true
+		}
+	case !o.app.HasErrors():
+		for _, p := range pkgs {
+			if p.Name == "main" && len(p.GoFiles) > 0 && filepath.Dir(p.GoFiles[0]) == cfg.Dir {
+				stub(filepath.Join(cfg.Dir, analysis.Filename), p)
+			}
+		}
+	}
 	// A package below Dir may be left out and not imported: in an
 	// application, the file of newman is the one that imports the packages
 	// of the controllers, and it may not be written yet, or be the one of a
@@ -496,6 +550,158 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 		}
 	}
 	return o, nil
+}
+
+// runtimePath is the import path of the runtime, whose Run marks the
+// output package.
+const runtimePath = "github.com/gucodero/netman"
+
+// findOut finds the output package among roots, the packages of the
+// patterns, and the NewmanScope of the application, with the parser alone:
+// the output package is the package main that calls netman.Run or,
+// without one, the package that declares NewmanScope, as in netman v0.4.
+// A NewmanScope of the application is a warning in the output package,
+// which keeps it (NT010), and an error in another one (NT013), where newman
+// would find two. Without an output package, or with more than one, it
+// reports NT012, and every NewmanScope as NT010. A file that does not parse
+// may hold the call: if a package main has one, or a file whose package
+// clause does not parse, which may be main, and no package calls
+// netman.Run, findOut decides nothing and reports nothing, and tagman
+// reports the syntax error. Without a Go file in the patterns it does not
+// either: tagman reports the patterns.
+func (o *own) findOut(fset *token.FileSet, roots []*packages.Package, read func(string) []byte) {
+	type scope struct {
+		pkg *packages.Package
+		at  token.Position
+	}
+	var (
+		runs   []*packages.Package
+		scopes []scope
+		broken bool // a file of a package main does not parse
+		empty  = true
+	)
+	for _, p := range roots {
+		if len(p.GoFiles) > 0 {
+			empty = false
+		}
+		calls, declared := false, false
+		for _, f := range p.GoFiles {
+			src := read(f)
+			if bytes.HasPrefix(src, []byte(analysis.Header+"\n")) || newman.IsGenerated(src) {
+				continue
+			}
+			// AllErrors keeps what the parser recovers of a half written
+			// file; the objects are resolved, to tell the import of netman
+			// from a local with its name.
+			file, err := parser.ParseFile(fset, f, src, parser.AllErrors)
+			// Without a package clause, an empty file or one half written,
+			// the go command does not name the package either.
+			if err != nil && (p.Name == "main" || p.Name == "" || file == nil || file.Name == nil || file.Name.Name == "" || file.Name.Name == "main") {
+				broken = true
+			}
+			if file == nil {
+				continue
+			}
+			for _, d := range file.Decls {
+				if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == scopeName && !declared {
+					declared = true
+					scopes = append(scopes, scope{p, fset.Position(fd.Name.Pos())})
+				}
+			}
+			if p.Name == "main" && callsRun(file) {
+				calls = true
+			}
+		}
+		if calls {
+			runs = append(runs, p)
+		}
+	}
+	switch {
+	case len(runs) == 1:
+		o.out = runs[0]
+	case len(runs) > 1:
+		var paths []string
+		for _, p := range runs {
+			paths = append(paths, p.PkgPath)
+		}
+		o.app.Report(diag.NoOutput, token.Position{}, "packages %s call netman.Run; netman generates one application per run", strings.Join(paths, ", ")).
+			Details = []string{"name the packages of one application, as in netman ./cmd/api ./internal/..."}
+	case broken || empty:
+		return
+	case len(scopes) == 1:
+		o.out = scopes[0].pkg // an application of netman v0.4
+	default:
+		o.app.Report(diag.NoOutput, token.Position{}, "no package main among the analyzed packages calls netman.Run; netman generates the application in the one that does").
+			Details = []string{
+			"write main as: func main() { netman.Run() }",
+			"if main calls os.Exit(serve()), replace it with netman.Run()",
+			"netman ./... analyzes the packages below the current directory: run it from the directory of main or from the root of the module",
+		}
+	}
+	for _, s := range scopes {
+		switch {
+		case o.out == nil || s.pkg == o.out:
+			if s.pkg == o.out {
+				o.appScope = true
+			}
+			reportAppScope(&o.app, s.at, s.pkg.Name)
+		default:
+			o.app.Report(diag.ScopeElsewhere, s.at, "NewmanScope is declared in %s, but netman.Run is called in %s, where netman declares it; delete this one", s.pkg.PkgPath, o.out.PkgPath).
+				Details = []string{agentsScope}
+		}
+	}
+}
+
+// scopeName is the function where newman finds what each request brings.
+const scopeName = "NewmanScope"
+
+// agentsScope is the detail of NT010 and NT013 for the rules of an
+// AGENTS.md that netman init wrote before netman.Run: they say to keep
+// NewmanScope, and an agent would write it again.
+const agentsScope = "if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go"
+
+// reportAppScope reports the NewmanScope of the application at pos, in a
+// package named pkg: netman declares it (NT010). In a package that is not
+// main, the output package of an application of netman v0.4, the whole
+// application moves to main.
+func reportAppScope(l *diag.List, pos token.Position, pkg string) {
+	details := []string{
+		"each request brings its context.Context and *http.Request; netman begins the scope of newman with them",
+		agentsScope,
+	}
+	if pkg != "main" {
+		details = append(details, "the application is generated in the package main that calls netman.Run(): move NetmanConfig and the //netman:title, //netman:version and //netman:openapi directives there, and delete NewmanScope")
+	}
+	details = append(details, "a later version of netman rejects it")
+	l.Report(diag.AppScope, pos, "NewmanScope is declared by netman, in netman_scope_gen.go; delete this one").Details = details
+}
+
+// callsRun reports whether file names Run of the runtime of netman, by the
+// name with which it imports the runtime: a selector on that name, when the
+// file does not declare it. A blank or dot import does not count.
+func callsRun(file *ast.File) bool {
+	names := make(map[string]bool)
+	for _, imp := range file.Imports {
+		if path, err := strconv.Unquote(imp.Path.Value); err != nil || path != runtimePath {
+			continue
+		}
+		switch {
+		case imp.Name == nil:
+			names["netman"] = true
+		case imp.Name.Name != "_" && imp.Name.Name != ".":
+			names[imp.Name.Name] = true
+		}
+	}
+	found := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Obj == nil && names[x.Name] {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 // testNames returns the names that the tests of the package name, in dir,
@@ -601,9 +807,15 @@ func verify(ctx context.Context, cfg Config, tags string, files []File) (Diagnos
 		case f.Source != nil:
 			overlay[f.Path] = f.Source
 		default:
-			if src, err := os.ReadFile(f.Path); err == nil {
-				overlay[f.Path] = packageClause(src)
+			// A file to remove, on disk or in the overlay.
+			src, ok := cfg.Overlay[f.Path]
+			if !ok {
+				var err error
+				if src, err = os.ReadFile(f.Path); err != nil {
+					continue
+				}
 			}
+			overlay[f.Path] = packageClause(src)
 		}
 	}
 	pkgs, err := packages.Load(&packages.Config{
@@ -644,7 +856,7 @@ func verify(ctx context.Context, cfg Config, tags string, files []File) (Diagnos
 		case newmanNames[base]:
 			d.Code, d.Doc = newmanInternal, newmanInternalDoc
 			d.Message = "newman generated code that does not compile: " + d.Message
-		case base == analysis.Filename || base == codegen.TestFilename:
+		case base == analysis.Filename || base == codegen.TestFilename || base == codegen.ScopeFilename:
 			d.Code, d.Doc = string(diag.Internal), diag.DocURL
 			d.Message = "netman generated code that does not compile: " + d.Message
 			d.Details = append(d.Details, reportIt)

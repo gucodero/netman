@@ -16,8 +16,6 @@ func main() {
 
 func router() (http.Handler, error) { return http.NewServeMux(), nil }
 
-func NewmanScope(ctx context.Context, r *http.Request) {}
-
 type ItemsController struct{}
 
 //netman:get /items

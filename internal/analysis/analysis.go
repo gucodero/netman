@@ -62,8 +62,11 @@ type Config struct {
 
 // Program is what netman generates code for.
 type Program struct {
-	// Out is the package that receives netman_gen.go: the one of
-	// NewmanScope, where newman_gen.go is.
+	// Out is the package that receives netman_gen.go, where newman writes
+	// newman_gen.go: the package main that calls netman.Run, where
+	// netman_scope_gen.go declares NewmanScope, or, in an application of
+	// netman v0.4 that does not call it, the package of its NewmanScope,
+	// which may be a library.
 	Out    *types.Package
 	Routes []*Route
 	// Config is NetmanConfig, if the output package declares it.
@@ -206,8 +209,10 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	}
 	// checkProgram reads the NewmanScope that newman found, and the generated
 	// code begins one per request: without it there is nothing to analyze.
+	// netman declares it in netman_scope_gen.go, or the application does:
+	// newman not finding it is a bug of netman.
 	if cfg.Newman.Scope == nil {
-		diags.Report(diag.NoScope, token.Position{}, "no NewmanScope found; declare func NewmanScope(ctx context.Context, r *http.Request) {} in the package of main")
+		diags.Report(diag.Internal, token.Position{}, "newman found no NewmanScope, which netman declares")
 		return nil, diags, nil
 	}
 	a := &analyzer{cfg: cfg, fset: pkgs[0].Fset, diags: &diags, modules: modules(cfg.Newman),

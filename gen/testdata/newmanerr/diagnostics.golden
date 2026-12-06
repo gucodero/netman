@@ -1,2 +1,2 @@
-main.go:23:2: newman: no provider for *main.Missing, required by parameter missing of main.NewItemsController (NM401)
+main.go:20:2: newman: no provider for *main.Missing, required by parameter missing of main.NewItemsController (NM401)
 	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns *main.Missing, or make it a module with a rule of newman.yaml

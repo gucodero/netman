@@ -41,14 +41,17 @@ tarda un par de segundos, y con la suite entera antes de terminar.
 
 `gen` corre en memoria tagman, newman y netman, en ese orden, cada uno con lo
 que generaron los anteriores como overlay, y verifica una sola vez al final.
+Antes, sin compilar, elige el paquete de salida (`findOut`: el paquete `main`
+que llama a `netman.Run`) y le pone en el overlay el stub de `netman_gen.go`
+y `netman_scope_gen.go`, donde newman encuentra `NewmanScope`.
 tagman corre sin los archivos de newman: lo que el código usa de ellos lo
 deja pasar por el nombre (`newman.Declares`, que `gen` le pasa como
 `Pending`), y un nombre que newman al final no declara es un NT001 del
 análisis de netman, que carga los paquetes con esos archivos.
 La parte de netman es `internal/analysis` (carga los paquetes, lee las
 directivas y revisa handlers y tipos) → `internal/openapi` (`openapi.json`) e
-`internal/codegen` (`netman_gen.go`, el cliente de `netman_gen_test.go` y el
-stub).
+`internal/codegen` (`netman_gen.go`, el cliente de `netman_gen_test.go`,
+`netman_scope_gen.go` y el stub).
 
 - La raíz es el runtime que importan las aplicaciones: solo usa la librería
   estándar y el runtime de tagman (`TestDependencies`).
@@ -81,11 +84,14 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
 - `go test ./cmd/netman -update` reescribe `cmd/netman/testdata/json.golden`,
   la forma del JSON de `-json` e `-inspect` (`TestJSONShape`).
 - **Fixture de diagnósticos:** un directorio `gen/testdata/<nombre>/` con una
-  aplicación que tiene el problema. `TestDiagnostics` corre todos los
-  directorios de `gen/testdata` que no tienen `main_test.go` ni
-  `openapi.golden`: no hay lista que actualizar. Crea el directorio, corre
-  `go test ./gen -update` y revisa el `diagnostics.golden` que escribe. Sin su
-  golden, el fixture hace fallar la prueba.
+  aplicación que tiene el problema: un `main` con `netman.Run()` y sin
+  `NewmanScope`, que declara netman, salvo que el problema sea ese.
+  `TestDiagnostics` corre todos los directorios de `gen/testdata` que no
+  tienen `main_test.go` ni `openapi.golden`: no hay lista que actualizar. Crea
+  el directorio, corre `go test ./gen -update` y revisa el
+  `diagnostics.golden` que escribe. Sin su golden, el fixture hace fallar la
+  prueba. Un archivo que no parsea no va en disco, porque `gofmt -l .` lo
+  informa: va como overlay en una prueba, como en `TestHalfWrittenMain`.
 - **Fixture que se ejecuta:** un directorio con `main_test.go`. No lo
   descubre nadie: necesita su prueba en el paquete `gen` (`gen/gen_test.go` o
   `gen/analysis_test.go`), `func TestX(t *testing.T) { runFixture(t, "x") }`,

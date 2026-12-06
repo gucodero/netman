@@ -11,8 +11,6 @@ import (
 
 func main() { netman.Run() }
 
-func NewmanScope(ctx context.Context, r *http.Request) {}
-
 type Level int8
 
 // Color reads itself from text.

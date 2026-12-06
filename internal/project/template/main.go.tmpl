@@ -3,15 +3,6 @@
 //go:generate go run github.com/gucodero/netman/cmd/netman ./...
 package main
 
-import (
-	"context"
-	"net/http"
-
-	"github.com/gucodero/netman"
-)
-
-// NewmanScope declares what each request brings: netman begins a scope of
-// newman per request with these values.
-func NewmanScope(ctx context.Context, r *http.Request) {}
+import "github.com/gucodero/netman"
 
 func main() { netman.Run() }

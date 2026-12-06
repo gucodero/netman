@@ -41,8 +41,7 @@ curl localhost:8080/hello/world
 actual o, con `-dir`, en otro, que puede no existir:
 
 - `go.mod`, si no hay uno; entonces necesita la ruta del módulo.
-- `main.go`, con `NewmanScope`, `func main() { netman.Run() }` y el
-  `//go:generate`.
+- `main.go`, con `func main() { netman.Run() }` y el `//go:generate`.
 - `newman.yaml`, con la regla de `*Controller` y, comentadas, las de
   `*Service`, `*Repository`, `*Guard` y `*Middleware`: una regla que no
   coincide con ningún tipo es un aviso (NM603), así que cada una se descomenta
@@ -113,14 +112,13 @@ func (c *UsersController) Create(ctx context.Context, in CreateUserIn) (UserOut,
 //go:generate go run github.com/gucodero/netman/cmd/netman ./...
 package main
 
-// Lo que trae cada petición: netman abre un scope de newman por petición.
-func NewmanScope(ctx context.Context, r *http.Request) {}
-
 func main() { netman.Run() } // corre lo que netman_gen.go registra
 ```
 
 Esa línea corre tagman, newman y el generador de netman, en ese orden. Cada
-herramienta se puede usar sola.
+herramienta se puede usar sola. netman genera en el paquete `main` que llama a
+`netman.Run()`, y declara ahí lo que trae cada petición al scope de newman (su
+`context.Context` y la `*http.Request`): la aplicación no escribe nada más.
 
 ### En un módulo que ya existe
 
@@ -135,15 +133,22 @@ módulo que ya tiene código, las mismas piezas se ponen a mano:
    ```
 
 2. Escribe el [`newman.yaml`](#newmanyaml) junto a `go.mod`.
-3. En el paquete de `main`, declara `NewmanScope`, pon la línea
-   `//go:generate` y escribe `main` como `func main() { netman.Run() }`, como
-   en el ejemplo de arriba.
+3. En el paquete de `main`, pon la línea `//go:generate` y escribe `main`
+   como `func main() { netman.Run() }`, como en el ejemplo de arriba. netman
+   genera en ese paquete, el paquete `main` que llama a `netman.Run`, también
+   si corre desde la raíz del módulo con `main` en `cmd/app`.
 4. Genera el código y ordena `go.mod`:
 
    ```sh
    go generate ./...
    go mod tidy
    ```
+
+5. Sube los archivos generados al repo y corre `netman -check ./...` en CI.
+   `main` compila sin ellos, porque solo llama a `netman.Run()`: un build que
+   no los tiene da un binario que sale con 1 al arrancar
+   (`netman: no application is registered`), y `-check` es lo que lo detecta
+   antes.
 
 `go get` trae netman con el newman y el tagman que requiere, y `go mod tidy`
 los deja como dependencias directas, porque el código generado los importa.
@@ -273,9 +278,10 @@ El paquete `netman` es lo que usan los handlers y el código generado:
 (los `Validate`), newman (el contenedor) y netman (las rutas), cada uno
 viendo lo que generaron los anteriores. Compila el resultado una sola vez y
 escribe los archivos solo si todo está bien: `tagman_gen.go`,
-`newman_gen.go`, `newman_structs_gen.go`, y `netman_gen.go`, `openapi.json` y
-`netman_gen_test.go`, que van junto a `NewmanScope`. Un archivo que ya tiene lo que netman generaría no se
-reescribe. El ejemplo completo está en [examples/basic](examples/basic).
+`newman_gen.go`, `newman_structs_gen.go`, y `netman_gen.go`, `openapi.json`,
+`netman_gen_test.go` y `netman_scope_gen.go`, que van en el
+[paquete de salida](#lo-que-se-genera). Un archivo que ya tiene lo que netman
+generaría no se reescribe. El ejemplo completo está en [examples/basic](examples/basic).
 
 ### newman.yaml
 
@@ -389,6 +395,30 @@ de [newman.yaml](#newmanyaml).
 
 ### Lo que se genera
 
+Todo va en el **paquete de salida**: el paquete `main` de los analizados que
+llama a `netman.Run` (con el nombre con el que importa
+`github.com/gucodero/netman`; un import `_` o `.` no cuenta). netman lo busca
+antes de generar, sin compilar, así que puede correr desde el directorio de
+`main` o desde la raíz del módulo con `main` en `cmd/app`. Sin ninguno, o con
+varios (dos aplicaciones bajo el mismo directorio), no genera (NT012): CI
+corre `netman -check` por aplicación, nombrando sus paquetes
+(`netman -check ./cmd/api ./internal/...`). Si el paquete de salida cambia,
+netman borra los archivos que generó en el anterior. Con un archivo de un
+paquete `main` a medio escribir, que no parsea, el error que sale es el de
+sintaxis y no NT012.
+
+Una aplicación de netman v0.4 que todavía no llama a `netman.Run` tiene su
+paquete de salida en el de su `NewmanScope`, aunque sea una librería: ahí
+netman genera `serve` y no el `init`. Una versión posterior lo quita; ver
+[Actualizar](#de-serve-a-netmanrun).
+
+- `NewmanScope(ctx context.Context, r *http.Request)`, en un archivo propio,
+  `netman_scope_gen.go`: lo que trae cada petición al scope de newman, que
+  netman abre con `newmanBeginScope(r.Context(), r)`. La aplicación no lo
+  declara. Si lo hace en el paquete de salida, como el `main.go` de
+  versiones anteriores, netman usa el suyo y no escribe
+  `netman_scope_gen.go` (aviso NT010; NT003 si no tiene esos parámetros); en
+  otro paquete es un error (NT013), porque newman vería dos.
 - Un `init` que registra la aplicación con `netman.Register`: los singletons
   eager (`newmanStart`), la configuración (`netmanConfig`), el router
   (`netmanRouter`) y el cierre (`newmanClose`), que `netman.Run()` usa en ese
@@ -518,8 +548,8 @@ tiene y se reconoce por su contenido. Ese tiene en la raíz `openapi`, `info`,
 escribe igual en todos sus documentos. No hace falta que tenga al lado su
 `netman_gen.go`, y la siguiente generación le pone la marca.
 
-Cualquier otro `openapi.json` donde va el de netman, junto a `NewmanScope`,
-es de la aplicación, también si está junto a un `netman_gen.go` generado:
+Cualquier otro `openapi.json` donde va el de netman, en el paquete de
+salida, es de la aplicación, también si está junto a un `netman_gen.go` generado:
 netman no genera nada y lo informa (NT009), para que lo muevas o le cambies
 el nombre. Si es uno que netman generó y alguien editó, bórralo: netman lo
 vuelve a escribir. Cuando netman borra un `netman_gen.go` que quedó en otro
@@ -691,11 +721,6 @@ archivo: `written`, `removed` o `up-to-date`.
 
 ### Límites
 
-- netman corre desde el directorio del paquete de `main`, como hace
-  `//go:generate`: en la primera generación, ahí declara lo que declara
-  `netman_gen.go` (`serve`, `netmanConfig`, `netmanHandler`...) para que el
-  código que lo usa compile antes de que exista el archivo. Un `main` que
-  solo llama a `netman.Run()` compila sin él.
 - tagman corre antes de que newman declare lo que hay en sus archivos, y deja
   pasar el código de la aplicación que lo usa solo por el nombre. De ahí
   salen dos restricciones, que no alcanzan a las pruebas:
@@ -720,14 +745,17 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 |---|---|
 | NT001 | El código no compila |
 | NT002 | Ningún paquete coincide con los patrones |
-| NT003 | Falta NewmanScope(ctx context.Context, r *http.Request), o tiene otros parámetros |
+| NT003 | El NewmanScope de la aplicación no tiene los parámetros (ctx context.Context, r *http.Request) |
 | NT004 | Una app de netman no declara NewmanApplication: su entrada es netman.Run() |
 | NT005 | El paquete de salida declara un identificador reservado para netman |
 | NT006 | Ningún método tiene una directiva de ruta |
 | NT007 | NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error) |
 | NT008 | Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven |
 | NT009 | Donde va openapi.json hay un archivo que netman no generó |
+| NT010 | La aplicación declara NewmanScope, que declara netman: sobra |
 | NT011 | El código llama a serve(): main llama a netman.Run() |
+| NT012 | No se sabe en qué paquete generar la aplicación: ningún paquete main de los analizados llama a netman.Run, o lo llaman varios |
+| NT013 | La aplicación declara NewmanScope en un paquete que no es el de main |
 | NT014 | La aplicación registra su propia aplicación: netman_gen.go la registra |
 | NT101 | Directiva //netman mal escrita o fuera de lugar |
 | NT102 | Ruta inválida |
@@ -749,7 +777,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT901 | Error interno de netman |
 <!-- diagnostics:end -->
 
-NT006, NT008, NT011, NT107, NT206 y NT207 son avisos: netman los informa y genera igual. Los demás
+NT006, NT008, NT010, NT011, NT107, NT206 y NT207 son avisos: netman los informa y genera igual. Los demás
 son errores: con uno, no escribe ningún archivo. `netman -explain NT201`
 muestra el título y la severidad de un código, y `netman -explain all`, la
 tabla entera.
@@ -760,8 +788,11 @@ tabla entera.
 netman dev [-addr a] [-tags t] [packages] [-- argumentos de la aplicación]
 ```
 
-Corre desde el directorio de `main`. Genera el código, compila la aplicación y
-la sirve. Con cada cambio la reinicia. Go no puede reemplazar código dentro de
+Corre desde el directorio de `main` o desde la raíz del módulo. Genera el
+código, compila el [paquete de salida](#lo-que-se-genera), el paquete `main`
+que llama a `netman.Run`, y sirve la aplicación desde el directorio donde
+corre. En una aplicación de netman v0.4 cuyo paquete de salida es una
+librería, compila el paquete del directorio donde corre, que la llama. Con cada cambio la reinicia. Go no puede reemplazar código dentro de
 un proceso en marcha, como el HMR de Node, así que `netman dev` hace solo el
 trabajo necesario:
 
@@ -770,11 +801,14 @@ trabajo necesario:
    vez de fallar.
 2. **Sin generar si no hace falta.** Revisa los `.go`, `newman.yaml`, `go.mod`
    y `go.sum` del módulo, sin contar los archivos generados. De los tests solo
-   cuentan los del paquete de `main`, y solo por lo que declaran, que el
-   generador lee: cambiar el cuerpo de un test no genera ni reinicia.
-   - Si solo cambió el cuerpo de una función, no genera: compila y reinicia.
-     La excepción es una generación que falló: queda pendiente, y el siguiente
-     cambio genera aunque solo toque un cuerpo.
+   cuentan los del paquete de salida, y solo por lo que declaran, que el
+   generador lee: cambiar el cuerpo de un test no genera ni reinicia, tampoco
+   en un paquete `main`.
+   - Si solo cambió el cuerpo de una función fuera de un paquete `main`, no
+     genera: compila y reinicia. En los archivos de un paquete `main` que no
+     son tests el generador lee también los cuerpos (la llamada a
+     `netman.Run`, los usos de `serve`), y cualquier cambio genera. La excepción es una generación que falló: queda
+     pendiente, y el siguiente cambio genera aunque solo toque un cuerpo.
    - Si cambió cualquier otra cosa (una firma, un tipo, un tag, una directiva,
      un comentario fuera de un cuerpo, el comentario del paquete o un
      `//go:build`), vuelve a generar todo.
@@ -838,7 +872,7 @@ Es API, y un cambio incompatible en ella se anota:
   significado ni se reutiliza. El texto de sus mensajes sí puede cambiar.
 
 El contenido de los archivos generados no es API: `netman_gen.go`,
-`netman_gen_test.go` y `openapi.json` pueden cambiar con cualquier versión, y
+`netman_gen_test.go`, `netman_scope_gen.go` y `openapi.json` pueden cambiar con cualquier versión, y
 por eso se vuelven a generar al actualizar.
 
 ### Actualizar
@@ -864,30 +898,40 @@ go test ./...
 
 #### De `serve()` a `netman.Run()`
 
-Desde esta versión, `netman_gen.go` registra la aplicación en un `init`, y
-`main` la corre con `netman.Run()`. `serve()` se sigue generando, y cada uso
-es un aviso (NT011) con lo que hay que cambiar:
+Desde esta versión, `netman_gen.go` registra la aplicación en un `init`,
+`main` la corre con `netman.Run()`, y netman declara `NewmanScope` en
+`netman_scope_gen.go`. Una aplicación de antes sigue generando, con avisos
+que dicen qué cambiar: `serve()` se sigue generando y cada uso es NT011, y
+su `NewmanScope` es NT010. Una versión posterior los convierte en errores.
+Sin `NewmanScope` y con `os.Exit(serve())`, netman no sabe dónde generar
+(NT012) hasta que `main` llama a `netman.Run()`.
 
-1. En `main.go`, cambia `os.Exit(serve())` por `netman.Run()` y ajusta los
-   imports (`goimports` lo hace): `func main() { netman.Run() }`.
-2. Si `NewmanScope` y `NetmanConfig` están en una librería que `main` llama
+1. `go get github.com/gucodero/netman@latest`.
+2. En `main.go`, borra `NewmanScope` y su comentario, cambia
+   `os.Exit(serve())` por `netman.Run()` y ajusta los imports (`goimports` lo
+   hace): `func main() { netman.Run() }`.
+3. Si `NewmanScope` y `NetmanConfig` están en una librería que `main` llama
    (`os.Exit(srv.Serve())`), netman genera ahí `serve` sin el `init`, que solo
-   va en un paquete `main`: pasa `NewmanScope`, `NetmanConfig` y las
-   directivas `//netman:title`, `//netman:version` y `//netman:openapi` al
-   paquete `main`, borra la función que envolvía `serve` y llama a
-   `netman.Run()` desde `main`.
-3. En el `AGENTS.md` de la aplicación, cambia la regla «`serve()` is the
-   entry point» por la del template nuevo: `main` es
-   `func main() { netman.Run() }`. Si no, un agente lo vuelve a poner.
-4. Pruebas que llaman a `serve()`: las rutas se prueban con
+   va en un paquete `main`: pasa `NetmanConfig` y las directivas
+   `//netman:title`, `//netman:version` y `//netman:openapi` al paquete
+   `main`, borra `NewmanScope` y la función que envolvía `serve`, y llama a
+   `netman.Run()` desde `main`. Con `netman.Run()` en `main` y `NewmanScope`
+   todavía en la librería, el error es NT013.
+4. En el `AGENTS.md` de la aplicación, cambia la regla de `NewmanScope` («do
+   not remove it») y la de «`serve()` is the entry point» por las del
+   template nuevo: `main` es `func main() { netman.Run() }`, y `NewmanScope`
+   lo declara netman. Si no, un agente los vuelve a poner.
+5. Pruebas que llaman a `serve()`: las rutas se prueban con
    `newNetmanClient()` o `netmanHandler()`, y el arranque, con el proceso
    hijo de [Pruebas](#pruebas-netmanclient).
-5. El código que corría después de `serve()` (`code := serve(); flush();
+6. El código que corría después de `serve()` (`code := serve(); flush();
    os.Exit(code)`) no tiene lugar con `netman.Run()`, que sale del proceso:
    lo que hay que cerrar va en un módulo de newman, que `netman.Run()` cierra
    con `newmanClose`. Si no alcanza, `netman.Serve` sirve `netmanHandler()`
    sin salir del proceso.
-6. `go generate ./...` y `go test ./...`.
+7. `go generate ./...` y `go test ./...`, y un commit con los archivos
+   generados, `netman_scope_gen.go` incluido, y `go.mod`. `main` compila
+   ahora sin ellos: `netman -check ./...` en CI es lo que avisa si faltan.
 
 ## Licencia
 

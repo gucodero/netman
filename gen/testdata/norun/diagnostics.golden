@@ -1,0 +1,4 @@
+netman: no package main among the analyzed packages calls netman.Run; netman generates the application in the one that does (NT012)
+	write main as: func main() { netman.Run() }
+	if main calls os.Exit(serve()), replace it with netman.Run()
+	netman ./... analyzes the packages below the current directory: run it from the directory of main or from the root of the module

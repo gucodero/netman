@@ -10,7 +10,6 @@ package main
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strconv"
 	"strings"
 
@@ -18,8 +17,6 @@ import (
 )
 
 func main() { netman.Run() }
-
-func NewmanScope(ctx context.Context, r *http.Request) {}
 
 // Thing is the only type with rules: the In of its routes has no name, so
 // tagman gives it no Validate, and netman validates the Body alone.
