@@ -220,6 +220,9 @@ func (c *ItemsController) Rules(ctx context.Context, in struct{ Body Rules }) (s
 	return struct{}{}, nil
 }
 
+// Levels reads a level from its text.
+// The first sentence ends with its line.
+//
 //netman:get /levels/{level}
 func (c *ItemsController) Levels(ctx context.Context, in LevelsIn) (LevelsOut, error) {
 	return LevelsOut{}, nil

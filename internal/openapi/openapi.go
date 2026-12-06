@@ -111,8 +111,7 @@ func openapiPath(pattern string) string {
 func (g *generator) operation(r *analysis.Route) object {
 	op := object{"operationId": r.Func, "tags": []string{tag(r.Type.Obj().Name())}}
 	if r.Doc != "" {
-		summary, _, _ := strings.Cut(r.Doc, "\n\n")
-		op["summary"] = strings.Join(strings.Fields(firstSentence(summary)), " ")
+		op["summary"] = firstSentence(r.Doc)
 		op["description"] = r.Doc
 	}
 	checks := g.checksOf(r.In)
@@ -198,7 +197,11 @@ func tag(controller string) string {
 	return controller
 }
 
-func firstSentence(s string) string {
+// firstSentence is the first sentence of the first paragraph of a comment,
+// in one line: a sentence may end where its line ends.
+func firstSentence(doc string) string {
+	first, _, _ := strings.Cut(doc, "\n\n")
+	s := strings.Join(strings.Fields(first), " ")
 	if i := strings.Index(s, ". "); i >= 0 {
 		return s[:i+1]
 	}

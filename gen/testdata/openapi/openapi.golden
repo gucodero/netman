@@ -883,6 +883,7 @@
     },
     "/levels/{level}": {
       "get": {
+        "description": "Levels reads a level from its text.\nThe first sentence ends with its line.",
         "operationId": "ItemsControllerLevels",
         "parameters": [
           {
@@ -956,6 +957,7 @@
             "description": "An error: the status and the problem say which"
           }
         },
+        "summary": "Levels reads a level from its text.",
         "tags": [
           "Items"
         ]
