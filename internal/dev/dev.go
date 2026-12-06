@@ -1,0 +1,426 @@
+// Package dev serves an application of netman and restarts it on every
+// change: netman dev.
+package dev
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"io"
+	"io/fs"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/gucodero/netman"
+	"github.com/gucodero/netman/gen"
+)
+
+// Options says what to serve.
+type Options struct {
+	// Dir is the directory of the package main.
+	Dir      string
+	Patterns []string
+	Tags     []string
+	// Listener is the socket to serve on; nil listens on Addr, and "" is
+	// ":$PORT", or ":8080" without $PORT.
+	Listener net.Listener
+	Addr     string
+	// Args are the arguments of the application.
+	Args []string
+	// Poll is how often the files are checked; 0 is 300ms.
+	Poll time.Duration
+	// Log receives the messages of netman dev; Stdout and Stderr, the output
+	// of the application.
+	Log, Stdout, Stderr io.Writer
+}
+
+// StopTimeout is how long Run waits for the application to stop after
+// SIGTERM before it kills it: a bit more than the ShutdownTimeout of netman.
+var StopTimeout = 15 * time.Second
+
+// Run generates the code, builds the application and serves it on a socket
+// that it keeps open, so that requests wait while the application restarts.
+// When a file changes it cancels the work in progress, generates the code
+// again if a declaration changed (not only the body of a function), builds
+// and restarts. A failed generation or build leaves the previous version
+// serving. Run returns when ctx is done.
+func Run(ctx context.Context, o Options) error {
+	if o.Poll == 0 {
+		o.Poll = 300 * time.Millisecond
+	}
+	for _, w := range []*io.Writer{&o.Log, &o.Stdout, &o.Stderr} {
+		if *w == nil {
+			*w = io.Discard
+		}
+	}
+	if len(o.Patterns) == 0 {
+		o.Patterns = []string{"./..."}
+	}
+	dir, err := filepath.Abs(o.Dir)
+	if err != nil {
+		return err
+	}
+	root, err := moduleRoot(ctx, dir)
+	if err != nil {
+		return err
+	}
+	ln := o.Listener
+	if ln == nil {
+		addr := o.Addr
+		if addr == "" {
+			addr = ":8080"
+			if port := os.Getenv("PORT"); port != "" {
+				addr = ":" + port
+			}
+		}
+		if ln, err = net.Listen("tcp", addr); err != nil {
+			return err
+		}
+	}
+	defer ln.Close()
+	tcp, ok := ln.(*net.TCPListener)
+	if !ok {
+		return fmt.Errorf("netman dev serves on TCP, not on %T", ln)
+	}
+	socket, err := tcp.File()
+	if err != nil {
+		return err
+	}
+	defer socket.Close()
+	bin, err := os.MkdirTemp("", "netman-dev")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(bin)
+
+	d := &runner{o: o, dir: dir, socket: socket, bin: bin}
+	defer d.stop()
+	d.logf("serving on %s", ln.Addr())
+
+	files := scan(root)
+	shapes := make(map[string][32]byte)
+	for p := range files {
+		shapes[p] = shape(p)
+	}
+	var (
+		cur     *job // the cycle in progress
+		needGen = true
+		pending = true
+	)
+	defer func() {
+		if cur != nil {
+			cur.cancel()
+			<-cur.done
+		}
+	}()
+	tick := time.NewTicker(o.Poll)
+	defer tick.Stop()
+	for {
+		if pending && cur == nil {
+			cur = d.begin(ctx, needGen)
+			pending, needGen = false, false
+		}
+		var done chan struct{}
+		if cur != nil {
+			done = cur.done
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-done:
+			cur.cancel()
+			cur = nil
+		case <-tick.C:
+			now := scan(root)
+			changed := diff(files, now)
+			if len(changed) == 0 {
+				continue
+			}
+			files = now
+			for _, p := range changed {
+				s, ok := shapes[p]
+				ns := shape(p)
+				if !ok || s != ns || !strings.HasSuffix(p, ".go") {
+					needGen = true
+				}
+				shapes[p] = ns
+				if _, exists := now[p]; !exists {
+					delete(shapes, p)
+				}
+			}
+			if cur != nil {
+				cur.cancel() // what it does is stale; the next cycle redoes it
+				needGen = needGen || cur.generate
+			}
+			pending = true
+		}
+	}
+}
+
+// job is a cycle in progress.
+type job struct {
+	cancel   context.CancelFunc
+	done     chan struct{}
+	generate bool
+}
+
+// begin starts a cycle.
+func (d *runner) begin(ctx context.Context, generate bool) *job {
+	cctx, cancel := context.WithCancel(ctx)
+	j := &job{cancel: cancel, done: make(chan struct{}), generate: generate}
+	go func() {
+		defer close(j.done)
+		d.cycle(cctx, generate)
+	}()
+	return j
+}
+
+type runner struct {
+	o      Options
+	dir    string
+	socket *os.File
+	bin    string
+	builds int
+
+	mu   sync.Mutex
+	app  *exec.Cmd
+	exit chan struct{}
+}
+
+func (d *runner) logf(format string, args ...any) {
+	fmt.Fprintf(d.o.Log, "netman dev: "+format+"\n", args...)
+}
+
+// cycle generates the code if gen, builds the application and restarts it.
+func (d *runner) cycle(ctx context.Context, generate bool) {
+	start := time.Now()
+	if generate {
+		res, err := gen.Run(ctx, gen.Config{Dir: d.dir, Patterns: d.o.Patterns, Tags: d.o.Tags})
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			d.logf("%v", err)
+			return
+		case !res.OK():
+			d.logf("the code was not generated; the previous version keeps serving\n%s", res.Diagnostics.Format(d.dir))
+			return
+		}
+		if len(res.Diagnostics) > 0 {
+			fmt.Fprint(d.o.Log, res.Diagnostics.Format(d.dir))
+		}
+		statuses, err := res.Check()
+		if err == nil {
+			err = res.Write()
+		}
+		if err != nil {
+			d.logf("writing the generated code: %v", err)
+			return
+		}
+		written := 0
+		for _, s := range statuses {
+			if s.Status != gen.UpToDate {
+				written++
+			}
+		}
+		d.logf("generated the code (%d files changed)", written)
+	} else {
+		d.logf("only the bodies of functions changed: not generating")
+	}
+
+	d.builds++
+	exe := filepath.Join(d.bin, "app"+strconv.Itoa(d.builds))
+	args := []string{"build", "-o", exe}
+	if len(d.o.Tags) > 0 {
+		args = append(args, "-tags", strings.Join(d.o.Tags, ","))
+	}
+	cmd := exec.CommandContext(ctx, "go", append(args, ".")...)
+	cmd.Dir = d.dir
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		d.logf("the build failed; the previous version keeps serving\n%s", strings.TrimSpace(string(out)))
+		return
+	}
+	d.stop()
+	if err := d.start(exe); err != nil {
+		d.logf("starting the application: %v", err)
+		return
+	}
+	d.logf("started in %s", time.Since(start).Round(time.Millisecond))
+}
+
+func (d *runner) start(exe string) error {
+	cmd := exec.Command(exe, d.o.Args...)
+	cmd.Dir = d.dir
+	cmd.Stdout, cmd.Stderr = d.o.Stdout, d.o.Stderr
+	cmd.ExtraFiles = []*os.File{d.socket} // descriptor 3
+	cmd.Env = append(os.Environ(), netman.ListenerEnv+"=3")
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	exit := make(chan struct{})
+	d.mu.Lock()
+	d.app, d.exit = cmd, exit
+	d.mu.Unlock()
+	go func() {
+		err := cmd.Wait()
+		close(exit)
+		d.mu.Lock()
+		current := d.app == cmd
+		d.mu.Unlock()
+		if current {
+			d.logf("the application exited (%v); it starts again on the next change", errOrOK(err))
+		}
+	}()
+	return nil
+}
+
+func errOrOK(err error) string {
+	if err == nil {
+		return "status 0"
+	}
+	return err.Error()
+}
+
+// stop stops the application, if it runs: SIGTERM, then SIGKILL after
+// StopTimeout.
+func (d *runner) stop() {
+	d.mu.Lock()
+	cmd, exit := d.app, d.exit
+	d.app = nil
+	d.mu.Unlock()
+	if cmd == nil {
+		return
+	}
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-exit:
+	case <-time.After(StopTimeout):
+		_ = cmd.Process.Kill()
+		<-exit
+	}
+	_ = os.Remove(cmd.Path)
+}
+
+func moduleRoot(ctx context.Context, dir string) (string, error) {
+	cmd := exec.CommandContext(ctx, "go", "env", "GOMOD")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("go env GOMOD: %w", err)
+	}
+	gomod := strings.TrimSpace(string(out))
+	if gomod == "" || gomod == os.DevNull {
+		return "", errors.New("netman dev runs in a module: there is no go.mod")
+	}
+	return filepath.Dir(gomod), nil
+}
+
+// stamp tells whether a file changed.
+type stamp struct {
+	mod  time.Time
+	size int64
+}
+
+// generated are the files that netman, newman and tagman write: they change
+// because of the others.
+var generated = map[string]bool{
+	"netman_gen.go": true, "newman_gen.go": true, "newman_structs_gen.go": true, "tagman_gen.go": true,
+}
+
+// scan returns the files that make the application: its .go files, except
+// tests and generated files, newman.yaml, go.mod and go.sum.
+func scan(root string) map[string]stamp {
+	out := make(map[string]stamp)
+	_ = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := e.Name()
+		if e.IsDir() {
+			if p != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor" || name == "node_modules") {
+				return filepath.SkipDir
+			}
+			if p != root {
+				if _, err := os.Stat(filepath.Join(p, "go.mod")); err == nil {
+					return filepath.SkipDir // another module
+				}
+			}
+			return nil
+		}
+		watched := name == "newman.yaml" || name == "go.mod" || name == "go.sum" ||
+			strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") && !generated[name]
+		if !watched {
+			return nil
+		}
+		if info, err := e.Info(); err == nil {
+			out[p] = stamp{info.ModTime(), info.Size()}
+		}
+		return nil
+	})
+	return out
+}
+
+func diff(old, now map[string]stamp) []string {
+	var out []string
+	for p, s := range now {
+		if old[p] != s {
+			out = append(out, p)
+		}
+	}
+	for p := range old {
+		if _, ok := now[p]; !ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// shape hashes what the generators read in a Go file: its declarations and
+// their comments, without the bodies of functions. A file that cannot be
+// parsed hashes its bytes.
+func shape(p string) [32]byte {
+	src, err := os.ReadFile(p)
+	if err != nil || !strings.HasSuffix(p, ".go") {
+		return sha256.Sum256(src)
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, p, src, parser.ParseComments)
+	if err != nil {
+		return sha256.Sum256(src)
+	}
+	var buf bytes.Buffer
+	buf.WriteString(f.Name.Name + "\n")
+	for _, decl := range f.Decls {
+		if fd, ok := decl.(*ast.FuncDecl); ok {
+			fd.Body = nil
+		}
+		ast.Inspect(decl, func(n ast.Node) bool {
+			if cg, ok := n.(*ast.CommentGroup); ok {
+				for _, c := range cg.List {
+					buf.WriteString(c.Text + "\n")
+				}
+			}
+			return true
+		})
+		_ = printer.Fprint(&buf, fset, decl)
+		buf.WriteString("\n")
+	}
+	return sha256.Sum256(buf.Bytes())
+}

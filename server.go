@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -73,16 +74,42 @@ func Main(cfg Config, h http.Handler) int {
 	return 0
 }
 
-// Serve listens on cfg.Addr and serves h, wrapped by Handler, until ctx is
-// done; then it stops taking requests and waits up to cfg.ShutdownTimeout for
-// those in progress.
+// ListenerEnv names the variable with which netman dev passes its socket to
+// the process it starts: the number of an open file descriptor. Serve takes
+// requests on it instead of listening on cfg.Addr, so that they wait while
+// the process restarts.
+const ListenerEnv = "NETMAN_LISTENER_FD"
+
+// Serve listens on cfg.Addr, or on the socket of netman dev (see
+// ListenerEnv), and serves h, wrapped by Handler, until ctx is done; then it
+// stops taking requests and waits up to cfg.ShutdownTimeout for those in
+// progress.
 func Serve(ctx context.Context, cfg Config, h http.Handler) error {
 	cfg = cfg.withDefaults()
-	ln, err := net.Listen("tcp", cfg.Addr)
+	ln, err := listen(cfg.Addr)
 	if err != nil {
 		return err
 	}
 	return serve(ctx, cfg, ln, h)
+}
+
+func listen(addr string) (net.Listener, error) {
+	fd := os.Getenv(ListenerEnv)
+	if fd == "" {
+		return net.Listen("tcp", addr)
+	}
+	n, err := strconv.Atoi(fd)
+	if err != nil || n < 3 {
+		return nil, fmt.Errorf("netman: %s=%q is not a file descriptor", ListenerEnv, fd)
+	}
+	_ = os.Unsetenv(ListenerEnv) // not for the processes it starts
+	f := os.NewFile(uintptr(n), "netman-listener")
+	defer f.Close() // FileListener has its own copy
+	ln, err := net.FileListener(f)
+	if err != nil {
+		return nil, fmt.Errorf("netman: the socket of %s: %w", ListenerEnv, err)
+	}
+	return ln, nil
 }
 
 func serve(ctx context.Context, cfg Config, ln net.Listener, h http.Handler) error {

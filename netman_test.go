@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -211,5 +212,34 @@ func TestServe(t *testing.T) {
 	}
 	if err := <-served; err != nil {
 		t.Errorf("serve: %v", err)
+	}
+}
+
+// TestListenInherited checks that Serve takes the socket of netman dev.
+func TestListenInherited(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	f, err := ln.(*net.TCPListener).File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(ListenerEnv, fmt.Sprint(f.Fd()))
+	got, err := listen(":0") // the address is ignored
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Close()
+	if got.Addr().String() != ln.Addr().String() {
+		t.Errorf("listening on %s, want %s", got.Addr(), ln.Addr())
+	}
+	if _, ok := os.LookupEnv(ListenerEnv); ok {
+		t.Error("the variable is still set")
+	}
+	t.Setenv(ListenerEnv, "x")
+	if _, err := listen(":0"); err == nil || !strings.Contains(err.Error(), "not a file descriptor") {
+		t.Errorf("bad variable: %v", err)
 	}
 }

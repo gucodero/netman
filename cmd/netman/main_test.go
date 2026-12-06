@@ -67,3 +67,18 @@ func TestExplain(t *testing.T) {
 		t.Errorf("exit %d for a code of newman", code)
 	}
 }
+
+// TestInitCommand checks the arguments of netman init; internal/project
+// tests what it writes.
+func TestInitCommand(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"init", "a", "b"}, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "usage: netman init") {
+		t.Errorf("two modules: %d %s", code, stderr.String())
+	}
+	stderr.Reset()
+	dir := t.TempDir()
+	t.Setenv("GOFLAGS", "")
+	if code := run([]string{"init", "-dir", dir}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "give the module path") {
+		t.Errorf("without go.mod: %d %s", code, stderr.String())
+	}
+}

@@ -193,8 +193,15 @@ En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
 - **OpenAPI:** `openapi.json` se genera junto a `netman_gen.go`, en
   OpenAPI 3.1 (JSON Schema 2020-12, que admite reglas al lado de un `$ref`).
   `info` lleva por ahora el nombre del paquete de `main` y la versión `0.0.0`.
-- **`netman generate`** es por ahora el comando sin subcomando:
+- **`netman generate`** es también el comando sin subcomando:
   `netman [flags] ./...`.
+- **`netman dev` no separa por generador:** con cada cambio revisa si solo
+  cambiaron cuerpos de funciones, comparando las declaraciones sin cuerpos. En
+  ese caso no genera. Si no, corre la cadena entera, que tarda alrededor de un
+  segundo. La caché de compilación de Go se encarga del resto.
+- **`netman init`** agrega netman, newman y tagman en las versiones con las que
+  se compiló el netman que corre, y escribe un `AGENTS.md` en inglés, como los
+  comentarios del código generado.
 
 ## Decisiones tomadas
 
