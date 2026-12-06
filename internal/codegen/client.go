@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/types"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -105,8 +104,6 @@ func netmanBody(v any) *%[6]s.Reader {
 `, http, netman, slog, httptest, json, bytes)
 }
 
-var segment = regexp.MustCompile(`\{([^{}]*)\}`)
-
 func (g *generator) clientMethod(r *analysis.Route) {
 	url := func() string { return g.pkg("net/url", "url") }
 	httptest := g.pkg("net/http/httptest", "httptest")
@@ -121,19 +118,17 @@ func (g *generator) clientMethod(r *analysis.Route) {
 	// The path, with each wildcard replaced by its field.
 	var parts []string
 	last := 0
-	for _, loc := range segment.FindAllStringSubmatchIndex(r.Pattern, -1) {
-		if loc[0] > last {
-			parts = append(parts, strconv.Quote(r.Pattern[last:loc[0]]))
+	for _, w := range analysis.Wildcards(r.Pattern) {
+		if w.Start > last {
+			parts = append(parts, strconv.Quote(r.Pattern[last:w.Start]))
 		}
-		name := r.Pattern[loc[2]:loc[3]]
-		last = loc[1]
-		if name == "$" {
+		last = w.End
+		if w.Anchor {
 			continue
 		}
-		many := strings.HasSuffix(name, "...")
-		p := params[strings.TrimSuffix(name, "...")]
+		p := params[w.Name]
 		v := g.text(p, "in."+p.Name)
-		if many {
+		if w.Multi {
 			strings := g.pkg("strings", "strings")
 			parts = append(parts, fmt.Sprintf("%s.ReplaceAll(%s.PathEscape(%s), \"%%2F\", \"/\")", strings, url(), v))
 		} else {

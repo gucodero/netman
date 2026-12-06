@@ -163,10 +163,11 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if tdiags.HasErrors() {
 		return failed(diags), nil
 	}
-	spec, err := openapi.Generate(prog, tres.Program)
+	spec, odiags, err := openapi.Generate(prog, tres.Program)
 	if err != nil {
 		return nil, err
 	}
+	diags = append(diags, fromList(odiags)...)
 	src, err := codegen.Generate(prog, spec, taken)
 	if err != nil {
 		return nil, err

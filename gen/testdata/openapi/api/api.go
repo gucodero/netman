@@ -310,5 +310,32 @@ func (c *ItemsController) Delete(ctx context.Context, in struct {
 	return struct{}{}, nil
 }
 
+// OpenAPI has neither {name...} nor {$}: of two routes that are the same
+// path and method there, openapi.json describes the last one.
+
+//netman:get /docs/{name...}
+func (c *ItemsController) DocTree(ctx context.Context, in struct {
+	Name string `path:"name"`
+}) (string, error) {
+	return "", nil
+}
+
+//netman:get /docs/{name}
+func (c *ItemsController) Doc(ctx context.Context, in struct {
+	Name string `path:"name"`
+}) (string, error) {
+	return "", nil
+}
+
+//netman:get /tree/{$}
+func (c *ItemsController) TreeRoot(ctx context.Context, in struct{}) (string, error) {
+	return "", nil
+}
+
+//netman:get /tree/
+func (c *ItemsController) Tree(ctx context.Context, in struct{}) (string, error) {
+	return "", nil
+}
+
 // ItemAlias is Item: Page[ItemAlias] is the component of Page[Item].
 type ItemAlias = Item

@@ -440,6 +440,11 @@ package main
 - Cada ruta es una operación: `operationId` es `ControllerMétodo`, el tag es el
   controller sin `Controller`, y el comentario del handler da `summary` (su
   primera oración) y `description`.
+- OpenAPI no tiene `{path...}` ni `{$}`: `/files/{path...}` es el path
+  `/files/{path}`, y `/items/{$}` es `/items/`. Dos rutas que así quedan con
+  el mismo path y el mismo método son una sola operación: `openapi.json`
+  describe la última y netman avisa de la otra con NT107. La app sirve las
+  dos.
 - Un parámetro lleva el esquema de cómo lo lee netman: el de su tipo de base,
   o `string` si tiene `UnmarshalText` (`time.Time`, con `format: date-time`),
   y entonces sus reglas solo dicen si es obligatorio.
@@ -597,6 +602,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT104 | El handler no tiene la firma func (c *T) M(ctx context.Context, in In) (Out, error) |
 | NT105 | El controller no es un módulo de newman |
 | NT106 | Status inválido para la respuesta |
+| NT107 | Dos rutas son la misma operación en OpenAPI, que no tiene {name...} ni {$}: openapi.json describe solo la última |
 | NT201 | Campo de In sin origen, con varios o mal escrito |
 | NT202 | Los parámetros de la ruta no coinciden con los campos path de In |
 | NT203 | Tipo de parámetro que netman no sabe leer |

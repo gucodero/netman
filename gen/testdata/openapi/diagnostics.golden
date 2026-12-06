@@ -7,3 +7,9 @@ api/api.go:197:2: netman: warning: field By: type api.Level reads itself with Un
 	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
 api/api.go:197:2: netman: warning: field By: type api.Grade reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
 	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
+api/api.go:317:27: netman: warning: route GET /docs/{name...} is left out of openapi.json: GET /docs/{name} is the same path and method there (NT107)
+	OpenAPI has neither {name...} nor {$}: both routes are GET /docs/{name}, and openapi.json describes the last one
+	serve() serves both; change one of the paths to have both in openapi.json
+api/api.go:331:27: netman: warning: route GET /tree/{$} is left out of openapi.json: GET /tree/ is the same path and method there (NT107)
+	OpenAPI has neither {name...} nor {$}: both routes are GET /tree/, and openapi.json describes the last one
+	serve() serves both; change one of the paths to have both in openapi.json

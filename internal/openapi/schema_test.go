@@ -160,7 +160,7 @@ func (c checker) keyword(key string, arg, v any) bool {
 			}
 		}
 		return true
-	case "format", "contentEncoding", "x-tagman-rules":
+	case "format", "contentEncoding", "x-tagman-rules", "description":
 		return true // they say what the value is, and reject nothing here
 	}
 	c.t.Fatalf("keyword %s is not known", key)

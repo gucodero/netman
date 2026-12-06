@@ -27,6 +27,7 @@ const (
 	BadHandler     Code = "NT104"
 	NotModule      Code = "NT105"
 	BadStatus      Code = "NT106"
+	SameOperation  Code = "NT107"
 	BadSource      Code = "NT201"
 	PathMismatch   Code = "NT202"
 	BadParamType   Code = "NT203"
@@ -67,6 +68,7 @@ var registry = []Info{
 	{BadHandler, Error, "El handler no tiene la firma func (c *T) M(ctx context.Context, in In) (Out, error)"},
 	{NotModule, Error, "El controller no es un módulo de newman"},
 	{BadStatus, Error, "Status inválido para la respuesta"},
+	{SameOperation, Warning, "Dos rutas son la misma operación en OpenAPI, que no tiene {name...} ni {$}: openapi.json describe solo la última"},
 	{BadSource, Error, "Campo de In sin origen, con varios o mal escrito"},
 	{PathMismatch, Error, "Los parámetros de la ruta no coinciden con los campos path de In"},
 	{BadParamType, Error, "Tipo de parámetro que netman no sabe leer"},

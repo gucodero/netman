@@ -1,7 +1,8 @@
 package openapi
 
 // problemSchema is the schema of netman.Problem: a problem of RFC 9457,
-// with the invalid fields of a 400 or a 422.
+// with the invalid fields of a 400 or a 422. It is written by hand, and
+// TestProblemSchema compares it with what the runtime writes.
 func problemSchema() object {
 	str := func(desc string) object { return object{"type": "string", "description": desc} }
 	return object{
