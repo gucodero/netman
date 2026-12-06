@@ -16,6 +16,13 @@ reflection en runtime.
 > 0.x, una versión menor puede traer cambios incompatibles. Las restricciones
 > conocidas están en [Límites](#límites).
 
+## Requisitos
+
+Go 1.26 o superior: el mínimo es el de [go.mod](go.mod). Lo que importa tu
+aplicación, el paquete `github.com/gucodero/netman`, solo depende de la
+librería estándar y del runtime de tagman. Las dependencias del generador
+(`golang.org/x/tools` y las del generador de newman) no llegan a tu binario.
+
 ## Empezar: `netman init`
 
 ```sh
@@ -101,6 +108,32 @@ func main() { os.Exit(serve()) } // serve() es generado
 
 Esa línea corre tagman, newman y el generador de netman, en ese orden. Cada
 herramienta se puede usar sola.
+
+### En un módulo que ya existe
+
+`netman init` no escribe nada si alguno de sus archivos ya existe. En un
+módulo que ya tiene código, las mismas piezas se ponen a mano:
+
+1. Agrega netman y declara su generador como herramienta del módulo (la línea
+   `tool` de `go.mod`, que explica [Empezar](#empezar-netman-init)):
+
+   ```sh
+   go get -tool github.com/gucodero/netman/cmd/netman@latest
+   ```
+
+2. Escribe el [`newman.yaml`](#newmanyaml) junto a `go.mod`.
+3. En el paquete de `main`, declara `NewmanScope`, pon la línea
+   `//go:generate` y llama a `serve()` desde `main`, como en el ejemplo de
+   arriba.
+4. Genera el código y ordena `go.mod`:
+
+   ```sh
+   go generate ./...
+   go mod tidy
+   ```
+
+`go get` trae netman con el newman y el tagman que requiere, y `go mod tidy`
+los deja como dependencias directas, porque el código generado los importa.
 
 ## Decisiones
 

@@ -33,7 +33,7 @@ directivas y revisa handlers y tipos) → `internal/openapi` (`openapi.json`) e
 stub).
 
 - La raíz es el runtime que importan las aplicaciones: solo usa la librería
-  estándar y el runtime de tagman.
+  estándar y el runtime de tagman (`TestDependencies`).
 - `internal/diag`: los códigos NTxxx y la lista de diagnósticos.
 - `internal/project`: `netman init` y los templates de la aplicación nueva.
 - `internal/dev`: `netman dev`.
@@ -121,4 +121,5 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   directivas, la salida de `-json` e `-inspect` y los nombres del código
   generado que usan las aplicaciones (`serve`, `netmanHandler`,
   `newNetmanClient`).
-- **Go:** el mínimo es el de `go.mod`.
+- **Go:** el mínimo es el de `go.mod`. El README lo nombra en «Requisitos»,
+  y `TestGoVersion` (la raíz) compara los dos.
