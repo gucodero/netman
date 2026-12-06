@@ -24,9 +24,13 @@ import (
 	"syscall"
 	"time"
 
+	newman "github.com/gucodero/newman/gen"
+	tagman "github.com/gucodero/tagman/gen"
+
 	"github.com/gucodero/netman"
 	"github.com/gucodero/netman/gen"
 	"github.com/gucodero/netman/internal/analysis"
+	"github.com/gucodero/netman/internal/codegen"
 )
 
 // Options says what to serve.
@@ -444,8 +448,8 @@ type stamp struct {
 // generated are the files that netman, newman and tagman write: they change
 // because of the others.
 var generated = map[string]bool{
-	"netman_gen.go": true, "netman_gen_test.go": true,
-	"newman_gen.go": true, "newman_structs_gen.go": true, "tagman_gen.go": true,
+	analysis.Filename: true, codegen.TestFilename: true,
+	newman.DefaultFilename: true, newman.StructsFilename: true, tagman.Filename: true,
 }
 
 // scan returns the files that make the application: its .go files, except

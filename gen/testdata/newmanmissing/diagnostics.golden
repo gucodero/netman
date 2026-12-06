@@ -1,0 +1,4 @@
+main.go:19:11: netman: undefined: runApp (NT001)
+main.go:27:6: netman: undefined: NewOrdersController (NT001)
+main.go:28:12: netman: undefined: store.NewStoreController (NT001)
+store/store.go:4:13: netman: undefined: newStoreController (NT001)

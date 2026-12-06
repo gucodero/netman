@@ -215,7 +215,14 @@ regla por regla, está en el [README](../README.md#openapi).
   el código de la aplicación puede usar cualquiera de esos nombres. Una prueba
   compara el stub con el archivo generado. A tagman además le vacía los
   archivos de newman, que pueden no compilar. Ni tagman ni newman tuvieron que
-  cambiar para esto.
+  cambiar para esto. **[Sí para lo que declaran los archivos de newman: sin
+  ellos, tagman informaba `undefined: newmanStart` en el código que los usa.
+  Desde tagman v0.3.0 y newman v0.7.0, netman le pasa a tagman
+  `newman.Declares` como `Config.Pending`: tagman deja pasar por su nombre lo
+  que newman puede declarar, y lo que al final nadie declara lo informa
+  netman al cargar los paquetes con los archivos de newman (NT001). Los
+  nombres y la cabecera de los archivos de los dos generadores, que netman
+  copiaba, salen de sus paquetes `gen`.]**
 - **OpenAPI:** `openapi.json` se genera junto a `netman_gen.go`, en
   OpenAPI 3.1 (JSON Schema 2020-12, que admite reglas al lado de un `$ref`).
   `info` sale del comentario del paquete de `main` (`//netman:title`,

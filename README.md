@@ -373,6 +373,15 @@ de [newman.yaml](#newmanyaml).
   responder: una transacción del scope se confirma o se deshace antes de que
   el cliente vea la respuesta.
 
+El código de la aplicación puede usar además lo que declaran los archivos de
+newman, por ejemplo en un subcomando de `main` que quiere los módulos sin el
+servidor: `newmanStart()` y `newmanClose()`, `newmanInstance`,
+`newmanContainer()`, `newmanBeginScope(ctx, r)` y los constructores de los
+módulos desde structs, como `users.NewUsersController(...)`. Un nombre que se
+les parece y que newman no declara es un error como el del compilador:
+`undefined: newmanOther`, de tagman (TM001) o de netman (NT001). Lo que queda
+fuera está en [Límites](#límites).
+
 ### Configuración del servidor: `NetmanConfig`
 
 Sin más, el servidor usa los defaults de `netman.Config`. Para cambiarlos, la
@@ -607,13 +616,16 @@ archivo: `written`, `removed` o `up-to-date`.
 - netman corre desde el directorio del paquete de `main`, como hace
   `//go:generate`: en la primera generación, ahí declara `serve` para que
   `main` compile antes de que exista `netman_gen.go`.
-- Fuera de las pruebas, el código de la aplicación no puede usar los
-  identificadores de `newman_gen.go` (`newmanStart`, `newmanClose`,
-  `newmanInstance`...), por ejemplo en un subcomando de `main` que quiera los
-  módulos sin el servidor: netman le pasa la aplicación a tagman sin los
-  archivos de newman, que pueden haber quedado viejos, y tagman informa
-  `undefined: newmanStart` (TM001). Las pruebas sí pueden, como
-  `newmanReplace(t)`.
+- tagman corre antes de que newman declare lo que hay en sus archivos, y deja
+  pasar el código de la aplicación que lo usa solo por el nombre. De ahí
+  salen dos restricciones, que no alcanzan a las pruebas:
+  - Un struct que embebe un tipo de `newman_gen.go` no puede usar lo que
+    recibe de él. Con `type unit struct{ *newmanScope }`, `u.End(err)` es
+    `u.End undefined (type unit has no field or method End)` (TM001). Con un
+    campo con nombre, `u.scope.End(err)`, funciona.
+  - Un campo con tag `validate` no puede tener un tipo que use uno de esos
+    identificadores, ni directamente ni dentro de otro tipo: tagman todavía
+    no sabe qué reglas admite (TM004).
 
 ## Diagnósticos
 

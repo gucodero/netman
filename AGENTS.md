@@ -41,6 +41,10 @@ tarda un par de segundos, y con la suite entera antes de terminar.
 
 `gen` corre en memoria tagman, newman y netman, en ese orden, cada uno con lo
 que generaron los anteriores como overlay, y verifica una sola vez al final.
+tagman corre sin los archivos de newman: lo que el código usa de ellos lo
+deja pasar por el nombre (`newman.Declares`, que `gen` le pasa como
+`Pending`), y un nombre que newman al final no declara es un NT001 del
+análisis de netman, que carga los paquetes con esos archivos.
 La parte de netman es `internal/analysis` (carga los paquetes, lee las
 directivas y revisa handlers y tipos) → `internal/openapi` (`openapi.json`) e
 `internal/codegen` (`netman_gen.go`, el cliente de `netman_gen_test.go` y el
@@ -128,7 +132,7 @@ esas pruebas corren con `GOWORK=off`. El `replace` no se sube a `main`.
   `TestEveryCodeHasFixture` (`internal/diag`) falla si ningún
   `diagnostics.golden` de `gen/testdata` lo trae. El que no puede tener
   fixture se anota con su motivo en `noFixture`
-  (`internal/diag/codes_test.go`); hoy son NT001, NT002, NT008 y NT901.
+  (`internal/diag/codes_test.go`); hoy son NT002, NT008 y NT901.
 - `internal/diag/diag.go` salió del de tagman y newman, y tiene solo lo que
   netman usa (`Diagnostic`, `List`, `Report` y `HasErrors`): no se mantiene
   igual al de ellos. La forma pública, el orden y el formato de un

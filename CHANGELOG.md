@@ -9,6 +9,33 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Cambiado
+
+- netman requiere tagman v0.3.0 y newman v0.7.0, que suben con él
+  (`go get github.com/gucodero/netman@latest`).
+- A un TM001 `undefined: newmanStart` netman ya no le agrega el porqué ni el
+  enlace a [Límites](README.md#límites): ese error ya no sale por usar un
+  identificador de newman (ver «Arreglado»).
+
+### Arreglado
+
+- El código de la aplicación puede usar, fuera de las pruebas, lo que
+  declaran los archivos de newman: `newmanStart`, `newmanClose`,
+  `newmanInstance`, `newmanContainer`, `newmanBeginScope` y los constructores
+  de los módulos desde structs (`users.NewUsersController`), por ejemplo en un
+  subcomando de `main` que quiere los módulos sin el servidor. Antes era
+  `undefined: newmanStart` (TM001), porque tagman corre antes de que newman
+  los declare; ahora tagman se los deja a newman. Un nombre que newman podría
+  declarar y no declara, como el constructor de un tipo que no existe, lo
+  informa netman con el error del compilador (NT001). Lo que sigue sin poder
+  hacerse está en [Límites](README.md#límites): usar lo que un struct recibe
+  de un tipo de `newman_gen.go` embebido, y un tag `validate` en un campo
+  cuyo tipo usa uno de esos identificadores (TM004, un código nuevo de
+  tagman). Con un `newman.yaml` con errores, el constructor de un módulo
+  desde structs que el código llama es para tagman un nombre sin declarar:
+  junto a ese `undefined: NewItemsController` (TM001), netman informa el
+  error de `newman.yaml`, que es la causa.
+
 ## [0.4.0] - 2026-12-06
 
 Los arreglos de una auditoría de mantenibilidad de v0.3.0.
