@@ -151,8 +151,8 @@ func TestConfig(t *testing.T) {
 	problem(t, err, http.StatusRequestEntityTooLarge)
 }
 
-// TestHeaders sirve la app en un servidor de prueba, como serve, para ver
-// las cabeceras de los middlewares, que el cliente no devuelve.
+// TestHeaders sirve la app en un servidor de prueba, como netman.Run,
+// para ver las cabeceras de los middlewares, que el cliente no devuelve.
 func TestHeaders(t *testing.T) {
 	cfg, err := netmanConfig()
 	if err != nil {

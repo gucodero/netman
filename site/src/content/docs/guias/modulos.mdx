@@ -129,7 +129,7 @@ controller que usa ese service, también.
 | Si el módulo… | entonces es… | Ejemplo |
 |---|---|---|
 | no depende de nada de la petición | singleton | `TasksController`, `TasksService` y `TasksRepository` del tutorial |
-| tiene un campo `*http.Request` o `context.Context` (los valores de `NewmanScope`) | uno por petición | un service que lee el usuario de la petición |
+| tiene un campo `*http.Request` o `context.Context` (lo que trae cada petición, según `NewmanScope`) | uno por petición | un service que lee el usuario de la petición |
 | depende de un módulo que es uno por petición | uno por petición | el controller de ese service |
 
 <Aside type="caution" title="Un singleton comparte su estado">
@@ -155,7 +155,7 @@ petición:
   ```
   tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
   	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
-  	with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why
+  	with lifetime auto, it is scoped when it depends on a scoped module or on a value of the request (context.Context or *http.Request); newman -inspect shows why
   ```
 
 - **Los parámetros de `NetmanConfig`**: el servidor se configura una sola vez.
@@ -166,24 +166,54 @@ de módulos por petición.
 
 ## NewmanScope: lo que trae cada petición
 
-`NewmanScope`, en el paquete de `main`, declara qué valores trae cada
-petición. netman abre un scope de newman por petición con
-`newmanBeginScope(r.Context(), r)`, y un módulo que pide `context.Context` o
-`*http.Request` recibe los de esa petición:
+newman necesita saber qué valores trae cada petición, y eso lo declara una
+función, `NewmanScope`. **No la escribes**: netman la declara en
+`netman_scope_gen.go`, un archivo generado del paquete de salida (el paquete
+`main` que llama a `netman.Run`). netman abre un scope de newman por
+petición con `newmanBeginScope(r.Context(), r)`, y un módulo que pide
+`context.Context` o `*http.Request` recibe los de esa petición:
 
-<TutorialCode step="01-instalacion" file="main.go" mark="{12-14}" />
-
-La firma es fija: `NewmanScope(ctx context.Context, r *http.Request)`, en ese
-orden. Real, con `func NewmanScope(ctx context.Context) {}`:
-
-```
-main.go:13:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
-	netman begins a scope per request with newmanBeginScope(r.Context(), r)
-```
+<TutorialCode step="01-instalacion" file="netman_scope_gen.go" mark="{10-12}" />
 
 Al terminar el handler, netman cierra el scope con su error (`End(err)`)
 **antes** de responder: una transacción del scope se confirma o se deshace
 antes de que el cliente vea la respuesta.
+
+### Un `NewmanScope` propio
+
+El `main.go` de netman v0.4 declaraba `NewmanScope`. Si tu aplicación todavía
+lo declara en el paquete de salida, netman usa el de la aplicación, no escribe
+`netman_scope_gen.go` (y borra el que haya) y lo avisa con **NT010**: hay que
+borrarlo, porque una versión posterior lo rechaza. Si además no tiene los
+parámetros `(ctx context.Context, r *http.Request)`, en ese orden, le sigue el
+error **NT003**. Real, con `func NewmanScope(ctx context.Context) {}` en
+`main.go`, que llama a `netman.Run()`:
+
+```
+main.go:12:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
+	each request brings its context.Context and *http.Request; netman begins the scope of newman with them
+	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
+	a later version of netman rejects it
+main.go:12:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
+	netman begins a scope per request with newmanBeginScope(r.Context(), r)
+```
+
+En otro paquete que el de salida, `NewmanScope` es un error, **NT013**: newman
+vería dos. Real, con `main` en `cmd/app` y un `NewmanScope` en
+`internal/hello`:
+
+```
+internal/hello/scope.go:8:6: netman: NewmanScope is declared in example.com/app/internal/hello, but netman.Run is called in example.com/app/cmd/app, where netman declares it; delete this one (NT013)
+	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
+```
+
+<Aside type="caution" title="Si un AGENTS.md dice que lo mantengas">
+  El `AGENTS.md` que escribía `netman init` hasta v0.4 dice que `NewmanScope`
+  no se borra. Cambia esa regla por la del template nuevo (netman declara
+  `NewmanScope` en `netman_scope_gen.go`), o un agente lo vuelve a escribir.
+  Cómo migrar una aplicación de v0.4 está en
+  [Versiones y actualización](/netman/referencia/versiones/).
+</Aside>
 
 ## Módulos sin regla
 
@@ -249,7 +279,9 @@ netman también comprueba que lo que usa sea un módulo:
 
 | Código | Qué pasa |
 |---|---|
-| NT003 | falta `NewmanScope(ctx context.Context, r *http.Request)`, o tiene otros parámetros |
+| NT003 | el `NewmanScope` de la aplicación no tiene los parámetros `(ctx context.Context, r *http.Request)` |
+| NT010 | la aplicación declara `NewmanScope`, que declara netman (aviso) |
+| NT013 | la aplicación declara `NewmanScope` en un paquete que no es el de `main` |
 | NT105 | el controller de una ruta no es un módulo de newman: le falta la regla `*Controller` |
 | NT302 | lo que nombra `//netman:use` no es un guard ni un middleware |
 | NT303 | un middleware módulo quedó scoped (ver arriba) |

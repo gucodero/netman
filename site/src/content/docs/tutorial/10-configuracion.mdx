@@ -91,7 +91,7 @@ netman separa lo que describe las rutas de lo que configura el servidor:
      logger: ve el límite del cuerpo, y un título de 2 KiB es un 413.
    - `netmanConfig()` es una función generada que llama a tu `NetmanConfig`
      con sus módulos. Con ella, la prueba sirve la app con `httptest` tal como
-     la sirve `serve()`, y comprueba la cabecera del middleware global.
+     la sirve `netman.Run()`, y comprueba la cabecera del middleware global.
 
 </Steps>
 
@@ -123,8 +123,8 @@ de un controller, en cambio, solo envuelven sus rutas.
 Qué cambia en los archivos generados:
 
 - `netman_gen.go`: `netmanConfig()` ya no devuelve `netman.Config{}`, sino lo
-  que devuelve tu `NetmanConfig`. `serve()` la llama después de crear los
-  singletons; si falla, no arranca.
+  que devuelve tu `NetmanConfig`. `netman.Run()` la llama después de crear
+  los singletons; si falla, no arranca.
 - `newman_gen.go` registra `*Settings` como singleton.
 - Las rutas del router no cambian: el prefijo da las mismas rutas completas.
 
@@ -138,6 +138,13 @@ devuelve un error y la app no arranca:
   output={`2026/12/06 11:07:05 ERROR netman: configuring the server err="newman: main.NewSettingsSingleton: TAREAS_MAX_BODY_BYTES: strconv.ParseInt: parsing \\"mucho\\": invalid syntax"
 exit status 1`}
 />
+
+`netman.Run()` no arranca el servidor, cierra los singletons y sale con 1,
+con el motivo en el log: `netman: configuring the server` y el error. Para
+comprobarlo en una prueba no basta con llamar a `main()`, porque
+`netman.Run()` sale del proceso: el
+[paso 11](/netman/tutorial/11-pruebas/#probar-el-arranque) lo prueba en un
+proceso hijo.
 
 <Aside type="note" title="Con netman dev">
   `netman dev` abre el socket él mismo (con `-addr`, o `:$PORT`, o `:8080`) y

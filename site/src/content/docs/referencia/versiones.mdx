@@ -1,6 +1,6 @@
 ---
 title: 'Versiones y actualización'
-description: 'Qué es API en netman, cómo se versiona en 0.x y cómo actualizar netman, newman y tagman juntos.'
+description: 'Qué es API en netman, cómo se versiona en 0.x, cómo actualizar netman, newman y tagman juntos, y cómo pasar de serve() a netman.Run().'
 ---
 
 import { Aside, Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -8,7 +8,9 @@ import Terminal from '../../../components/Terminal.astro';
 import TutorialCode from '../../../components/TutorialCode.astro';
 
 Esta página te dice qué puede cambiar entre versiones de netman, dónde se
-anota y cómo actualizar tu app sin sorpresas.
+anota y cómo actualizar tu app sin sorpresas, también desde una app de
+netman v0.4 que todavía llama a `serve()`: ver
+[De `serve()` a `netman.Run()`](#de-serve-a-netmanrun).
 
 ## Versionado semántico en 0.x
 
@@ -24,10 +26,16 @@ los cambios incompatibles marcados con **Incompatible**.
 
 **Es API**, y un cambio incompatible en ella se anota:
 
-- el runtime (el paquete [`netman`](/netman/referencia/runtime/)) y el
-  paquete [`gen`](/netman/referencia/gen/);
+- el runtime (el paquete [`netman`](/netman/referencia/runtime/), con
+  `netman.Run`) y el paquete [`gen`](/netman/referencia/gen/). La
+  [API del código generado](/netman/referencia/runtime/#api-del-código-generado)
+  (`Param`, `Main`, `Register`, `App` y los demás) cambia junto con el código
+  que la llama, y se vuelve a generar al actualizar; un cambio incompatible
+  en ella también se anota;
 - las directivas `//netman:` y los nombres del código generado que usa una
-  aplicación: `serve`, `netmanHandler` y `newNetmanClient`;
+  aplicación: `netmanHandler` y `newNetmanClient`, y `serve`, obsoleto
+  ([NT011](/netman/referencia/diagnosticos/#nt011)) y que una versión
+  posterior deja de generar;
 - la salida de `-json` e `-inspect`, que lleva
   [su propia versión](/netman/referencia/json/#compatibilidad);
 - los códigos de los [diagnósticos](/netman/referencia/diagnosticos/): un
@@ -37,11 +45,7 @@ los cambios incompatibles marcados con **Incompatible**.
 **No es API**, y puede cambiar con cualquier versión:
 
 - el contenido de los archivos generados: `netman_gen.go`,
-  `netman_gen_test.go` y `openapi.json`;
-- lo que reciben o hacen `Param`, `Invalid`, `BadParam`, `DecodeJSON`,
-  `Respond` y `Main`: están exportados en el runtime porque los llama
-  `netman_gen.go`, no para las aplicaciones, y cambian junto con el código
-  que los llama.
+  `netman_gen_test.go`, `netman_scope_gen.go` y `openapi.json`.
 
 Los archivos generados se vuelven a generar al actualizar: por eso su
 contenido no es API.
@@ -80,7 +84,7 @@ después se genera.
    <Terminal commands={['go generate ./...', 'go test ./...']} />
 
 4. Haz commit de `go.mod`, `go.sum` y los archivos generados que cambiaron,
-   juntos.
+   juntos, también los nuevos (como `netman_scope_gen.go`).
 
 </Steps>
 
@@ -92,6 +96,14 @@ después se genera.
   generar: `-check` falla si `netman_gen.go` no es el que genera esa versión.
 
 ### `-check` en CI
+
+`main` compila sin los archivos generados, porque solo llama a
+`netman.Run()`: un build que no los tiene da un binario que sale con 1 al
+arrancar (`netman: no application is registered`). `-check` es lo que lo
+detecta antes. Con `main` en `cmd/app`, corre desde la raíz del módulo, y
+con dos aplicaciones en el mismo módulo, una vez por aplicación, nombrando
+sus paquetes (`netman -check ./cmd/api ./internal/...`); ver
+[El paquete de salida](/netman/referencia/cli/#el-paquete-de-salida).
 
 El CI de la app del tutorial corre `netman -check ./...` junto a `gofmt`,
 `go vet` y las pruebas:
@@ -105,6 +117,92 @@ netman: netman_gen.go is out-of-date; run go generate
 netman: openapi.json is out-of-date; run go generate
 netman: netman_gen_test.go is out-of-date; run go generate
 ```
+
+### De `serve()` a `netman.Run()`
+
+Desde la versión que trae `netman.Run()` (después de v0.4.1),
+`netman_gen.go` registra la aplicación en un `init`, `main` la corre con
+`netman.Run()`, y netman declara `NewmanScope` en `netman_scope_gen.go`:
+
+```diff lang="go"
+ // Command tareas is an HTTP API built with netman.
+ //
+ //go:generate go run github.com/gucodero/netman/cmd/netman ./...
+ package main
+
+-import (
+-	"context"
+-	"net/http"
+-	"os"
+-)
+-
+-// NewmanScope declares what each request brings: netman begins a scope of
+-// newman per request with these values.
+-func NewmanScope(ctx context.Context, r *http.Request) {}
+-
+-func main() { os.Exit(serve()) }
++import "github.com/gucodero/netman"
++
++func main() { netman.Run() }
+```
+
+Una aplicación de antes sigue generando, con avisos que dicen qué cambiar:
+
+| La app tiene | Qué pasa |
+|---|---|
+| `NewmanScope` y `os.Exit(serve())` en `main` | genera, con los avisos [NT010](/netman/referencia/diagnosticos/#nt010) (`NewmanScope`) y [NT011](/netman/referencia/diagnosticos/#nt011) (`serve()`); `serve()` se sigue generando |
+| `NewmanScope` y `netman.Run()` | genera, con NT010 |
+| sin `NewmanScope` y con `os.Exit(serve())` | [NT012](/netman/referencia/diagnosticos/#nt012): netman no sabe dónde generar hasta que `main` llama a `netman.Run()` |
+| una prueba que llama a `serve()` | NT011, con cómo probar las rutas y el arranque |
+| `NewmanScope`, `NetmanConfig` y `serve` en una librería que `main` llama (`os.Exit(srv.Serve())`) | genera en la librería `serve`, sin el `init` (que solo va en un paquete `main`), con NT010 y NT011 |
+| `netman.Run()` en `main` y `NewmanScope` todavía en la librería | [NT013](/netman/referencia/diagnosticos/#nt013) |
+
+Una versión posterior convierte NT010 y NT011 en errores y deja de generar
+`serve()`. Para pasar a `netman.Run()`:
+
+<Steps>
+
+1. Sube netman:
+
+   <Terminal commands="go get github.com/gucodero/netman@latest" />
+
+2. En `main.go`, borra `NewmanScope` y su comentario, cambia
+   `os.Exit(serve())` por `netman.Run()` y ajusta los imports (`goimports`
+   lo hace): `func main() { netman.Run() }`.
+
+3. Si `NewmanScope` y `NetmanConfig` están en una librería que `main` llama
+   (`os.Exit(srv.Serve())`), pasa `NetmanConfig` y las directivas
+   `//netman:title`, `//netman:version` y `//netman:openapi` al paquete
+   `main`, borra `NewmanScope` y la función que envolvía `serve`, y llama a
+   `netman.Run()` desde `main`. Con `netman.Run()` en `main` y `NewmanScope`
+   todavía en la librería, el error es NT013.
+
+4. En el `AGENTS.md` de la aplicación, cambia la regla de `NewmanScope` («do
+   not remove it») y la de «`serve()` is the entry point» por las del
+   template nuevo: `main` es `func main() { netman.Run() }`, y `NewmanScope`
+   lo declara netman (ver [Para agentes](/netman/referencia/agentes/#agentsmd)).
+   Si no, un agente los vuelve a poner.
+
+5. Pruebas que llaman a `serve()`: las rutas se prueban con
+   `newNetmanClient()` o `netmanHandler()`, y el arranque, con el
+   [proceso hijo](/netman/referencia/runtime/#run-en-las-pruebas) que llama a
+   `main()`.
+
+6. El código que corría después de `serve()` (`code := serve(); flush();
+   os.Exit(code)`) no tiene lugar con `netman.Run()`, que sale del proceso:
+   lo que hay que cerrar va en un módulo de newman, que `netman.Run()` cierra
+   con `newmanClose`. Si no alcanza, `netman.Serve` sirve `netmanHandler()`
+   sin salir del proceso.
+
+7. Genera, prueba y haz un commit con los archivos generados,
+   `netman_scope_gen.go` incluido, y `go.mod`:
+
+   <Terminal commands={['go generate ./...', 'go test ./...']} />
+
+   `main` compila ahora sin los generados: `netman -check ./...` en CI es lo
+   que avisa si faltan.
+
+</Steps>
 
 ## La herramienta del módulo
 

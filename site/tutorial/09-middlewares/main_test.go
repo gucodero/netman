@@ -103,8 +103,8 @@ func TestGuard(t *testing.T) {
 	}
 }
 
-// TestMiddlewares sirve el router en un servidor de prueba, como serve,
-// para ver las cabeceras que ponen los middlewares.
+// TestMiddlewares sirve el router en un servidor de prueba, como
+// netman.Run, para ver las cabeceras que ponen los middlewares.
 func TestMiddlewares(t *testing.T) {
 	srv := httptest.NewServer(netman.Handler(netman.Config{}, netmanHandler()))
 	defer srv.Close()

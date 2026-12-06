@@ -119,11 +119,11 @@ Y netman registró la ruta en `netman_gen.go`, con su función:
 
 <TutorialCode step="02-controller" file="netman_gen.go" collapse="1-72" mark={[77, 94, 95, 99]} />
 
-- **Línea 71**: `GET /tasks` en el router de `net/http`.
-- **Línea 88**: el `In` de la ruta, que aquí no se llena con nada.
-- **Línea 89**: pide el controller a newman. Como es singleton, siempre es el
+- **Línea 77**: `GET /tasks` en el router de `net/http`.
+- **Línea 94**: el `In` de la ruta, que aquí no se llena con nada.
+- **Línea 95**: pide el controller a newman. Como es singleton, siempre es el
   mismo.
-- **Línea 93**: llama a tu `List`.
+- **Línea 99**: llama a tu `List`.
 
 Ordena `go.mod` y corre las pruebas:
 

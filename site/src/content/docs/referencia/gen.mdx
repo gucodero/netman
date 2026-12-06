@@ -23,9 +23,9 @@ err = res.Write()      // o res.Apply(), o res.Check(), como -check
 ```
 
 `gen.Run` corre en memoria tagman (los `Validate`), newman (el contenedor) y
-netman (`serve` y las rutas). Cada uno ve lo que generaron los anteriores; los
-paquetes se compilan una vez con todo, y nada se escribe hasta que llamas a
-`Write` o a `Apply`.
+netman (el registro de la aplicación, `NewmanScope` y las rutas). Cada uno ve
+lo que generaron los anteriores; los paquetes se compilan una vez con todo, y
+nada se escribe hasta que llamas a `Write` o a `Apply`.
 
 ## Un programa completo
 
@@ -45,7 +45,7 @@ import (
 )
 
 func main() {
-	dir, err := filepath.Abs(os.Args[1]) // el directorio del paquete de main
+	dir, err := filepath.Abs(os.Args[1]) // el directorio de main, o la raíz del módulo
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -89,11 +89,18 @@ func Run(ctx context.Context, cfg Config) (*Result, error)
 
 | Campo | Tipo | Vacío | Qué es |
 |---|---|---|---|
-| `Dir` | `string` | el directorio actual | el directorio de trabajo, donde corre `//go:generate`: el del paquete de `main` |
+| `Dir` | `string` | el directorio actual | el directorio de trabajo: el de `main`, donde corre `//go:generate`, o uno de más arriba, como la raíz del módulo |
 | `Patterns` | `[]string` | `"."`: solo el paquete de `Dir` | los paquetes, como `"./..."` |
 | `Tags` | `[]string` | ninguno | build tags, que se suman a los de `GOFLAGS` |
 | `Overlay` | `map[string][]byte` | ninguno | archivos que todavía no están escritos, por ruta absoluta |
 | `NoVerify` | `bool` | `false` | no compila los paquetes con el código generado |
+
+netman genera la aplicación en el
+[paquete de salida](/netman/referencia/cli/#el-paquete-de-salida): el
+paquete `main` de los que nombran `Patterns` que llama a `netman.Run`. Sin
+ninguno, o con varios, `Result.Diagnostics` trae
+[NT012](/netman/referencia/diagnosticos/#nt012). Con `Dir` en la raíz del
+módulo y `main` en `cmd/app`, `"./..."` llega a `main`.
 
 Un paquete del módulo con directivas `//netman`, que los analizados importan o
 que está bajo `Dir`, no se sirve si no está entre los `Patterns`
@@ -111,7 +118,7 @@ type Result struct {
 
 | Campo | Qué trae |
 |---|---|
-| `Files` | los archivos de tagman, newman y netman (`netman_gen.go`, `openapi.json` y `netman_gen_test.go`), en ese orden; uno que hay que borrar, con `Source` en `nil`, va entre los de su generador |
+| `Files` | los archivos de tagman, newman y netman (`netman_gen.go`, `openapi.json`, `netman_gen_test.go` y `netman_scope_gen.go`), en ese orden; uno que hay que borrar, con `Source` en `nil`, va entre los de su generador, como los que netman generó en un paquete de salida anterior |
 | `Diagnostics` | los de los tres generadores, errores y avisos, ordenados por posición |
 | `Program` | las rutas y los programas de newman y tagman: lo que imprime `netman -inspect` |
 

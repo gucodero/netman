@@ -58,9 +58,11 @@ Y estos son los archivos del proyecto terminado. Los marcados como
 generados los escribe netman cuando corres `go generate ./...` (o
 `netman dev`), y no se editan a mano. Los demás los escribes tú, salvo
 `AGENTS.md`, que deja `netman init`, y `go.mod` y `go.sum`, que mantiene Go.
+`main.go` es una línea de código: `main` llama a `netman.Run()`, que corre lo
+que registra `netman_gen.go`.
 
 <FileTree>
-- main.go `NewmanScope`, `serve()` y la descripción de la API
+- main.go `func main() { netman.Run() }` y la descripción de la API
 - config.go `NetmanConfig`: la configuración del servidor
 - newman.yaml las reglas de los módulos
 - main_test.go pruebas con el cliente generado
@@ -78,8 +80,9 @@ generados los escribe netman cuando corres `go generate ./...` (o
 - health/
   - health.go el controller de `GET /healthz`
   - newman_structs_gen.go generado
-- netman_gen.go generado: rutas, binding y `serve()`
+- netman_gen.go generado: registra la app, con sus rutas y el binding
 - netman_gen_test.go generado: el cliente de pruebas
+- netman_scope_gen.go generado: `NewmanScope`, lo que trae cada petición
 - newman_gen.go generado: el contenedor de newman
 - openapi.json generado
 - .github/
@@ -91,7 +94,7 @@ generados los escribe netman cuando corres `go generate ./...` (o
 
 | Pasos | Qué aprendes |
 |---|---|
-| [1](/netman/tutorial/01-instalacion/) | `netman init`, lo que escribe, `go generate` y `netman dev` |
+| [1](/netman/tutorial/01-instalacion/) | `netman init`, lo que escribe, `netman.Run()`, `go generate` y `netman dev` |
 | [2](/netman/tutorial/02-controller/) a [4](/netman/tutorial/04-cuerpo/) | **controllers** con su ruta en directivas (`//netman:get`, `//netman:post`…), **parámetros** de path, query, cabeceras y cookies en un struct `In`, y el **cuerpo JSON** estricto |
 | [5](/netman/tutorial/05-validacion/) y [6](/netman/tutorial/06-errores/) | **validación** con tags `validate` (un 422 con un error por campo) y **errores** en RFC 9457 (`application/problem+json`) |
 | [7](/netman/tutorial/07-servicios/) | **services** y **repositories** inyectados por newman |

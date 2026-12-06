@@ -16,8 +16,10 @@ documento sale de tu código.
 
 ## El archivo
 
-`openapi.json` describe la API en **OpenAPI 3.1**. netman lo escribe junto a
-`NewmanScope`, en el directorio del paquete de `main`, cada vez que genera:
+`openapi.json` describe la API en **OpenAPI 3.1**. netman lo escribe en el
+directorio del paquete de `main` que llama a `netman.Run()` (el
+[paquete de salida](/netman/guias/generador/#el-paquete-de-salida)), junto a
+`netman_gen.go`, cada vez que genera:
 
 - **Se versiona en el repo**, como los demás archivos generados. Así el
   cambio de la API se ve en el mismo diff que el cambio del código.

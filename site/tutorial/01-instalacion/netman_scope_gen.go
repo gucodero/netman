@@ -2,5 +2,11 @@
 
 package main
 
-// The application declares NewmanScope (NT010): netman declares it here
-// once that one is deleted.
+import (
+	netmancontext "context"
+	netmanhttp "net/http"
+)
+
+// NewmanScope declares what each request brings: netman begins a scope of
+// newman per request with its context and the request.
+func NewmanScope(ctx netmancontext.Context, r *netmanhttp.Request) {}

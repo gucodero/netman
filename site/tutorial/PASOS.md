@@ -12,14 +12,18 @@ logs, diagnósticos) se obtuvo ejecutándolo.
   `tool github.com/gucodero/netman/cmd/netman` que escribe `netman init` y,
   además, `replace github.com/gucodero/netman => ../../..`: la guía usa el
   netman de este repositorio, así que siempre muestra el actual. **En la
-  prosa no aparece el `replace`**: la app del lector requiere netman v0.4.1
-  publicado, como la deja `netman init`. La línea `go` es `1.26.0` (la de
-  netman); `netman init` escribe la versión del Go del lector (por ejemplo
+  prosa no aparece el `replace`**: la app del lector requiere el netman
+  publicado, como la deja `netman init`. Los pasos usan `netman.Run()`, que
+  todavía no está publicado: su `go.mod` sigue requiriendo v0.4.1 (la última
+  publicada, que el `replace` cambia por este repositorio), y hasta que salga
+  la versión que lo trae, `netman init` con `@latest` escribe el `main.go` de
+  v0.4.1 (`NewmanScope` y `os.Exit(serve())`). La línea `go` es `1.26.0` (la
+  de netman); `netman init` escribe la versión del Go del lector (por ejemplo
   `go 1.26.4`).
 - **Archivos generados incluidos** y al día: `tagman_gen.go`, `newman_gen.go`,
   `newman_structs_gen.go`, `netman_gen.go`, `netman_gen_test.go`,
-  `openapi.json`. No se editan: se cambia el código y se corre
-  `go generate ./...` desde el directorio del paso.
+  `netman_scope_gen.go`, `openapi.json`. No se editan: se cambia el código y
+  se corre `go generate ./...` desde el directorio del paso.
 - **`requests.json`** de cada paso: las peticiones que se graban, en orden.
   `node site/scripts/record.mjs [paso...]` compila la app, la arranca con
   `PORT` en un puerto libre, las ejecuta contra un servidor recién arrancado
@@ -106,12 +110,16 @@ Decisiones que la prosa debe explicar:
 **Objetivo:** crear la app con `netman init`, entender qué escribe, servirla
 con `netman dev` y hacer la primera petición.
 
-**Cómo se obtuvo:** desde la raíz del repo,
-`go run ./cmd/netman init -dir site/tutorial/01-instalacion example.com/tareas`,
-y después el `replace`, `go mod tidy` y `go generate ./...`. Se comprobó que
-`go run github.com/gucodero/netman/cmd/netman@latest init example.com/tareas`
-en un directorio vacío (netman v0.4.1 publicado) escribe exactamente los
-mismos archivos, salvo `go.sum` (que con el `replace` no lleva netman).
+**Cómo se obtuvo:** con el netman de este repositorio (`go build -o netman
+./cmd/netman` desde la raíz), en un directorio temporal con un `go.mod` que ya
+tenía `module example.com/tareas`, `go 1.26.0` y el `replace` al repositorio,
+`netman init example.com/tareas`; los archivos se copiaron al paso, con el
+`go.mod` del paso (`require github.com/gucodero/netman v0.4.1` y el `replace`
+a `../../..`), y se corrió `go generate ./...`. `go.sum` es el mismo que
+escribe init. Sin el `replace`, en un directorio vacío, init requiere netman
+`@latest`, que todavía es v0.4.1 (sin `netman.Run`), y falla al generar con
+`main.go:8:22: tagman: undefined: netman.Run (TM001)`, deshaciendo lo que
+escribió: por eso el `go.mod` previo.
 
 **Comandos del lector:**
 
@@ -122,11 +130,12 @@ go run github.com/gucodero/netman/cmd/netman dev
 curl localhost:8080/hello/world
 ```
 
-**Salida real de `netman init`** (v0.4.1, en un directorio vacío):
+**Salida real de `netman init`** (el netman de este repositorio, en el
+directorio de la app):
 
 ```
 netman: written go.mod of example.com/tareas
-netman: required github.com/gucodero/netman@v0.4.1 github.com/gucodero/newman@v0.7.0 github.com/gucodero/tagman@v0.3.0
+netman: required github.com/gucodero/netman@latest github.com/gucodero/newman@v0.7.0 github.com/gucodero/tagman@v0.3.0
 netman: declared the tool github.com/gucodero/netman/cmd/netman
 netman: written AGENTS.md
 netman: written hello/hello.go
@@ -143,6 +152,13 @@ Ready. Serve it with
 and try curl localhost:8080/hello/world
 ```
 
+La primera línea sale del intento en un directorio vacío (con el `go.mod`
+previo no se escribe); las demás, de la corrida que terminó. Con un netman
+publicado, la segunda línea lleva la versión de ese netman en lugar de
+`@latest` (con v0.4.1 era `github.com/gucodero/netman@v0.4.1`): init pide
+`@latest` solo cuando el netman que corre se compiló en su repositorio sin
+una versión que `go get` encuentre.
+
 **Estructura generada:**
 
 ```
@@ -150,7 +166,7 @@ tareas/
 ├── AGENTS.md               instrucciones para agentes (comandos y reglas)
 ├── go.mod                  con la línea tool del generador
 ├── go.sum
-├── main.go                 NewmanScope, main → serve() y el //go:generate
+├── main.go                 el //go:generate y main → netman.Run()
 ├── main_test.go            prueba la ruta con el cliente generado
 ├── newman.yaml             regla *Controller activa; las demás comentadas
 ├── hello/
@@ -158,9 +174,44 @@ tareas/
 │   ├── newman_structs_gen.go   generado: NewHelloController
 │   └── tagman_gen.go           generado: Validate() de GreetIn
 ├── newman_gen.go           generado: el contenedor de newman
-├── netman_gen.go           generado: serve(), el router y una función por ruta
+├── netman_gen.go           generado: el init que registra la app, el router y una función por ruta
 ├── netman_gen_test.go      generado: netmanClient para las pruebas
+├── netman_scope_gen.go     generado: NewmanScope, lo que trae cada petición
 └── openapi.json            generado: OpenAPI 3.1
+```
+
+`main.go` entero:
+
+```go
+// Command tareas is an HTTP API built with netman.
+//
+//go:generate go run github.com/gucodero/netman/cmd/netman ./...
+package main
+
+import "github.com/gucodero/netman"
+
+func main() { netman.Run() }
+```
+
+`main` compila antes de generar: solo llama a `netman.Run()`, que corre lo
+que `netman_gen.go` registra en su `init` con `netman.Register`. Sin los
+archivos generados, el binario sale con 1 y
+`netman: no application is registered`. `netman_gen.go` sigue declarando
+`serve()`, marcado `// Deprecated:`; la app no lo usa. `netman_scope_gen.go`:
+
+```go
+// Code generated by netman. DO NOT EDIT.
+
+package main
+
+import (
+	netmancontext "context"
+	netmanhttp "net/http"
+)
+
+// NewmanScope declares what each request brings: netman begins a scope of
+// newman per request with its context and the request.
+func NewmanScope(ctx netmancontext.Context, r *netmanhttp.Request) {}
 ```
 
 **Salida real de `netman dev` al arrancar** y con el `curl`:
@@ -168,9 +219,9 @@ tareas/
 ```
 netman dev: serving on [::]:8080
 netman dev: generated the code (0 files changed)
-netman dev: started in 1.417s
-2026/12/06 10:37:47 INFO netman: listening addr=[::]:8080
-2026/12/06 10:37:47 INFO request method=GET path=/hello/world status=200 duration=157.833µs bytes=28 id=bcc0e3b0fa5d31371fc197858169f751
+netman dev: started in 1.281s
+2026/12/06 14:50:17 INFO netman: listening addr=[::]:8080
+2026/12/06 14:50:17 INFO request method=GET path=/hello/world status=200 duration=73.916µs bytes=28 id=cfb22a05b612245b2eb0706f62b57557
 ```
 
 **`curl -i localhost:8080/hello/world`:**
@@ -178,8 +229,8 @@ netman dev: started in 1.417s
 ```
 HTTP/1.1 200 OK
 Content-Type: application/json
-X-Request-Id: 253492667a7910f34600d70bcd48c5b6
-Date: Sun, 06 Dec 2026 15:37:47 GMT
+X-Request-Id: cfb22a05b612245b2eb0706f62b57557
+Date: Sun, 06 Dec 2026 19:50:17 GMT
 Content-Length: 28
 
 {"message":"Hello, world!"}
@@ -190,21 +241,27 @@ función no genera; cambiar un tag sí.
 
 ```
 netman dev: only the bodies of functions changed: not generating
-netman dev: started in 243ms
-2026/12/06 10:52:47 INFO netman: listening addr=[::]:8080
-...
+netman dev: started in 203ms
+2026/12/06 14:50:18 INFO netman: listening addr=[::]:8080
 netman dev: generated the code (2 files changed)
-netman dev: started in 1.387s
+netman dev: started in 1.343s
+2026/12/06 14:50:26 INFO netman: listening addr=[::]:8080
 ```
 
-(La primera línea tras cambiar `"Hello, "` por `"Hola, "` en `Greet`; la
-segunda tras cambiar `validate:"max=40"` por `validate:"max=20"`.)
+(Las tres primeras líneas tras cambiar `"Hello, "` por `"Hola, "` en `Greet`;
+las otras, tras cambiar `validate:"max=40"` por `validate:"max=20"`, que
+reescribe `hello/tagman_gen.go` y `openapi.json`.) Lo de los cuerpos vale
+fuera del paquete `main`: en `main.go` netman lee también los cuerpos (la
+llamada a `netman.Run`), y cualquier cambio genera.
 
 **Conceptos:** `netman init`; la línea `tool` de `go.mod`; `//go:generate`
-corre tagman, newman y netman; `NewmanScope` (lo que trae cada petición);
-`serve()` es generado; `newman.yaml` y NM603; `netman dev` (socket abierto,
-recarga, genera solo si hace falta); la primera ruta con `path`, `query` y
-`validate`; `netman.NotFound`.
+corre tagman, newman y netman; `main` es `func main() { netman.Run() }` y
+compila antes de generar; netman genera en el paquete `main` que llama a
+`netman.Run` y declara ahí `NewmanScope` (lo que trae cada petición: su
+`context.Context` y su `*http.Request`), en `netman_scope_gen.go`;
+`netman_gen.go` registra la app; `newman.yaml` y NM603; `netman dev` (socket
+abierto, recarga, genera solo si hace falta); la primera ruta con `path`,
+`query` y `validate`; `netman.NotFound`.
 
 **Peticiones grabadas:**
 
@@ -218,12 +275,60 @@ recarga, genera solo si hace falta); la primera ruta con `path`, `query` y
 
 **Errores frecuentes:**
 
-- Correr `netman` (o `go generate`) fuera del directorio de `main`:
-  netman corre desde ahí, como `//go:generate`.
-- Cambiar la firma de `NewmanScope`. Real, con `func NewmanScope(ctx context.Context) {}`:
+- Correr `netman` (o `go generate`) donde `./...` no llega a `main`, por
+  ejemplo desde `hello/`: netman no sabe dónde generar. Real, con
+  `go run github.com/gucodero/netman/cmd/netman ./...` en `hello/` (exit 1):
 
   ```
-  main.go:13:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
+  netman: no package main among the analyzed packages calls netman.Run; netman generates the application in the one that does (NT012)
+  	write main as: func main() { netman.Run() }
+  	if main calls os.Exit(serve()), replace it with netman.Run()
+  	netman ./... analyzes the packages below the current directory: run it from the directory of main or from the root of the module
+  ```
+
+- Escribir `main` como en netman v0.4.1 (un ejemplo viejo, o lo que escribe
+  `netman init` v0.4.1). Con `func main() { os.Exit(serve()) }` y sin
+  `NewmanScope`, es el mismo NT012 de arriba, idéntico (real). Con el
+  `main.go` viejo completo (`NewmanScope` y `os.Exit(serve())`) genera, con
+  dos avisos (real, con `go run github.com/gucodero/netman/cmd/netman ./...`
+  en este paso, exit 0):
+
+  ```
+  main.go:14:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
+  	each request brings its context.Context and *http.Request; netman begins the scope of newman with them
+  	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
+  	a later version of netman rejects it
+  main.go:16:23: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
+  	write main as: func main() { netman.Run() }
+  	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
+  netman: removed netman_scope_gen.go
+  ```
+
+  Con `go generate ./...` en este paso, a esas líneas les sigue un error de
+  `go generate`, exit 1: netman borra `netman_scope_gen.go` mientras
+  `go generate` todavía recorre los archivos del paquete (real; la ruta es
+  absoluta). Un segundo `go generate ./...` imprime solo los dos avisos y
+  termina con 0:
+
+  ```
+  generate: open …/tareas/netman_scope_gen.go: no such file or directory
+  ```
+
+  Una app de v0.4.1 de verdad (el `main.go`, `netman_gen.go` y
+  `netman_gen_test.go` de este paso antes de `netman.Run()`, sin
+  `netman_scope_gen.go`) no tiene ese archivo: `netman -check ./...` da los
+  dos avisos y `netman_gen.go is out-of-date` y `netman_gen_test.go is
+  out-of-date` (exit 1), y `go generate ./...` da los dos avisos,
+  `netman: written netman_gen.go` y `netman: written netman_gen_test.go`
+  (exit 0), sin escribir `netman_scope_gen.go` (real).
+
+  Con un `NewmanScope` propio, netman usa ese y borra su
+  `netman_scope_gen.go`. Si además tiene otros parámetros, al mismo NT010
+  (en `main.go:12:6`) le sigue el error NT003 (real, con
+  `func NewmanScope(ctx context.Context) {}` y `netman.Run()`):
+
+  ```
+  main.go:12:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
   	netman begins a scope per request with newmanBeginScope(r.Context(), r)
   ```
 
@@ -705,7 +810,7 @@ otras rutas ni el 404 del router.
   ```
   tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
   	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
-  	with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why
+  	with lifetime auto, it is scoped when it depends on a scoped module or on a value of the request (context.Context or *http.Request); newman -inspect shows why
   ```
 
 - Una función middleware sin exportar: el código generado, en el paquete de
@@ -817,7 +922,7 @@ aislar cada prueba con su propio repositorio.
 al binario); `newNetmanClient()` con un método por ruta
 (`TasksControllerCreate(tasks.CreateTaskIn) (tasks.Task, error)`), que arma la
 petición como un cliente HTTP (valores cero no se mandan) y la sirve en
-memoria con el router de `serve()`; un status de error vuelve como
+memoria con el router que sirve `netman.Run()`; un status de error vuelve como
 `*netman.Problem` con `Status`, `Type`, `Detail` y `Errors`; `c.Header`;
 `newmanReplace(t)` (de `newman_gen.go`) con un método por módulo; para ver
 cabeceras, `httptest.NewServer(netman.Handler(cfg, netmanHandler()))`.
@@ -839,6 +944,44 @@ cabeceras, `httptest.NewServer(netman.Handler(cfg, netmanHandler()))`.
   main_test.go:17:6: netman: netmanEditor is reserved for code generated by netman; rename it (NT005)
   ```
 
+- Usar `netman.Register` o `netman.App`, del código generado (NT014). Real,
+  con `main` de 01-instalacion cambiado a `func main() {`,
+  `netman.Register(netman.App{})` (línea 9) y `netman.Run()`, y
+  `go run github.com/gucodero/netman/cmd/netman ./...` (exit 1):
+
+  ```
+  main.go:9:2: netman: netman.Register is for code generated by netman; delete this use (NT014)
+  	netman_gen.go registers the application; main calls netman.Run()
+  main.go:9:18: netman: netman.App is for code generated by netman; delete this use (NT014)
+  	netman_gen.go registers the application; main calls netman.Run()
+  ```
+
+- Llamar a `serve()` en una prueba, como en una versión anterior: compila,
+  con un aviso. Real, con esta prueba al final de `main_test.go` (líneas
+  179-184) y `netman -check ./...` (exit 0: es un aviso):
+
+  ```go
+  func TestServe(t *testing.T) {
+  	t.Setenv("TAREAS_MAX_BODY_BYTES", "mucho")
+  	if code := serve(); code != 1 {
+  		t.Errorf("serve: %d, want 1", code)
+  	}
+  }
+  ```
+
+  ```
+  main_test.go:181:13: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
+  	to test routes, use newNetmanClient() or netmanHandler(); to test how the application starts, run the test binary as a subprocess that calls main(), as the README of netman shows in Pruebas: netmanClient
+  	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
+  ```
+
+- Probar el arranque llamando a `main()`: `netman.Run()` no devuelve. La
+  página muestra `TestMain` y `TestStart`, que corren `main()` en un proceso
+  hijo con `TAREAS_RUN_MAIN=1`, `PORT=0` y `TAREAS_MAX_BODY_BYTES=mucho`; no
+  son parte de `main_test.go`. Real, agregados al final de `main_test.go` de
+  este paso con los imports `bytes`, `context`, `os`, `os/exec` y `time`:
+  `go test -run TestStart -v .` da `--- PASS: TestStart` y `ok`, y
+  `netman -check ./...` sigue en 0.
 - Compartir estado entre pruebas: sin `newmanReplace`, todas usan el mismo
   repositorio singleton, y el orden de las pruebas cambia los resultados.
 - Buscar las cabeceras en lo que devuelve el cliente: devuelve `Out` o el
@@ -958,6 +1101,57 @@ netman: openapi.json is out-of-date; run go generate
 netman: netman_gen_test.go is out-of-date; run go generate
 ```
 
+Sin los generados del paquete de `main` (real: borrados `newman_gen.go`,
+`netman_gen.go`, `netman_gen_test.go`, `openapi.json` y
+`netman_scope_gen.go`), `go build -o tareas .` compila y `PORT=0 ./tareas`
+sale con 1:
+
+```
+2026/12/06 14:57:35 ERROR netman: no application is registered: netman_gen.go is missing or was generated by another version of netman; run go generate ./... in the package of main
+```
+
+Y `netman -check ./...`, exit 1:
+
+```
+netman: newman_gen.go is missing; run go generate
+netman: netman_gen.go is missing; run go generate
+netman: openapi.json is missing; run go generate
+netman: netman_gen_test.go is missing; run go generate
+netman: netman_scope_gen.go is missing; run go generate
+```
+
+Con `main` en `cmd/tareas` (real: `main.go`, `config.go` y `main_test.go`
+movidos a `cmd/tareas`, y los generados de la raíz borrados, `newman_gen.go`
+incluido), `go run github.com/gucodero/netman/cmd/netman ./...` desde la raíz
+(exit 0):
+
+```
+netman: written cmd/tareas/newman_gen.go
+netman: written cmd/tareas/netman_gen.go
+netman: written cmd/tareas/openapi.json
+netman: written cmd/tareas/netman_gen_test.go
+netman: written cmd/tareas/netman_scope_gen.go
+```
+
+Después, con la línea `//go:generate ... ../../...` en `cmd/tareas/main.go`,
+`go generate ./...` no imprime nada, y `netman -check ./...`,
+`go build -o tareas ./cmd/tareas`, `go vet ./...` y `go test ./...` terminan
+con 0. Con la línea `./...`, `go generate` la corre en `cmd/tareas` (también
+lanzado desde la raíz): NT008 para `health` y `tasks`, NM603 para cada regla
+de `newman.yaml`, `netman: warning: no method has a //netman:get, post, put,
+patch or delete directive; the application answers 404 to every request
+(NT006)` y `netman: written` de `newman_gen.go`, `netman_gen.go`,
+`openapi.json` y `netman_gen_test.go`, con exit 0: reescribe la app sin
+rutas.
+
+Si en 01-instalacion se mueven solo `main.go` y `main_test.go` a
+`cmd/tareas`, `netman ./...` desde la raíz escribe los mismos cinco archivos
+y borra los suyos de la raíz (`removed netman_gen.go`, `netman_gen_test.go`,
+`openapi.json`, `netman_scope_gen.go`), pero no `newman_gen.go`: con él,
+`netman -check ./...` da 0 y `go build ./...` falla con
+`runtime.main_main·f: function main is undeclared in the main package`
+(real). Borrado a mano, `go build ./...` y `go vet ./...` dan 0.
+
 `netman -json -check ./...` con todo al día (rutas abreviadas a `./`):
 
 ```json
@@ -972,7 +1166,8 @@ netman: netman_gen_test.go is out-of-date; run go generate
     { "file": "./tasks/newman_structs_gen.go", "status": "up-to-date" },
     { "file": "./netman_gen.go", "status": "up-to-date" },
     { "file": "./openapi.json", "status": "up-to-date" },
-    { "file": "./netman_gen_test.go", "status": "up-to-date" }
+    { "file": "./netman_gen_test.go", "status": "up-to-date" },
+    { "file": "./netman_scope_gen.go", "status": "up-to-date" }
   ]
 }
 ```

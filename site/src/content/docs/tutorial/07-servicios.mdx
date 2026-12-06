@@ -64,7 +64,7 @@ Las reglas de `newman.yaml` que escribió `netman init` dicen
 | Vida | Cuándo | Qué significa |
 |---|---|---|
 | singleton | el módulo no depende de nada de la petición | una sola instancia para toda la app, compartida por todas las peticiones |
-| scoped | depende de algo por petición, como el `*http.Request` que trae `NewmanScope` | una instancia por petición, dentro de su scope |
+| scoped | depende de algo por petición, como el `*http.Request` que trae cada petición a su scope | una instancia por petición, dentro de su scope |
 
 En este paso los tres módulos son singletons: ninguno depende de la petición.
 Por eso el repositorio puede guardar las tareas en un mapa y todas las
@@ -240,7 +240,7 @@ dirección: controller → service → repository.
     'Uno nuevo cada vez que el controller lo usa',
   ]}
   answer={1}
-  explanation="Con `lifetime: auto`, un módulo es **singleton** salvo que dependa de algo por petición, como el `*http.Request` de `NewmanScope`. `TasksService` solo depende de `TasksRepository`, que tampoco: los tres son singletons."
+  explanation="Con `lifetime: auto`, un módulo es **singleton** salvo que dependa de algo por petición, como el `*http.Request` que trae cada petición. `TasksService` solo depende de `TasksRepository`, que tampoco: los tres son singletons."
 />
 
 <Quiz

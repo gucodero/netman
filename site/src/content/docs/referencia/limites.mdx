@@ -1,6 +1,6 @@
 ---
 title: 'Límites'
-description: 'Las restricciones conocidas de netman: dónde corre, lo que viene de que tagman corre antes que newman, y lo que el código generado no cubre.'
+description: 'Las restricciones conocidas de netman: dónde corre, el arranque con netman.Run, lo que viene de que tagman corre antes que newman, y lo que el código generado no cubre.'
 ---
 
 import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -14,12 +14,24 @@ no te sorprendan.
 | Límite | Qué pasa | Qué hacer |
 |---|---|---|
 | Go 1.26 o superior | el mínimo es el del `go.mod` de netman | actualiza Go |
-| netman corre desde el directorio del paquete de `main` | como hace `//go:generate`: en la primera generación, ahí declara `serve` para que `main` compile antes de que exista `netman_gen.go` | corre `go generate ./...` o `netman` desde ese directorio |
+| netman genera en el paquete `main` que llama a `netman.Run` | lo busca entre los paquetes analizados; sin ninguno, o con varios (dos aplicaciones bajo el mismo directorio), no genera ([NT012](/netman/referencia/diagnosticos/#nt012)) | corre `go generate ./...` desde el directorio de `main`, o `netman ./...` desde la raíz del módulo (con `main` en `cmd/app`); con dos aplicaciones, nombra los paquetes de una: `netman -check ./cmd/api ./internal/...` |
 | sin paquetes, `netman` analiza solo `.` | un paquete con rutas que quedó fuera no se sirve ([NT008](/netman/referencia/diagnosticos/#nt008), un aviso) | usa `./...`, como la línea `//go:generate` de `netman init` |
 | `netman dev` solo en macOS y Linux | en Windows termina de inmediato con un error: pasar el socket no funciona ahí | usa WSL, que es Linux, o `go generate ./...` y `go run .` después de cada cambio |
 | `netman dev` espera 15 s el apagado | es un plazo fijo, que no sigue el `ShutdownTimeout` de `NetmanConfig`; después mata la app | deja el apagado por debajo de 15 s mientras desarrollas |
 
 El resto de netman (generar, compilar, probar) funciona en cualquier sistema.
+
+## El arranque
+
+`main` es `func main() { netman.Run() }`, que corre lo que `netman_gen.go`
+registra. Ver [`Run`](/netman/referencia/runtime/#run).
+
+| Límite | Qué pasa | Qué hacer |
+|---|---|---|
+| `main` compila sin los archivos generados | un binario sin ellos sale con 1 al arrancar: `netman: no application is registered` | sube los generados al repo y corre `netman -check ./...` en CI, que lo detecta antes |
+| `netman.Run()` sale del proceso | no devuelve: los `defer` de `main` no corren, y no hay código después | lo que hay que cerrar va en un módulo de newman, que `netman.Run()` cierra con `newmanClose`; si no alcanza, `netman.Serve` sirve `netmanHandler()` sin salir del proceso |
+| una prueba que llama a `main()` no termina | se queda sirviendo hasta el `-timeout` de `go test` o, si la app no arranca, sale del proceso de pruebas | prueba las rutas con `newNetmanClient()` o `netmanHandler()`, y el arranque en un [proceso hijo](/netman/referencia/runtime/#run-en-las-pruebas) |
+| el registro de la aplicación es del código generado | usar `netman.Register` o `netman.App` en el paquete de salida o en sus pruebas es un error ([NT014](/netman/referencia/diagnosticos/#nt014)): un segundo registro haría `panic` | no registres nada: `netman_gen.go` ya lo hace |
 
 ## tagman corre antes que newman
 
@@ -50,9 +62,11 @@ Hasta netman v0.4.0, usar esos identificadores fuera de las pruebas era un
 
 | Nombre | Dónde | Error |
 |---|---|---|
-| `serve`, `newNetmanClient` y los que empiezan con `netman` | el paquete de `main`, también en sus pruebas | [NT005](/netman/referencia/diagnosticos/#nt005) |
-| `NewmanApplication` | el paquete de `main`: la entrada de una app de netman es `serve()` | [NT004](/netman/referencia/diagnosticos/#nt004) |
-| `NewmanScope` | tiene que existir, con `(ctx context.Context, r *http.Request)` | [NT003](/netman/referencia/diagnosticos/#nt003) |
+| `serve`, `newNetmanClient` y los que empiezan con `netman` | declararlos en el paquete de `main`, también en sus pruebas | [NT005](/netman/referencia/diagnosticos/#nt005) |
+| `NewmanApplication` | el paquete de `main`: la entrada de una app de netman es `netman.Run()` | [NT004](/netman/referencia/diagnosticos/#nt004) |
+| `NewmanScope` | lo declara netman, en `netman_scope_gen.go`: la app no lo escribe | en el paquete de salida, un aviso ([NT010](/netman/referencia/diagnosticos/#nt010)), y [NT003](/netman/referencia/diagnosticos/#nt003) si no tiene `(ctx context.Context, r *http.Request)`; en otro paquete, [NT013](/netman/referencia/diagnosticos/#nt013) |
+| `serve()` | está obsoleto: usarlo en el paquete de salida o en sus pruebas (un `serve` que declara una función de una prueba no cuenta) | un aviso: [NT011](/netman/referencia/diagnosticos/#nt011) |
+| `netman.Register`, `netman.App` | son del código generado: usarlos en el paquete de salida o en sus pruebas | [NT014](/netman/referencia/diagnosticos/#nt014) |
 
 ## La petición
 
@@ -76,7 +90,7 @@ tutorial hace un PATCH parcial.
 | Una sola firma de handler: `(ctx, In) (Out, error)` | otra es [NT104](/netman/referencia/diagnosticos/#nt104) |
 | `//netman:status` es solo de éxito, de 200 a 299 | los errores ponen su status con un `*netman.Problem` ([NT106](/netman/referencia/diagnosticos/#nt106)) |
 | Una directiva ocupa toda su línea | no lleva un comentario después |
-| Un middleware se construye una sola vez, con el router | un módulo middleware tiene que ser singleton ([NT303](/netman/referencia/diagnosticos/#nt303)); si no se puede construir, `serve()` no arranca |
+| Un middleware se construye una sola vez, con el router | un módulo middleware tiene que ser singleton ([NT303](/netman/referencia/diagnosticos/#nt303)); si no se puede construir, la app no arranca: `netman.Run()` sale con 1 |
 | Los parámetros de `NetmanConfig` son singletons | el servidor se configura una sola vez |
 | Un `*netman.Problem` con un status fuera de 400–599 | se responde como un 500 sin detalles |
 | Una función middleware sin exportar | el código generado, en el paquete de `main`, no puede nombrarla ([NT205](/netman/referencia/diagnosticos/#nt205)) |
@@ -97,8 +111,10 @@ tutorial hace un PATCH parcial.
 | El código generado es para el runtime de su versión | después de cambiar la versión de netman, vuelve a generar; `-check` falla si no |
 | netman se prueba con el newman y el tagman de su `go.mod` | no subas newman ni tagman por su cuenta |
 | Mientras la versión sea 0.x | una versión menor puede traer cambios incompatibles |
+| Una app de netman v0.4 (`NewmanScope` y `os.Exit(serve())`) | sigue generando, con los avisos NT010 y NT011; una versión posterior los convierte en errores. Sin `NewmanScope` y con `os.Exit(serve())`, es NT012 hasta que `main` llama a `netman.Run()` |
 
-Ver [Versiones y actualización](/netman/referencia/versiones/).
+Ver [Versiones y actualización](/netman/referencia/versiones/) y
+[De `serve()` a `netman.Run()`](/netman/referencia/versiones/#de-serve-a-netmanrun).
 
 ## Ver también
 
