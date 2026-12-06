@@ -1,20 +1,29 @@
 <h1 align="center"><img src="doc/gopher-logo.svg" alt="netman" width="200"></h1>
 
 Framework para APIs REST en Go inspirado en NestJS y Angular: controllers,
-services, repositories y guards, con la inyección de dependencias de
-[newman](https://github.com/gucodero/newman) por detrás y la validación de
+services, repositories, guards y middlewares, con la inyección de dependencias
+de [newman](https://github.com/gucodero/newman) por detrás y la validación de
 [tagman](https://github.com/gucodero/tagman). Todo se genera al compilar: sin
 reflection en runtime.
 
-> **Estado: versión 0.x, anterior a 1.0.** Está implementado todo el
-> [diseño](doc/diseno-generadores.md): el runtime (errores, binding y
-> servidor), el [generador](#generador) (rutas, binding, validación, guards y
-> middlewares, `serve()`, [OpenAPI](#openapi), el
+> **Estado: versión 0.x, anterior a 1.0.** Está implementado el runtime
+> (errores, binding y servidor), el [generador](#generador) (rutas, binding,
+> validación, guards y middlewares, `serve()`, [OpenAPI](#openapi), el
 > [cliente de pruebas](#pruebas-netmanclient) e `-inspect`),
 > [`netman init`](#empezar-netman-init) y
-> [`netman dev`](#desarrollo-con-recarga-netman-dev). Mientras la versión sea
-> 0.x, una versión menor puede traer cambios incompatibles. Las restricciones
-> conocidas están en [Límites](#límites).
+> [`netman dev`](#desarrollo-con-recarga-netman-dev). Este README es la
+> referencia: el [diseño original](doc/diseno-generadores.md) queda como
+> registro histórico, y no cubre lo que se agregó desde v0.2.0. Mientras la
+> versión sea 0.x, una versión menor puede traer cambios incompatibles: ver
+> [Versiones](#versiones). Las restricciones conocidas están en
+> [Límites](#límites).
+
+## Requisitos
+
+Go 1.26 o superior: el mínimo es el de [go.mod](go.mod). Lo que importa tu
+aplicación, el paquete `github.com/gucodero/netman`, solo depende de la
+librería estándar y del runtime de tagman. Las dependencias del generador
+(`golang.org/x/tools` y las del generador de newman) no llegan a tu binario.
 
 ## Empezar: `netman init`
 
@@ -29,8 +38,8 @@ curl localhost:8080/hello/world
 
 - `go.mod`, si no hay uno; entonces necesita la ruta del módulo.
 - `main.go`, con `NewmanScope`, `serve()` y el `//go:generate`.
-- `newman.yaml`, con los sufijos `Controller`, `Service`, `Repository` y
-  `Guard`.
+- `newman.yaml`, con los sufijos `Controller`, `Service`, `Repository`,
+  `Guard` y `Middleware`.
 - `hello/hello.go`, con un controller y una ruta validada.
 - `main_test.go`, que prueba la ruta con el cliente generado.
 - `AGENTS.md`, con los comandos y las reglas para un agente.
@@ -101,6 +110,32 @@ func main() { os.Exit(serve()) } // serve() es generado
 
 Esa línea corre tagman, newman y el generador de netman, en ese orden. Cada
 herramienta se puede usar sola.
+
+### En un módulo que ya existe
+
+`netman init` no escribe nada si alguno de sus archivos ya existe. En un
+módulo que ya tiene código, las mismas piezas se ponen a mano:
+
+1. Agrega netman y declara su generador como herramienta del módulo (la línea
+   `tool` de `go.mod`, que explica [Empezar](#empezar-netman-init)):
+
+   ```sh
+   go get -tool github.com/gucodero/netman/cmd/netman@latest
+   ```
+
+2. Escribe el [`newman.yaml`](#newmanyaml) junto a `go.mod`.
+3. En el paquete de `main`, declara `NewmanScope`, pon la línea
+   `//go:generate` y llama a `serve()` desde `main`, como en el ejemplo de
+   arriba.
+4. Genera el código y ordena `go.mod`:
+
+   ```sh
+   go generate ./...
+   go mod tidy
+   ```
+
+`go get` trae netman con el newman y el tagman que requiere, y `go mod tidy`
+los deja como dependencias directas, porque el código generado los importa.
 
 ## Decisiones
 
@@ -191,41 +226,55 @@ reescribe. El ejemplo completo está en [examples/basic](examples/basic).
 
 ### newman.yaml
 
-Controllers, repositories y guards son
+Controllers, services, repositories, guards y middlewares son
 [módulos de newman desde structs](https://github.com/gucodero/newman#módulos-desde-structs-structs):
-cada campo es una dependencia, salvo los marcados con `newman:"-"`.
+el sufijo del nombre del tipo lo registra, y cada campo es una dependencia,
+salvo los marcados con `newman:"-"`. Las reglas van en `newman.yaml`, que
+newman busca desde el directorio de `main` hacia arriba, hasta la raíz del
+módulo. Estas son las que escribe `netman init`:
 
 ```yaml
 version: 1
 rules:
   - structs: "*Controller"
     lifetime: auto
+  - structs: "*Service"
+    lifetime: auto
   - structs: "*Repository"
     lifetime: auto
   - structs: "*Guard"
+    lifetime: auto
+  - structs: "*Middleware"
     lifetime: auto
 ```
 
 Con `lifetime: auto`, un controller es singleton salvo que dependa de algo de
 la petición (un módulo `Scoped`, como uno que lee `*http.Request`): entonces
-newman crea uno por petición.
+newman crea uno por petición. Mientras ningún tipo lleve el sufijo de una
+regla, newman lo avisa (NM603) y genera igual. Si a un tipo le falta su regla,
+quien lo pide no lo encuentra: `no provider for *users.UsersService` (NM401).
 
 ### Directivas
 
-| Directiva | Qué hace |
-|---|---|
-| `//netman:get /users/{id}` | ruta del handler: `get`, `post`, `put`, `patch` o `delete`, con un patrón de `net/http` |
-| `//netman:status 201` | status de la respuesta correcta, de 200 a 299 (por defecto 200); con 204 el handler devuelve `struct{}` |
-| `//netman:use AdminGuard Gzip` | guards y middlewares de la ruta, en orden: un nombre del paquete del controller o `pkg.Nombre` |
+Cada directiva va en el comentario de lo que describe, y ocupa toda su línea:
 
-Sobre el tipo del controller van `//netman:prefix /users`, que se antepone a
-todas sus rutas, y `//netman:use`, que vale para todas. Con el prefijo,
-`//netman:get /{id}` es `GET /users/{id}`, y `//netman:get /` es `GET /users`.
-El prefijo puede tener wildcards, como `/orgs/{org}`, que los `In` de sus rutas
-leen con `path:"org"`. Las directivas del comentario del paquete de `main` se
-explican en [OpenAPI](#openapi).
+| Directiva | Va sobre | Qué hace |
+|---|---|---|
+| `//netman:get /users/{id}` | un método | ruta del handler: `get`, `post`, `put`, `patch` o `delete`, con un patrón de `net/http` |
+| `//netman:status 201` | un método | status de la respuesta correcta, de 200 a 299 (por defecto 200); con 204 el handler devuelve `struct{}` |
+| `//netman:use AdminGuard Gzip` | un método o el tipo del controller | guards y middlewares, en orden: un nombre del paquete del controller o `pkg.Nombre`; sobre el tipo valen para todas sus rutas |
+| `//netman:prefix /users` | el tipo del controller | se antepone a la ruta de cada handler del controller |
+| `//netman:title Users API` | el paquete de `main` | título de la API en `openapi.json` |
+| `//netman:version 1.2.0` | el paquete de `main` | versión de la API en `openapi.json` |
+| `//netman:openapi /openapi.json` | el paquete de `main` | ruta en la que la aplicación sirve `openapi.json` |
 
-Van en el comentario de un método exportado con receptor puntero, de firma
+Con `//netman:prefix /users`, `//netman:get /{id}` es `GET /users/{id}`, y
+`//netman:get /` es `GET /users`. El prefijo puede tener wildcards, como
+`/orgs/{org}`, que los `In` de sus rutas leen con `path:"org"`. Las directivas
+del paquete de `main` se explican en [OpenAPI](#openapi).
+
+Las de un método van en el comentario de un método exportado con receptor
+puntero, de firma
 `func (c *X) Nombre(ctx context.Context, in In) (Out, error)`. `In` es un
 struct (`struct{}` si no lee nada) y `Out` se responde como JSON; si no se
 puede codificar, la respuesta es un 500 con el error en el log.
@@ -262,8 +311,8 @@ func (c *UsersController) List(ctx context.Context, in ListUsersIn) ([]UserOut, 
 Aquí `GET /users` pasa por `NoStoreMiddleware`, después por `Deprecated` y
 después por el handler. Para un `pkg.Nombre`, el archivo importa el paquete;
 si solo lo nombra la directiva, el import va con `_` y se busca por el nombre
-del paquete. Para registrar los middlewares como módulos, la regla de
-`newman.yaml` es `structs: "*Middleware"`, como la que escribe `netman init`.
+del paquete. Un middleware es un módulo por la regla `structs: "*Middleware"`
+de [newman.yaml](#newmanyaml).
 
 ### La petición: `In`
 
@@ -544,6 +593,11 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT901 | Error interno de netman |
 <!-- diagnostics:end -->
 
+NT006, NT008 y NT206 son avisos: netman los informa y genera igual. Los demás
+son errores: con uno, no escribe ningún archivo. `netman -explain NT201`
+muestra el título y la severidad de un código, y `netman -explain all`, la
+tabla entera.
+
 ## Desarrollo con recarga: `netman dev`
 
 ```
@@ -600,6 +654,50 @@ Después de `-update`, revisa el `git diff`: cada cambio tiene que ser
 intencional. Cómo está organizado el repositorio, cómo se agrega un fixture o
 un código de diagnóstico y las demás reglas están en [AGENTS.md](AGENTS.md).
 
+## Versiones
+
+netman sigue el [versionado semántico](https://semver.org/lang/es/). Mientras
+la versión sea 0.x, una versión menor (de 0.3 a 0.4) puede traer cambios
+incompatibles. Lo que cambia en cada versión está en
+[CHANGELOG.md](CHANGELOG.md), con los cambios incompatibles marcados.
+
+Es API, y un cambio incompatible en ella se anota:
+
+- el runtime (el paquete `netman`) y el paquete [`gen`](#como-librería-gen);
+- las directivas `//netman:` y los nombres del código generado que usa una
+  aplicación: `serve`, `netmanHandler` y `newNetmanClient`;
+- la salida de `-json` e `-inspect`, que lleva
+  [su propia versión](#la-salida-json);
+- los códigos de los [diagnósticos](#diagnósticos): un código no cambia de
+  significado ni se reutiliza. El texto de sus mensajes sí puede cambiar.
+
+El contenido de los archivos generados no es API: `netman_gen.go`,
+`netman_gen_test.go` y `openapi.json` pueden cambiar con cualquier versión, y
+por eso se vuelven a generar al actualizar.
+
+### Actualizar
+
+El generador y el runtime son el mismo módulo y van en la misma versión: el
+código que genera una versión es para el runtime de esa versión. netman fija
+además en su `go.mod` el newman y el tagman con los que se probó, y corre sus
+generadores con las versiones del `go.mod` de tu aplicación. Por eso los tres
+suben juntos, y después se genera:
+
+```sh
+go get github.com/gucodero/netman@latest   # sube newman y tagman a los que requiere
+go generate ./...
+go test ./...
+```
+
+- No subas newman ni tagman por su cuenta: netman lee lo que generan, y solo
+  se prueba con las versiones de su `go.mod`.
+- Los archivos generados que cambien van en el mismo commit que `go.mod`.
+  `netman -check ./...` en CI falla si quedó alguno sin regenerar.
+- Antes de actualizar, lee en [CHANGELOG.md](CHANGELOG.md) lo que cambió
+  desde tu versión.
+
 ## Licencia
 
-MIT
+[MIT](LICENSE). El gopher del logo y de la ilustración está basado en el Go
+Gopher de Renée French, con licencia
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

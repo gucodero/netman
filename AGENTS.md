@@ -33,7 +33,7 @@ directivas y revisa handlers y tipos) → `internal/openapi` (`openapi.json`) e
 stub).
 
 - La raíz es el runtime que importan las aplicaciones: solo usa la librería
-  estándar y el runtime de tagman.
+  estándar y el runtime de tagman (`TestDependencies`).
 - `internal/diag`: los códigos NTxxx y la lista de diagnósticos.
 - `internal/project`: `netman init` y los templates de la aplicación nueva.
 - `internal/dev`: `netman dev`.
@@ -41,7 +41,9 @@ stub).
   `internal/dev`.
 - `examples/basic`: el ejemplo del README, con sus archivos generados en el
   repo.
-- `doc/diseno-generadores.md`: el diseño y lo que cambió al implementarlo.
+- `doc/diseno-generadores.md`: el plan original, como registro histórico, y
+  lo que cambió al implementarlo. El plan no se actualiza; lo que se aparta
+  de él se anota en «Cambios al implementar».
 
 ## Pruebas y goldens
 
@@ -72,6 +74,12 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   `AGENTS.md.tmpl`: un ejemplo de ese archivo tiene que funcionar copiado tal
   cual, porque el archivo ya escrito en el repo de un usuario no se puede
   corregir.
+- `TestREADMERules` y `TestREADMEExample` (`internal/project`) atan el
+  README a lo que escribe `netman init`: el `newman.yaml` de la sección
+  «newman.yaml» es el del template sin sus comentarios, y el primer ejemplo
+  («Cómo se ve») genera con él. Los tipos que el ejemplo nombra y no declara
+  están en `internal/project/testdata/readme`, con una copia de ese
+  `newman.yaml`.
 
 ## Diagnósticos
 
@@ -81,7 +89,10 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
 - **La tabla del README está atada a los códigos:** `TestREADME`
   (`internal/diag`) compara lo que hay entre `<!-- diagnostics:begin -->` y
   `<!-- diagnostics:end -->` con `diag.Table()`. No tiene `-update`: cuando
-  falla imprime la tabla, y se pega en el README.
+  falla imprime la tabla, y se pega en el README. La tabla no lleva la
+  severidad: el párrafo que le sigue nombra los avisos, y la prueba lo
+  compara con los códigos. También exige el título «Diagnósticos», al que
+  apunta `diag.DocURL`, el campo `doc` de cada diagnóstico.
 - Un código nuevo lleva un fixture de diagnósticos que lo produzca:
   `TestEveryCodeHasFixture` (`internal/diag`) falla si ningún
   `diagnostics.golden` de `gen/testdata` lo trae. El que no puede tener
@@ -110,9 +121,18 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   (`internal/analysis/directive.go`) y en la pasada que la lee.
   `TestVocabulary` (`internal/analysis`) exige que el README la documente:
   escrita como `//netman:nombre` o, si es de ruta, con su nombre en la fila
-  de `//netman:get` de la tabla de directivas.
+  de `//netman:get` de la tabla de directivas. `TestREADMEPlaces` exige su
+  fila en esa tabla, con la columna «Va sobre» de acuerdo con el lugar que le
+  da `vocabulary`.
 - **API pública:** el runtime (la raíz) y `gen`. También son contrato las
-  directivas, la salida de `-json` e `-inspect` y los nombres del código
-  generado que usan las aplicaciones (`serve`, `netmanHandler`,
-  `newNetmanClient`).
-- **Go:** el mínimo es el de `go.mod`.
+  directivas, la salida de `-json` e `-inspect`, los códigos de los
+  diagnósticos y los nombres del código generado que usan las aplicaciones
+  (`serve`, `netmanHandler`, `newNetmanClient`). El README lo dice en
+  «Versiones».
+- **`CHANGELOG.md`:** un cambio que nota quien usa netman (un mensaje, un
+  flag, un comportamiento, la API, lo que se genera) se anota en «Sin
+  publicar» en el mismo cambio, bajo «Agregado», «Cambiado» o «Arreglado», y
+  con **Incompatible** si rompe algo de lo anterior. Al publicar, esa sección
+  pasa a llevar la versión y la fecha del tag.
+- **Go:** el mínimo es el de `go.mod`. El README lo nombra en «Requisitos»,
+  y `TestGoVersion` (la raíz) compara los dos.

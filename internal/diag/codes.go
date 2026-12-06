@@ -39,7 +39,8 @@ const (
 	Internal       Code = "NT901"
 )
 
-// DocURL is the address of the documentation of the codes.
+// DocURL is the address of the documentation of the codes: the heading of
+// their table in the README, which TestREADME requires.
 const DocURL = "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos"
 
 // Info documents a code.

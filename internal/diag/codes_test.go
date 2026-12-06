@@ -7,19 +7,37 @@ import (
 	"testing"
 )
 
-// TestREADME checks that the table of codes in the README is up to date.
+// TestREADME checks that the table of codes in the README is up to date,
+// that the README has the heading that DocURL points at, and that the
+// paragraph after the table names the warnings: the table has no severity.
 func TestREADME(t *testing.T) {
 	data, err := os.ReadFile("../../README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, rest, ok1 := strings.Cut(string(data), "<!-- diagnostics:begin -->\n")
-	table, _, ok2 := strings.Cut(rest, "<!-- diagnostics:end -->")
+	table, after, ok2 := strings.Cut(rest, "<!-- diagnostics:end -->\n")
 	if !ok1 || !ok2 {
 		t.Fatal("README has no diagnostics table markers")
 	}
 	if table != Table() {
 		t.Errorf("README diagnostics table is out of date; want:\n%s", Table())
+	}
+
+	// GitHub makes the anchor of a heading from its text in lower case.
+	_, anchor, _ := strings.Cut(DocURL, "#")
+	if !strings.Contains(strings.ToLower(string(data)), "\n## "+anchor+"\n") {
+		t.Errorf("README has no heading for #%s, where DocURL points", anchor)
+	}
+
+	named, _, ok := strings.Cut(strings.TrimLeft(after, "\n"), " son avisos")
+	if !ok || strings.Contains(named, "\n") {
+		t.Fatal("the paragraph after the diagnostics table of the README does not start with the warnings: \"NT006, ... son avisos\"")
+	}
+	for _, i := range Codes() {
+		if strings.Contains(named, string(i.Code)) != (i.Severity == Warning) {
+			t.Errorf("%s is a %s, and the paragraph after the diagnostics table of the README, which names the warnings, says otherwise: %q", i.Code, i.Severity, named)
+		}
 	}
 }
 
