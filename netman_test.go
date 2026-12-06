@@ -65,11 +65,18 @@ func TestInvalid(t *testing.T) {
 }
 
 type body struct {
-	Name  string `json:"name"`
-	Age   int    `json:"age"`
+	Name  string  `json:"name"`
+	Age   int     `json:"age"`
+	Score float64 `json:"score"`
+	Ok    bool    `json:"ok"`
 	Inner struct {
 		N int `json:"n"`
 	} `json:"inner"`
+	Items []struct {
+		Sku string `json:"sku"`
+	} `json:"items"`
+	At  time.Time `json:"at"`
+	Odd int       `json:"a/b~c"`
 }
 
 func TestDecodeJSON(t *testing.T) {
@@ -77,18 +84,40 @@ func TestDecodeJSON(t *testing.T) {
 		desc, ct, body string
 		status         int
 		detail         string
+		pointer, want  string // of its one InvalidParam, when it has a pointer
 	}{
-		{"valid", "application/json", `{"name":"Ana","age":30}`, 0, ""},
-		{"no content type", "", `{"name":"Ana"}`, 0, ""},
-		{"+json", "application/merge-patch+json; charset=utf-8", `{}`, 0, ""},
-		{"other type", "text/plain", `{}`, 415, ""},
-		{"empty", "application/json", ``, 400, "the body is empty; it must be JSON"},
-		{"two values", "application/json", `{}{}`, 400, "the body must hold one JSON value"},
-		{"syntax", "application/json", `{"name":}`, 400, "the body is not valid JSON at byte 9"},
-		{"truncated", "application/json", `{"name":"A`, 400, "the body ends before its JSON value does"},
-		{"unknown field", "application/json", `{"nmae":"Ana"}`, 400, "the body has a field that the request does not take"},
-		{"wrong type", "application/json", `{"inner":{"n":"x"}}`, 400, "the body has a value of the wrong type"},
-		{"too large", "application/json", `{"name":"` + strings.Repeat("x", 100) + `"}`, 413, "the body is larger than 64 bytes"},
+		{"valid", "application/json", `{"name":"Ana","age":30}`, 0, "", "", ""},
+		{"no content type", "", `{"name":"Ana"}`, 0, "", "", ""},
+		{"+json", "application/merge-patch+json; charset=utf-8", `{}`, 0, "", "", ""},
+		{"other type", "text/plain", `{}`, 415, "", "", ""},
+		{"empty", "application/json", ``, 400, "the body is empty; it must be JSON", "", ""},
+		{"two values", "application/json", `{}{}`, 400, "the body must hold one JSON value", "", ""},
+		{"syntax", "application/json", `{"name":}`, 400, "the body is not valid JSON at byte 9", "", ""},
+		{"truncated", "application/json", `{"name":"A`, 400, "the body ends before its JSON value does", "", ""},
+		{"too large", "application/json", `{"name":"` + strings.Repeat("x", 100) + `"}`, 413, "the body is larger than 64 bytes", "", ""},
+		{"too large after the value", "application/json", `{}` + strings.Repeat(" ", 100), 413, "the body is larger than 64 bytes", "", ""},
+
+		{"unknown field", "application/json", `{"nmae":"Ana"}`, 400, "the body has a field that the request does not take", "#/nmae", "is not a field of the request"},
+		// encoding/json names the field alone, not where it is.
+		{"unknown field inside", "application/json", `{"inner":{"zzz":1}}`, 400, "the body has a field that the request does not take", "#/zzz", "is not a field of the request"},
+		{"unknown field to escape", "application/json", `{"a\"b/c~d":1}`, 400, "the body has a field that the request does not take", `#/a"b~1c~0d`, "is not a field of the request"},
+
+		{"wrong type", "application/json", `{"inner":{"n":"x"}}`, 400, "the body has a value of the wrong type", "#/inner/n", "must be an integer"},
+		{"array at the root", "application/json", `[]`, 400, "the body has a value of the wrong type", "#", "must be an object"},
+		{"string at the root", "application/json", `"x"`, 400, "the body has a value of the wrong type", "#", "must be an object"},
+		{"not a string", "application/json", `{"name":1}`, 400, "the body has a value of the wrong type", "#/name", "must be a string"},
+		{"not a number", "application/json", `{"score":"x"}`, 400, "the body has a value of the wrong type", "#/score", "must be a number"},
+		{"not a boolean", "application/json", `{"ok":"x"}`, 400, "the body has a value of the wrong type", "#/ok", "must be true or false"},
+		{"not an array", "application/json", `{"items":{}}`, 400, "the body has a value of the wrong type", "#/items", "must be an array"},
+		{"not an object", "application/json", `{"inner":[]}`, 400, "the body has a value of the wrong type", "#/inner", "must be an object"},
+		// encoding/json does not say which element of the array it is.
+		{"wrong type in an array", "application/json", `{"items":[{"sku":"a"},{"sku":"b"},{"sku":3}]}`, 400, "the body has a value of the wrong type", "#/items/sku", "must be a string"},
+		{"wrong type to escape", "application/json", `{"a/b~c":"x"}`, 400, "the body has a value of the wrong type", "#/a~1b~0c", "must be an integer"},
+
+		{"UnmarshalJSON fails", "application/json", `{"at":"not-a-date"}`, 400, "the body has a value that cannot be read", "", ""},
+		{"UnmarshalJSON takes another type", "application/json", `{"at":5}`, 400, "the body has a value that cannot be read", "", ""},
+		// The limit of the body is reached in the read that brings the value.
+		{"UnmarshalJSON fails before the limit", "application/json", `{"at":"x"}` + strings.Repeat(" ", 100), 400, "the body has a value that cannot be read", "", ""},
 	} {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(tt.body))
 		if tt.ct != "" {
@@ -103,15 +132,33 @@ func TestDecodeJSON(t *testing.T) {
 			t.Errorf("%s: %v", tt.desc, err)
 		case tt.status != 0 && (!errors.As(err, &p) || p.Status != tt.status || tt.detail != "" && p.Detail != tt.detail):
 			t.Errorf("%s: %v, want %d %q", tt.desc, err, tt.status, tt.detail)
-		}
-		if tt.desc == "wrong type" && (len(p.Errors) != 1 || p.Errors[0].Pointer != "#/inner/n" || p.Errors[0].Detail != "must be an integer") {
-			t.Errorf("wrong type: %+v", p.Errors)
-		}
-		if tt.desc == "unknown field" && (len(p.Errors) != 1 || p.Errors[0].Pointer != "#/nmae") {
-			t.Errorf("unknown field: %+v", p.Errors)
+		case tt.pointer != "" && (len(p.Errors) != 1 || p.Errors[0].In != "body" || p.Errors[0].Pointer != tt.pointer || p.Errors[0].Detail != tt.want):
+			t.Errorf("%s: %+v, want %s %s", tt.desc, p.Errors, tt.pointer, tt.want)
+		case tt.pointer == "" && p != nil && len(p.Errors) != 0:
+			t.Errorf("%s: %+v, want no errors", tt.desc, p.Errors)
 		}
 	}
+
+	// The error of a type that reads itself is the cause, for the log.
+	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"at":"not-a-date"}`))
+	var parse *time.ParseError
+	if err := DecodeJSON(r, new(body)); !errors.As(err, &parse) {
+		t.Errorf("UnmarshalJSON fails: the cause of %v is not the error of time.Time", err)
+	}
+
+	// An error of reading the body is not one of its JSON.
+	broken := errors.New("connection reset")
+	r = httptest.NewRequest("POST", "/", io.MultiReader(strings.NewReader(`{"name":`), errReader{broken}))
+	var p *Problem
+	if err := DecodeJSON(r, new(body)); !errors.As(err, &p) || p.Status != 400 || p.Detail != "the body could not be read" || !errors.Is(err, broken) {
+		t.Errorf("read error: %v", err)
+	}
 }
+
+// errReader fails every Read with err.
+type errReader struct{ err error }
+
+func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
 // logged serves one request through Handler and returns the response and
 // the log.

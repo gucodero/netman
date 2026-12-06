@@ -31,10 +31,15 @@ type Problem struct {
 // InvalidParam is a part of the request that is not valid: a field of the
 // JSON body, at Pointer, or a parameter In the path, query, headers or
 // cookies, called Name.
+//
+// Pointer is exact for a value that fails its validation. For one that
+// DecodeJSON cannot read it is what encoding/json tells, which has no index
+// of an array or key of a map ("#/items/sku"), and for a field that the
+// request does not take, only the name of the field ("#/sku").
 type InvalidParam struct {
 	In      string   `json:"in"`                // "body", "path", "query", "header" or "cookie"
 	Name    string   `json:"name,omitempty"`    // a parameter
-	Pointer string   `json:"pointer,omitempty"` // in the body: "#/items/2/sku"
+	Pointer string   `json:"pointer,omitempty"` // in the body: "#/items/2/sku", or "#" for all of it
 	Rule    string   `json:"rule,omitempty"`    // the tagman rule that failed
 	Params  []string `json:"params,omitempty"`
 	Detail  string   `json:"detail"`

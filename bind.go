@@ -8,14 +8,23 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
+
+	"github.com/gucodero/tagman"
 )
 
 // DecodeJSON reads the body of r into v, strictly: it must be JSON (by its
 // Content-Type), hold one value, and name no field that v lacks. Its
 // failures are Problems: 415 for another media type, 413 past the body
-// limit of the server, and 400 for malformed JSON or a value of the wrong
-// type. Generated code calls it.
+// limit of the server, and 400 for malformed JSON, a value of the wrong
+// type or one that its type cannot read. Generated code calls it.
+//
+// A value of the wrong type and a field that v lacks are an InvalidParam
+// with the Pointer that encoding/json allows: "#" for the root, the names
+// of the fields down to the value without the index of an array or the key
+// of a map ("#/items/sku", not "#/items/2/sku"), and only its own name for
+// a field that v lacks, wherever it is.
 func DecodeJSON(r *http.Request, v any) error {
 	if ct := r.Header.Get("Content-Type"); ct != "" {
 		mt, _, err := mime.ParseMediaType(ct)
@@ -23,23 +32,40 @@ func DecodeJSON(r *http.Request, v any) error {
 			return NewProblem(http.StatusUnsupportedMediaType, "the body must be JSON, with Content-Type application/json")
 		}
 	}
-	dec := json.NewDecoder(r.Body)
+	body := &bodyReader{r: r.Body}
+	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		return jsonProblem(err)
+		return jsonProblem(err, body.err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			return jsonProblem(err)
+			return jsonProblem(err, body.err)
 		}
 		return BadRequest("the body must hold one JSON value")
 	}
 	return nil
 }
 
-// jsonProblem explains an error of encoding/json to the client.
-func jsonProblem(err error) *Problem {
+// bodyReader remembers the error of reading the body, which tells a body
+// that could not be read from one that v cannot take.
+type bodyReader struct {
+	r   io.Reader
+	err error
+}
+
+func (b *bodyReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err != nil && err != io.EOF {
+		b.err = err
+	}
+	return n, err
+}
+
+// jsonProblem explains to the client err, the error of decoding the body
+// with encoding/json. readErr is the error of reading the body, if any.
+func jsonProblem(err, readErr error) *Problem {
 	var (
 		tooLarge *http.MaxBytesError
 		syntax   *json.SyntaxError
@@ -56,15 +82,36 @@ func jsonProblem(err error) *Problem {
 		return BadRequest("the body is not valid JSON at byte %d", syntax.Offset)
 	case errors.As(err, &typ):
 		p := BadRequest("the body has a value of the wrong type")
-		p.Errors = []InvalidParam{{In: "body", Pointer: "#/" + strings.ReplaceAll(typ.Field, ".", "/"), Detail: "must be " + jsonKind(typ.Type.Kind().String())}}
+		p.Errors = []InvalidParam{{In: "body", Pointer: bodyPointer(typ.Field), Detail: "must be " + jsonKind(typ.Type.Kind().String())}}
 		return p
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
-		field := strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`)
+		// encoding/json has no type for this error: it quotes the name.
+		field := strings.TrimPrefix(err.Error(), "json: unknown field ")
+		if name, uErr := strconv.Unquote(field); uErr == nil {
+			field = name
+		}
 		p := BadRequest("the body has a field that the request does not take")
-		p.Errors = []InvalidParam{{In: "body", Pointer: "#/" + field, Detail: "is not a field of the request"}}
+		p.Errors = []InvalidParam{{In: "body", Pointer: bodyPointer(field), Detail: "is not a field of the request"}}
 		return p
+	case readErr != nil && errors.Is(err, readErr):
+		return BadRequest("the body could not be read").WithCause(err)
 	}
-	return BadRequest("the body is not valid JSON").WithCause(err)
+	// What is left is the error of a type that reads itself, with
+	// UnmarshalJSON or UnmarshalText: the JSON is valid, the value is not.
+	return BadRequest("the body has a value that cannot be read").WithCause(err)
+}
+
+// bodyPointer is the JSON Pointer in the body of the field that
+// encoding/json names: the names down to it, joined with dots, or "" for
+// the root.
+func bodyPointer(field string) string {
+	var path tagman.Path
+	if field != "" {
+		for name := range strings.SplitSeq(field, ".") {
+			path = append(path, tagman.Field(name))
+		}
+	}
+	return "#" + path.Pointer()
 }
 
 // jsonKind names a reflect.Kind as JSON would.
