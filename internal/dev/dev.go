@@ -53,11 +53,12 @@ var StopTimeout = 15 * time.Second
 // Run generates the code, builds the application and serves it on a socket
 // that it keeps open, so that requests wait while the application restarts.
 // When a file changes it cancels the work in progress, generates the code
-// again unless only the bodies of functions changed, builds and restarts. A failed generation or build leaves the previous version
-// serving, and a failed generation stays owed: the next change generates
-// even if it only changes a body. Run returns when ctx is done. The
-// application stops with Run, and also on its own if this process is
-// killed (see netman.ParentEnv).
+// again unless only the bodies of functions changed, builds and restarts.
+// A failed generation or build leaves the previous version serving, and a
+// failed generation stays owed: the next change generates even if it only
+// changes a body. Run returns when ctx is done. The application stops with
+// Run, and also on its own if this process is killed (see
+// netman.ParentEnv).
 func Run(ctx context.Context, o Options) error {
 	if o.Poll == 0 {
 		o.Poll = 300 * time.Millisecond
