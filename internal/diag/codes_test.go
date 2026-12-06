@@ -38,6 +38,7 @@ var noFixture = map[Code]string{
 	CompileError: "tagman loads the packages first and reports the code that does not compile; see TestOverlayDiagnostics of gen and TestLoadErrors of internal/analysis",
 	NoPackages:   "tagman loads the packages first and reports the patterns without packages; see TestNoPackages of gen and TestLoadErrors of internal/analysis",
 	Internal:     "it reports a bug of netman, and none is known",
+	NotAnalyzed:  "it depends on the patterns, and the fixtures run with ./...; see TestUnanalyzed of gen",
 }
 
 // TestEveryCodeHasFixture checks that each code is in the diagnostics.golden

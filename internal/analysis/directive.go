@@ -141,7 +141,7 @@ type directive struct {
 func directives(fset *token.FileSet, cg *ast.CommentGroup) []directive {
 	var out []directive
 	for _, c := range cg.List {
-		text, ok := strings.CutPrefix(c.Text, "//netman:")
+		text, ok := strings.CutPrefix(c.Text, Directive)
 		if !ok {
 			continue
 		}

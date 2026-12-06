@@ -224,7 +224,7 @@ func explainNewman(diags Diagnostics) Diagnostics {
 }
 
 // limitsURL is where the README lists the limits of netman.
-const limitsURL = "https://github.com/gucodero/netman/blob/main/README.md#límites-de-v01"
+const limitsURL = "https://github.com/gucodero/netman/blob/main/README.md#límites"
 
 func failed(diags Diagnostics) *Result { return &Result{Diagnostics: sorted(diags)} }
 
