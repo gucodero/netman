@@ -33,8 +33,26 @@ curl localhost:8080/hello/world
 - `AGENTS.md`, con los comandos y las reglas para un agente.
 
 Después agrega netman, newman y tagman a `go.mod`, en las versiones con las que
-se compiló el netman que corre. Al final genera el código y ordena `go.mod`.
-No escribe nada si alguno de esos archivos ya existe.
+se compiló el netman que corre, y declara el generador como herramienta del
+módulo (la línea `tool` de `go.mod`). Al final genera el código y ordena
+`go.mod`. No escribe nada si alguno de esos archivos ya existe.
+
+Para usar netman en un módulo que ya existe, sin `netman init`, declara la
+herramienta a mano:
+
+```sh
+go get -tool github.com/gucodero/netman/cmd/netman@v0.3.0
+```
+
+La versión es la de netman que `go.mod` ya requiere; sin `@versión`, `go get`
+además sube netman a la última versión, y hay que volver a generar con
+`go generate ./...`.
+
+Sin esa línea, `go mod tidy` quita de `go.sum` las dependencias del generador,
+porque ningún paquete de la aplicación las importa, y
+`go run github.com/gucodero/netman/cmd/netman` falla con `missing go.sum entry`.
+Una aplicación creada con `netman init` de v0.3.0 o anterior se arregla con el
+mismo comando.
 
 ## Cómo se ve
 
@@ -342,7 +360,13 @@ package main
 - Los parámetros, el cuerpo y la respuesta llevan el esquema de su tipo Go como
   lo escribe `encoding/json`: nombres de los tags `json`, campos embebidos
   promovidos, punteros que admiten `null`, `time.Time` como `date-time`,
-  `[]byte` en base64. Cada struct con nombre es un componente.
+  `[]byte` en base64. Cada struct con nombre es un componente. Cada
+  instancia de un tipo genérico es un componente distinto, con el nombre de
+  sus argumentos: `Page[User]` es `Page_User`, `Page[[]User]` es
+  `Page_UserList`, `Page[*User]` es `Page_NullableUser` y
+  `Page[map[string]User]` es `Page_MapOfUser`. Dos tipos con el mismo nombre
+  en paquetes distintos son dos componentes: el segundo lleva el nombre de su
+  paquete delante (`OtherUser`).
 - Las respuestas de error (400, 413, 415, 422 y `default`) usan el esquema
   `Problem`.
 - Las reglas de tagman pasan a JSON Schema:
@@ -457,6 +481,8 @@ trabajo necesario:
 2. **Sin generar si no hace falta.** Revisa los `.go`, `newman.yaml`, `go.mod`
    y `go.sum` del módulo, sin contar los tests ni los archivos generados.
    - Si solo cambió el cuerpo de una función, no genera: compila y reinicia.
+     La excepción es una generación que falló: queda pendiente, y el siguiente
+     cambio genera aunque solo toque un cuerpo.
    - Si cambió una declaración (una firma, un tipo, un tag, una directiva o un
      comentario de documentación), vuelve a generar todo.
 3. **Sin reescribir lo que no cambió.** Un archivo generado que queda igual no

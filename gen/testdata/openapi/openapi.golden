@@ -132,6 +132,14 @@
         },
         "type": "object"
       },
+      "OtherItem": {
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Page_Item": {
         "properties": {
           "Next": {
@@ -143,6 +151,87 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/Item"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Page_ItemList": {
+        "properties": {
+          "Next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/Item"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Page_MapOfPage_Item": {
+        "properties": {
+          "Next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/Page_Item"
+              },
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Page_NullableItem": {
+        "properties": {
+          "Next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Item"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Page_OtherItem": {
+        "properties": {
+          "Next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OtherItem"
             },
             "type": "array"
           }
@@ -488,6 +577,158 @@
               }
             },
             "description": "A parameter or the body cannot be read"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/pages/aliases": {
+      "get": {
+        "operationId": "ItemsControllerAliases",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Item"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/pages/lists": {
+      "get": {
+        "description": "The instances of a generic type are different components, also when\ntheir arguments end with the same name.",
+        "operationId": "ItemsControllerLists",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ItemList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "summary": "The instances of a generic type are different components, also when their arguments end with the same name.",
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/pages/maps": {
+      "get": {
+        "operationId": "ItemsControllerMaps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MapOfPage_Item"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/pages/others": {
+      "get": {
+        "operationId": "ItemsControllerOthers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_OtherItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/pages/pointers": {
+      "get": {
+        "operationId": "ItemsControllerPointers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NullableItem"
+                }
+              }
+            },
+            "description": "OK"
           },
           "default": {
             "content": {

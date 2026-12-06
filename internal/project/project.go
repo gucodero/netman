@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -27,6 +28,12 @@ var templates embed.FS
 // Modules are the modules an application of netman requires: their versions
 // are those that the running netman was built with.
 var Modules = []string{"github.com/gucodero/netman", "github.com/gucodero/newman", "github.com/gucodero/tagman"}
+
+// Tool is the package of the generator. Init declares it as a tool of the
+// module of the application, so that go.sum has what `go run` of it needs:
+// no package of the application imports the generator, and without the
+// tool directive `go mod tidy` drops the sums of its dependencies.
+const Tool = "github.com/gucodero/netman/cmd/netman"
 
 // Options says where to write the application.
 type Options struct {
@@ -52,8 +59,9 @@ func Files() []string {
 
 // Init writes a new application in o.Dir: go.mod if there is none, main.go,
 // newman.yaml, a first controller, a test and AGENTS.md. Then it requires
-// netman, newman and tagman, generates the code and tidies go.mod. It writes
-// nothing if one of its files exists already.
+// netman, newman and tagman, declares the generator as a tool of the
+// module, generates the code and tidies go.mod. It writes nothing if one of
+// its files exists already.
 func Init(ctx context.Context, o Options) error {
 	if o.Log == nil {
 		o.Log = io.Discard
@@ -140,6 +148,17 @@ func Init(ctx context.Context, o Options) error {
 		}
 		fmt.Fprintf(o.Log, "netman: required %s\n", strings.Join(get, " "))
 	}
+	if !mod.tool(Tool) {
+		// The generator in the version of the netman that go.mod requires.
+		v, ok := mod.Requires[Modules[0]]
+		if !ok {
+			v = version(Modules[0])
+		}
+		if _, err := goCmd("get", "-tool", Tool+"@"+v); err != nil {
+			return err
+		}
+		fmt.Fprintf(o.Log, "netman: declared the tool %s\n", Tool)
+	}
 
 	res, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}})
 	if err != nil {
@@ -162,18 +181,19 @@ func Init(ctx context.Context, o Options) error {
 var errNoModule = errors.New("no go.mod")
 
 type module struct {
-	Path     string
-	Requires []string
+	Path string
+	// Requires are the versions of the modules that go.mod requires.
+	Requires map[string]string
+	// Tools are the packages of its tool directives.
+	Tools []string
 }
 
 func (m module) requires(p string) bool {
-	for _, r := range m.Requires {
-		if r == p {
-			return true
-		}
-	}
-	return false
+	_, ok := m.Requires[p]
+	return ok
 }
+
+func (m module) tool(p string) bool { return slices.Contains(m.Tools, p) }
 
 // readModule reads the go.mod of dir, not one of a parent.
 func readModule(dir string, goCmd func(...string) ([]byte, error)) (module, error) {
@@ -191,14 +211,18 @@ func readModule(dir string, goCmd func(...string) ([]byte, error)) (module, erro
 	}
 	var j struct {
 		Module  struct{ Path string }
-		Require []struct{ Path string }
+		Require []struct{ Path, Version string }
+		Tool    []struct{ Path string }
 	}
 	if err := json.Unmarshal(out, &j); err != nil {
 		return module{}, err
 	}
-	m := module{Path: j.Module.Path}
+	m := module{Path: j.Module.Path, Requires: make(map[string]string)}
 	for _, r := range j.Require {
-		m.Requires = append(m.Requires, r.Path)
+		m.Requires[r.Path] = r.Version
+	}
+	for _, t := range j.Tool {
+		m.Tools = append(m.Tools, t.Path)
 	}
 	return m, nil
 }

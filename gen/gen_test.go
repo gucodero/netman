@@ -1,14 +1,22 @@
 package gen
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/gucodero/netman/internal/codegen"
 )
 
 var update = flag.Bool("update", false, "rewrite the .golden files")
@@ -128,6 +136,10 @@ func TestParams(t *testing.T) { runFixture(t, "params") }
 // fails to start, and netmanHandler answers 500.
 func TestRouterError(t *testing.T) { runFixture(t, "routererr") }
 
+// TestHealth runs a fixture whose controller is in a package that the
+// generated code does not name, and whose code uses netmanOpenAPISpec.
+func TestHealth(t *testing.T) { runFixture(t, "health") }
+
 // TestConfigError runs a fixture whose NetmanConfig fails: serve does not
 // start, and the client panics.
 func TestConfigError(t *testing.T) { runFixture(t, "configerr") }
@@ -206,4 +218,84 @@ func TestOpenAPI(t *testing.T) {
 		}
 	}
 	walk(doc)
+}
+
+// TestStub checks that the stub of netman_gen.go declares what the real
+// file declares besides the functions of each route (functions, methods,
+// types, constants and variables), with the same signatures and types: the code of an application may use any of them, and tagman
+// and newman load it with the stub.
+func TestStub(t *testing.T) {
+	dir := filepath.Join("..", "examples", "basic") // it has //netman:openapi
+	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}})
+	if err != nil || !res.OK() {
+		t.Fatalf("%v %v", err, res)
+	}
+	var real []byte
+	for _, f := range res.Files {
+		if filepath.Base(f.Path) == "netman_gen.go" {
+			real = f.Source
+		}
+	}
+	perRoute := regexp.MustCompile(`^netman(Call|Params)?[A-Z][A-Za-z0-9_]*Controller`)
+	decls := func(src []byte) map[string]string {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "netman_gen.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := func(n ast.Node) string {
+			var b bytes.Buffer
+			_ = printer.Fprint(&b, fset, n)
+			return b.String()
+		}
+		out := make(map[string]string)
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				name := d.Name.Name
+				if d.Recv != nil && len(d.Recv.List) == 1 {
+					name = text(d.Recv.List[0].Type) + "." + name
+				}
+				out[name] = text(d.Type)
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch spec := spec.(type) {
+					case *ast.TypeSpec:
+						out[spec.Name.Name] = "type " + text(spec.Type)
+					case *ast.ValueSpec:
+						for i, n := range spec.Names {
+							typ := ""
+							switch {
+							case spec.Type != nil:
+								typ = text(spec.Type)
+							case i < len(spec.Values):
+								// The type of the value: a literal says its kind.
+								if lit, ok := spec.Values[i].(*ast.BasicLit); ok {
+									typ = lit.Kind.String()
+								} else {
+									typ = text(spec.Values[i])
+								}
+							}
+							out[n.Name] = d.Tok.String() + " " + typ
+						}
+					}
+				}
+			}
+		}
+		return out
+	}
+	stub := decls(codegen.Stub("main"))
+	fixed := 0
+	for name, sig := range decls(real) {
+		if perRoute.MatchString(name) {
+			continue
+		}
+		fixed++
+		if stub[name] != sig {
+			t.Errorf("netman_gen.go declares %s as %q; the stub has %q", name, sig, stub[name])
+		}
+	}
+	if fixed != len(stub) {
+		t.Errorf("the stub declares %d identifiers and netman_gen.go %d that are not of a route", len(stub), fixed)
+	}
 }

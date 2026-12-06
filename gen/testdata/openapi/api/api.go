@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/gucodero/netman/gen/testdata/openapi/other"
 )
 
 //tagman:rule even
@@ -73,6 +75,34 @@ func (c *ItemsController) List(ctx context.Context, in ListIn) (Page[Item], erro
 	return Page[Item]{}, nil
 }
 
+// The instances of a generic type are different components, also when
+// their arguments end with the same name.
+//
+//netman:get /pages/lists
+func (c *ItemsController) Lists(ctx context.Context, in struct{}) (Page[[]Item], error) {
+	return Page[[]Item]{}, nil
+}
+
+//netman:get /pages/pointers
+func (c *ItemsController) Pointers(ctx context.Context, in struct{}) (Page[*Item], error) {
+	return Page[*Item]{}, nil
+}
+
+//netman:get /pages/others
+func (c *ItemsController) Others(ctx context.Context, in struct{}) (Page[other.Item], error) {
+	return Page[other.Item]{}, nil
+}
+
+//netman:get /pages/aliases
+func (c *ItemsController) Aliases(ctx context.Context, in struct{}) (Page[ItemAlias], error) {
+	return Page[ItemAlias]{}, nil
+}
+
+//netman:get /pages/maps
+func (c *ItemsController) Maps(ctx context.Context, in struct{}) (Page[map[string]Page[Item]], error) {
+	return Page[map[string]Page[Item]]{}, nil
+}
+
 //netman:put /items/{id}
 func (c *ItemsController) Put(ctx context.Context, in PutIn) (*Item, error) { return nil, nil }
 
@@ -90,3 +120,6 @@ func (c *ItemsController) Delete(ctx context.Context, in struct {
 }) (struct{}, error) {
 	return struct{}{}, nil
 }
+
+// ItemAlias is Item: Page[ItemAlias] is the component of Page[Item].
+type ItemAlias = Item

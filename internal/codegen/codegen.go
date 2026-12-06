@@ -281,8 +281,15 @@ func access(a analysis.Access) string {
 
 func (g *generator) route(r *analysis.Route) {
 	http, netman := g.pkg("net/http", "http"), g.pkg("github.com/gucodero/netman", "netman")
-	handler := g.typ(types.NewPointer(r.Type)) + "." + r.Handler
-	g.printf("// netman%s serves %s %s with %s.\n", r.Func, r.Method, r.Pattern, strings.TrimPrefix(handler, "*"))
+	// The name of the handler goes in a comment only: g.typ would import
+	// its package, which the code may not use.
+	handler := types.TypeString(r.Type, func(p *types.Package) string {
+		if p == g.prog.Out {
+			return ""
+		}
+		return p.Name()
+	}) + "." + r.Handler
+	g.printf("// netman%s serves %s %s with %s.\n", r.Func, r.Method, r.Pattern, handler)
 	g.printf("func netman%s(w %s.ResponseWriter, r *%s.Request) {\n", r.Func, http, http)
 	g.printf("s := newmanBeginScope(r.Context(), r)\n")
 	g.printf("out, err := netmanCall%s(r, s)\n", r.Func)
