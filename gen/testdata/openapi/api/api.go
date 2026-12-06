@@ -155,14 +155,46 @@ type LevelsOut struct {
 }
 
 type ListIn struct {
-	Cursor string `query:"cursor" validate:"required"`
-	Limit  int32  `query:"limit" validate:"min=1,max=50"`
-	Trace  string `header:"X-Trace" validate:"uuid"`
+	Cursor string      `query:"cursor" validate:"required"`
+	Limit  int32       `query:"limit" validate:"min=1,max=50"`
+	Trace  string      `header:"X-Trace" validate:"uuid"`
+	Since  time.Time   `query:"since"`
+	Days   []time.Time `query:"day"`
 }
 
 type PutIn struct {
 	ID   int64 `path:"id"`
 	Body Item
+}
+
+// Menu and MenuItem refer to each other, and only MenuItem is a struct.
+// The route of Menu is declared before any other use of MenuItem.
+type Menu []MenuItem
+
+type MenuItem struct {
+	Label string `json:"label"`
+	Sub   Menu   `json:"sub"`
+}
+
+// Index and Entry refer to each other through a map.
+type Index map[string]Entry
+
+type Entry struct {
+	Kids Index `json:"kids"`
+}
+
+// Grade reads itself from text and, as Level, has no MarshalText.
+type Grade string
+
+func (g *Grade) UnmarshalText(b []byte) error {
+	*g = Grade(b)
+	return nil
+}
+
+// ByIn is generic: its field has a type in each instance, and each one that
+// has no MarshalText is a warning.
+type ByIn[T any] struct {
+	By T `query:"by"`
 }
 
 type ItemsController struct{}
@@ -209,6 +241,21 @@ func (c *ItemsController) Recursive(ctx context.Context, in struct{}) (Recursive
 	return Recursive{}, nil
 }
 
+//netman:get /menu
+func (c *ItemsController) Menu(ctx context.Context, in struct{}) (Menu, error) {
+	return nil, nil
+}
+
+//netman:get /menu/item
+func (c *ItemsController) MenuItem(ctx context.Context, in struct{}) (MenuItem, error) {
+	return MenuItem{}, nil
+}
+
+//netman:get /index
+func (c *ItemsController) Index(ctx context.Context, in struct{}) (Index, error) {
+	return nil, nil
+}
+
 //netman:post /orders
 func (c *ItemsController) Order(ctx context.Context, in struct{ Body Order }) (Order, error) {
 	return in.Body, nil
@@ -225,6 +272,23 @@ func (c *ItemsController) Rules(ctx context.Context, in struct{ Body Rules }) (s
 //
 //netman:get /levels/{level}
 func (c *ItemsController) Levels(ctx context.Context, in LevelsIn) (LevelsOut, error) {
+	return LevelsOut{}, nil
+}
+
+// Next takes the request of Levels: netman warns about its fields once.
+//
+//netman:get /levels/{level}/next
+func (c *ItemsController) Next(ctx context.Context, in LevelsIn) (LevelsOut, error) {
+	return LevelsOut{}, nil
+}
+
+//netman:get /by/level
+func (c *ItemsController) ByLevel(ctx context.Context, in ByIn[Level]) (LevelsOut, error) {
+	return LevelsOut{}, nil
+}
+
+//netman:get /by/grade
+func (c *ItemsController) ByGrade(ctx context.Context, in ByIn[Grade]) (LevelsOut, error) {
 	return LevelsOut{}, nil
 }
 

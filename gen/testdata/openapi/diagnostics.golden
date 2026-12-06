@@ -3,3 +3,7 @@ api/api.go:147:2: netman: warning: field Level: type Level reads itself with Unm
 	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
 api/api.go:148:2: netman: warning: field Levels: type Level reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
 	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
+api/api.go:197:2: netman: warning: field By: type Level reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
+	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
+api/api.go:197:2: netman: warning: field By: type Grade reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
+	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads

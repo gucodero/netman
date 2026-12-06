@@ -22,6 +22,17 @@
         },
         "type": "object"
       },
+      "Entry": {
+        "properties": {
+          "kids": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "Item": {
         "properties": {
           "address": {
@@ -137,6 +148,20 @@
           },
           "since": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MenuItem": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "sub": {
+            "items": {
+              "$ref": "#/components/schemas/MenuItem"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -607,6 +632,104 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/by/grade": {
+      "get": {
+        "operationId": "ItemsControllerByGrade",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "by",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A parameter or the body cannot be read"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/by/level": {
+      "get": {
+        "operationId": "ItemsControllerByLevel",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "by",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A parameter or the body cannot be read"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
     "/files/{path}": {
       "get": {
         "operationId": "ItemsControllerFile",
@@ -658,6 +781,39 @@
         ]
       }
     },
+    "/index": {
+      "get": {
+        "operationId": "ItemsControllerIndex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Entry"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
     "/items": {
       "get": {
         "description": "List pages through the items. The cursor comes from the last page.\n\nItems are sorted by id.",
@@ -688,6 +844,25 @@
             "schema": {
               "format": "uuid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "day",
+            "schema": {
+              "items": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "type": "array"
             }
           }
         ],
@@ -958,6 +1133,151 @@
           }
         },
         "summary": "Levels reads a level from its text.",
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/levels/{level}/next": {
+      "get": {
+        "description": "Next takes the request of Levels: netman warns about its fields once.",
+        "operationId": "ItemsControllerNext",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "level",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "l",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A parameter or the body cannot be read"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request has invalid values"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "summary": "Next takes the request of Levels: netman warns about its fields once.",
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/menu": {
+      "get": {
+        "operationId": "ItemsControllerMenu",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MenuItem"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/menu/item": {
+      "get": {
+        "operationId": "ItemsControllerMenuItem",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
         "tags": [
           "Items"
         ]

@@ -179,7 +179,13 @@ func (g *generator) operation(r *analysis.Route) object {
 // itself from any text, and the others are read by their basic type.
 func paramSchema(p analysis.Param) object {
 	s := object{"type": "string"}
-	if b, ok := p.Elem.Underlying().(*types.Basic); ok && p.Kind != analysis.Text {
+	if p.Kind == analysis.Text {
+		// The text of a type that is known has its format: time.Time reads
+		// only RFC 3339.
+		if format, ok := special(types.Unalias(p.Elem))["format"]; ok {
+			s["format"] = format
+		}
+	} else if b, ok := p.Elem.Underlying().(*types.Basic); ok {
 		s = basic(b)
 	}
 	if p.Slice {
@@ -327,7 +333,13 @@ func (g *generator) component(n *types.Named) string {
 	name := g.name(n)
 	if _, done := g.schemas[name]; !done {
 		g.schemas[name] = object{} // a recursive type refers to it while it is built
+		// The component cuts its own cycles with its $ref, so the types open
+		// outside it do not count inside: its schema must not depend on where
+		// it was first reached from.
+		open := g.open
+		g.open = typeutil.Map{}
 		g.schemas[name] = g.object(n)
+		g.open = open
 	}
 	return name
 }

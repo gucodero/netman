@@ -376,8 +376,8 @@ package main
   controller sin `Controller`, y el comentario del handler da `summary` (su
   primera oración) y `description`.
 - Un parámetro lleva el esquema de cómo lo lee netman: el de su tipo de base,
-  o `string` si tiene `UnmarshalText`, y entonces sus reglas solo dicen si es
-  obligatorio.
+  o `string` si tiene `UnmarshalText` (`time.Time`, con `format: date-time`),
+  y entonces sus reglas solo dicen si es obligatorio.
 - El cuerpo y la respuesta llevan el esquema de su tipo Go como
   lo escribe `encoding/json`: nombres de los tags `json`, un campo con la
   opción `string` como `string`, campos embebidos promovidos (entre dos con
