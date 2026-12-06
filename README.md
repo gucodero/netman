@@ -8,8 +8,9 @@ reflection en runtime.
 
 > **Estado: en construcción.** Ya están el runtime (errores, binding y
 > servidor) y el [generador](#generador) (rutas, binding, validación, guards,
-> `serve()` y [OpenAPI](#openapi)), según el [diseño](doc/diseno-generadores.md).
-> Faltan el cliente tipado, `inspect`, `init` y `dev`.
+> `serve()`, [OpenAPI](#openapi), el [cliente de pruebas](#pruebas-netmanclient)
+> e `-inspect`), según el [diseño](doc/diseno-generadores.md). Faltan `init` y
+> `dev`.
 
 ## Cómo se ve
 
@@ -74,7 +75,7 @@ herramienta se puede usar sola.
 - **Seguro por defecto:** límite de body, timeouts, JSON estricto, recover,
   request ID y logs con `slog`.
 - **Pensado también para agentes:** errores con código estable y salida
-  `-json`, `netman inspect --json` con las rutas y sus tipos, `openapi.json`
+  `-json`, `netman -inspect` con las rutas y sus tipos, `openapi.json`
   versionado en el repo con `-check` en CI, cliente tipado para pruebas, y
   `netman init` con un `AGENTS.md`.
 
@@ -121,8 +122,8 @@ El paquete `netman` es lo que usan los handlers y el código generado:
 (los `Validate`), newman (el contenedor) y netman (las rutas), cada uno
 viendo lo que generaron los anteriores. Compila el resultado una sola vez y
 escribe los archivos solo si todo está bien: `tagman_gen.go`,
-`newman_gen.go`, `newman_structs_gen.go`, y `netman_gen.go` y `openapi.json`,
-que van junto a `NewmanScope`. Un archivo que ya tiene lo que netman generaría no se
+`newman_gen.go`, `newman_structs_gen.go`, y `netman_gen.go`, `openapi.json` y
+`netman_gen_test.go`, que van junto a `NewmanScope`. Un archivo que ya tiene lo que netman generaría no se
 reescribe. El ejemplo completo está en [examples/basic](examples/basic).
 
 ### newman.yaml
@@ -184,6 +185,29 @@ struct (`struct{}` si no lee nada) y `Out` se responde como JSON.
   responder: una transacción del scope se confirma o se deshace antes de que
   el cliente vea la respuesta.
 
+### Pruebas: netmanClient
+
+`netman_gen_test.go` tiene un cliente con un método por ruta, que recibe su
+`In` y devuelve su `Out`. Arma la petición como la mandaría un cliente HTTP
+(los valores cero de los parámetros no se mandan) y la sirve en memoria con el
+router de `serve()`. Un status de error vuelve como un `*netman.Problem`. Con
+`newmanReplace(t)` se reemplazan los módulos que la ruta usa:
+
+```go
+func TestDelete(t *testing.T) {
+	newmanReplace(t).UsersRepository(fakeRepo)
+
+	c := newNetmanClient()
+	c.Header.Set("X-User", "admin") // va en cada petición
+	_, err := c.UsersControllerDelete(users.DeleteUserIn{ID: 7})
+
+	var p *netman.Problem
+	if errors.As(err, &p) && p.Status == http.StatusNotFound { ... }
+}
+```
+
+Al ser un `_test.go`, `httptest` no llega al binario.
+
 ### OpenAPI
 
 `openapi.json` describe la API en OpenAPI 3.1 y se versiona en el repo:
@@ -226,6 +250,9 @@ netman [flags] [packages]
   -check      no escribe nada; termina con 1 si un archivo generado falta, no
               coincide o ya no debería existir (para CI)
   -json       escribe el resultado en JSON en stdout, en lugar de texto en stderr
+  -inspect    como -json, y además describe las rutas (handler, posición,
+              tipos, parámetros, guards, método del cliente) y los programas
+              de newman y tagman
   -explain NT201
               muestra qué significa un código de netman y termina
 ```

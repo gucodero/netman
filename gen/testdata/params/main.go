@@ -25,6 +25,9 @@ func (c *Color) UnmarshalText(b []byte) error {
 	return nil
 }
 
+// MarshalText lets the client of the tests write it.
+func (c Color) MarshalText() ([]byte, error) { return []byte(c.Name), nil }
+
 type In struct {
 	Verbose bool    `query:"verbose"`
 	Count   uint16  `query:"count"`

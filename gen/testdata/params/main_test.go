@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -25,6 +26,11 @@ func TestParams(t *testing.T) {
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != string(body) {
 		t.Errorf("%d %s\nwant %s", w.Code, w.Body, body)
 	}
+	got, err := newNetmanClient().ParamsControllerEcho(want)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("client: %+v, %v\nwant %+v", got, err, want)
+	}
+
 	for query, want := range map[string]string{
 		"verbose=maybe": `"name":"verbose","detail":"must be true or false"`,
 		"count=-1":      `"name":"count","detail":"must be an integer from 0 to 65535"`,

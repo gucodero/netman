@@ -59,14 +59,14 @@ type File struct {
 // Result is the outcome of a run. When there are errors, only Diagnostics
 // is set.
 type Result struct {
-	// Files are those of tagman, newman and netman (netman_gen.go and
-	// openapi.json), in that order.
+	// Files are those of tagman, newman and netman (netman_gen.go,
+	// openapi.json and netman_gen_test.go), in that order.
 	Files []File
 	// Diagnostics are those of the three generators, errors and warnings,
 	// sorted by position.
 	Diagnostics Diagnostics
-	// Newman is the program that newman generated.
-	Newman *newman.Program
+	// Program describes the routes and the programs of newman and tagman.
+	Program *Program
 }
 
 // OK reports whether there are no errors, so the files can be written.
@@ -139,19 +139,25 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	client, err := codegen.GenerateClient(prog)
+	if err != nil {
+		return nil, err
+	}
 	path := filepath.Join(filepath.Dir(nres.Path), analysis.Filename)
 	spec, err := openapi.Generate(prog, tres.Program, openapi.Info{Title: pathBase(nres.Program.Package), Version: "0.0.0"})
 	if err != nil {
 		return nil, err
 	}
-	files := []File{{Path: path, Source: src}, {Path: filepath.Join(filepath.Dir(path), openapi.Filename), Source: spec}}
+	outDir := filepath.Dir(path)
+	files := []File{{Path: path, Source: src}, {Path: filepath.Join(outDir, openapi.Filename), Source: spec},
+		{Path: filepath.Join(outDir, codegen.TestFilename), Source: client}}
 	for _, f := range own.netman {
-		if f != path {
+		if filepath.Dir(f) != outDir {
 			files = append(files, File{Path: f}) // stale: in another package
 		}
 	}
 
-	res := &Result{Newman: nres.Program}
+	res := &Result{Program: describe(prog, nres.Program, tres.Program)}
 	for _, f := range tres.Files {
 		res.Files = append(res.Files, File{Path: f.Path, Source: f.Source})
 	}
@@ -196,7 +202,8 @@ func merge(overlays ...map[string][]byte) map[string][]byte {
 
 // own describes the files of newman and netman on disk.
 type own struct {
-	// netman are the paths of the netman_gen.go files.
+	// netman are the paths of the files of netman: netman_gen.go, and the
+	// netman_gen_test.go and openapi.json next to it.
 	netman []string
 	// stubs replace each netman_gen.go, and add one in the package of Dir,
 	// with a serve that does nothing, so that the code that calls it
@@ -256,6 +263,12 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 			case base == analysis.Filename && bytes.HasPrefix(read(f), []byte(analysis.Header+"\n")):
 				o.netman = append(o.netman, f)
 				stub(f, p.Name)
+				// The client and the description go with it.
+				for _, other := range []string{codegen.TestFilename, openapi.Filename} {
+					if g := filepath.Join(filepath.Dir(f), other); bytes.HasPrefix(read(g), []byte(analysis.Header+"\n")) || other == openapi.Filename && len(read(g)) > 0 {
+						o.netman = append(o.netman, g)
+					}
+				}
 			}
 		}
 		if roots[p] && len(p.GoFiles) > 0 && filepath.Dir(p.GoFiles[0]) == cfg.Dir {
@@ -293,12 +306,29 @@ func verify(ctx context.Context, cfg Config, tags string, files []File) (Diagnos
 		Dir:        cfg.Dir,
 		BuildFlags: []string{tags},
 		Overlay:    overlay,
+		Tests:      true, // for netman_gen_test.go
 	}, patterns...)
 	if err != nil {
 		return nil, fmt.Errorf("netman: checking the generated code: %w", err)
 	}
+	generated := make(map[string]bool)
+	for _, f := range files {
+		generated[f.Path] = true
+	}
 	var l diag.List
 	analysis.CompileErrors(pkgs, &l)
+	// The tests of the user may be half written: only the errors of the
+	// generated files count there.
+	// A package and its test variant report the same errors once each.
+	seen := make(map[string]bool)
+	l = slices.DeleteFunc(l, func(d diag.Diagnostic) bool {
+		key := d.Pos.String() + d.Message
+		if seen[key] {
+			return true
+		}
+		seen[key] = true
+		return strings.HasSuffix(d.Pos.Filename, "_test.go") && !generated[d.Pos.Filename]
+	})
 	var out Diagnostics
 	for _, d := range fromList(l) {
 		switch base := filepath.Base(d.File); {
@@ -308,7 +338,7 @@ func verify(ctx context.Context, cfg Config, tags string, files []File) (Diagnos
 		case newmanNames[base]:
 			d.Code, d.Doc = "NM901", "https://github.com/gucodero/newman/blob/main/doc/diagnostics.md#nm901"
 			d.Message = "newman generated code that does not compile: " + d.Message
-		case base == analysis.Filename:
+		case base == analysis.Filename || base == codegen.TestFilename:
 			info, _ := diag.Explain(diag.Internal)
 			d.Code, d.Doc = string(info.Code), diag.DocURL
 			d.Message = "netman generated code that does not compile: " + d.Message

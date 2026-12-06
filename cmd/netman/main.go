@@ -13,6 +13,8 @@
 //	-check    write nothing; exit 1 if a generated file is missing, out of
 //	          date or stale (for CI)
 //	-json     print the result as JSON on stdout instead of text on stderr
+//	-inspect  like -json, and describe the routes and the programs of newman
+//	          and tagman behind them
 //	-explain  print what a diagnostic code means, such as NT201, and exit
 package main
 
@@ -48,6 +50,7 @@ type jsonOutcome struct {
 	Error       string          `json:"error,omitempty"`
 	Diagnostics gen.Diagnostics `json:"diagnostics"`
 	Files       []fileOutcome   `json:"files,omitempty"`
+	Program     *gen.Program    `json:"program,omitempty"`
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -57,6 +60,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	dryRun := fs.Bool("dry-run", false, "print the generated files instead of writing them")
 	check := fs.Bool("check", false, "write nothing; exit 1 if a generated file is missing, out of date or stale")
 	asJSON := fs.Bool("json", false, "print the result as JSON on stdout instead of text on stderr")
+	inspect := fs.Bool("inspect", false, "like -json, and describe the routes and the programs of newman and tagman")
 	explain := fs.String("explain", "", "print what a diagnostic code means, such as NT201, and exit")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -64,8 +68,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *explain != "" {
 		return explainCode(*explain, stdout, stderr)
 	}
+	*asJSON = *asJSON || *inspect
 	if *dryRun && (*check || *asJSON) {
-		fmt.Fprintln(stderr, "netman: -dry-run does not go with -check or -json")
+		fmt.Fprintln(stderr, "netman: -dry-run does not go with -check, -json or -inspect")
 		return 2
 	}
 	cwd, err := os.Getwd()
@@ -133,6 +138,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	out.OK = status == 0
+	if *inspect && res != nil {
+		out.Program = res.Program
+	}
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")

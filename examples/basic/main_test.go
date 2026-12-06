@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gucodero/netman"
+	"github.com/gucodero/netman/examples/basic/users"
 )
 
 // TestRoutes serves the generated handler as serve does and checks each
@@ -58,5 +60,38 @@ func TestRoutes(t *testing.T) {
 				t.Errorf("%s %s: %d %s\nwant %d with %s", tt.method, tt.path, resp.StatusCode, body, tt.status, tt.want)
 			}
 		})
+	}
+}
+
+// TestClient uses the generated client, with the repository replaced by
+// one of the test.
+func TestClient(t *testing.T) {
+	repo := users.NewUsersRepository()
+	bob := repo.Add(users.UserOut{Name: "Bob", Email: "bob@example.com", Tags: []string{"ops"}})
+	newmanReplace(t).UsersRepository(repo)
+
+	c := newNetmanClient()
+	got, err := c.UsersControllerGet(users.GetUserIn{ID: bob.ID})
+	if err != nil || got.Name != "Bob" {
+		t.Fatalf("Get: %+v, %v", got, err)
+	}
+	list, err := c.UsersControllerList(users.ListUsersIn{Tags: []string{"ops"}})
+	if err != nil || len(list) != 1 || list[0].ID != bob.ID {
+		t.Errorf("List: %+v, %v", list, err)
+	}
+	_, err = c.UsersControllerCreate(users.CreateUserIn{Body: users.CreateUserBody{Name: "x", Email: "nope"}})
+	var p *netman.Problem
+	if !errors.As(err, &p) || p.Status != 422 || p.Errors[0].Pointer != "#/email" {
+		t.Errorf("Create: %v", err)
+	}
+	if _, err := c.UsersControllerDelete(users.DeleteUserIn{ID: bob.ID}); !errors.As(err, &p) || p.Status != 403 {
+		t.Errorf("Delete without admin: %v", err)
+	}
+	c.Header.Set("X-User", "admin")
+	if _, err := c.UsersControllerDelete(users.DeleteUserIn{ID: bob.ID}); err != nil {
+		t.Errorf("Delete: %v", err)
+	}
+	if _, ok := repo.Find(bob.ID); ok {
+		t.Error("the replaced repository still has bob")
 	}
 }
