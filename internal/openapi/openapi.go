@@ -6,6 +6,7 @@ package openapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"go/types"
 	"net/http"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	tagman "github.com/gucodero/tagman/gen"
 
 	"github.com/gucodero/netman/internal/analysis"
+	"github.com/gucodero/netman/internal/diag"
 )
 
 // Filename is the name of the file, next to netman_gen.go.
@@ -29,7 +31,12 @@ type object = map[string]any
 
 // Generate returns openapi.json for prog. rules are the Validate methods
 // that tagman generated, whose rules become JSON Schema.
-func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, error) {
+//
+// OpenAPI has neither {name...} nor {$}, so two routes that net/http tells
+// apart may be the same path and method there, which is one operation: the
+// document describes the last of them, and the diagnostics say which ones
+// it leaves out.
+func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, diag.List, error) {
 	g := &generator{
 		out:     prog.Out,
 		schemas: object{"Problem": problemSchema()},
@@ -45,7 +52,9 @@ func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, error) {
 			g.rules[s.Package+"."+s.Name] = fields
 		}
 	}
+	var diags diag.List
 	paths := object{}
+	described := make(map[string]*analysis.Route) // by method and path
 	for _, r := range prog.Routes {
 		path := openapiPath(r.Pattern)
 		item, _ := paths[path].(object)
@@ -53,6 +62,14 @@ func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, error) {
 			item = object{}
 			paths[path] = item
 		}
+		if out := described[r.Method+" "+path]; out != nil {
+			diags.Report(diag.SameOperation, out.Pos, "route %s %s is left out of openapi.json: %s %s is the same path and method there", out.Method, out.Pattern, r.Method, r.Pattern).
+				Details = []string{
+				fmt.Sprintf("OpenAPI has neither {name...} nor {$}: both routes are %s %s, and openapi.json describes the last one", r.Method, path),
+				"serve() serves both; change one of the paths to have both in openapi.json",
+			}
+		}
+		described[r.Method+" "+path] = r
 		item[strings.ToLower(r.Method)] = g.operation(r)
 	}
 	doc := object{
@@ -66,9 +83,9 @@ func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, error) {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(doc); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return buf.Bytes(), nil
+	return buf.Bytes(), diags, nil
 }
 
 // info is the info object of the description.
