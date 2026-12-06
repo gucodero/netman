@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/gucodero/netman"
 )
 
-func main() { os.Exit(serve()) }
+func main() { netman.Run() }
 
 func NewmanScope(ctx context.Context, r *http.Request) {}
 

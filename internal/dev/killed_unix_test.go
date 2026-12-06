@@ -28,7 +28,7 @@ const roleEnv = "NETMAN_DEV_TEST_ROLE"
 func TestMain(m *testing.M) {
 	switch os.Getenv(roleEnv) {
 	case "app":
-		// An application of netman, as serve() runs it.
+		// An application of netman, as netman.Run runs it.
 		os.Exit(netman.Main(netman.Config{Logger: slog.New(slog.DiscardHandler)}, http.NotFoundHandler()))
 	case "dev":
 		os.Exit(startAndWait())

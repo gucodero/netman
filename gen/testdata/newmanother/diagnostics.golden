@@ -1,4 +1,4 @@
-main.go:18:13: tagman: undefined: newmanCheck (TM001)
-main.go:30:6: tagman: undefined: NewItemsControler (TM001)
-main.go:31:12: tagman: undefined: store.NewItemsRepository (TM001)
-main.go:32:12: tagman: undefined: store.NewClockSingleton (TM001)
+main.go:19:13: tagman: undefined: newmanCheck (TM001)
+main.go:31:6: tagman: undefined: NewItemsControler (TM001)
+main.go:32:12: tagman: undefined: store.NewItemsRepository (TM001)
+main.go:33:12: tagman: undefined: store.NewClockSingleton (TM001)

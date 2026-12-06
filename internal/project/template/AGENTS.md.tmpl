@@ -77,8 +77,9 @@ reflection.
   singletons of newman, such as settings read from the environment, and
   `Middlewares` wraps every route.
 - `NewmanScope` in `main.go` declares the values of each request; do not
-  remove it, and do not declare `NewmanApplication`: `serve()` is the entry
-  point.
+  remove it, and do not declare `NewmanApplication`: `main` is
+  `func main() { netman.Run() }`, which runs what `netman_gen.go` registers.
+  `serve()` is deprecated.
 - Tests call routes in memory with `newNetmanClient()`, as in `main_test.go`,
   and replace the modules behind them with `newmanReplace(t)`, which
   `newman_gen.go` declares with a method per module.

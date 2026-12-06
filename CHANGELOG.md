@@ -17,6 +17,32 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
   Si nada la registró, sale con 1 y el mensaje `netman: no application is
   registered`. Ver [Runtime](README.md#runtime). `Register` y `App` son API
   del código generado, como `Main`.
+- `netman_gen.go` registra la aplicación en un `init` con `netman.Register`,
+  y `main` es `func main() { netman.Run() }`, que compila antes de generar.
+  El `init` solo va en un paquete `main`: si el paquete de `NewmanScope` es
+  una librería, netman genera ahí `serve` como antes, sin `init`.
+- **NT011** (aviso): el código usa `serve()`, que está obsoleto. Sale en el
+  paquete de salida y en sus pruebas (un `serve` local de una prueba no
+  cuenta), con lo que hay que cambiar según dónde está.
+- **NT014** (error): la aplicación usa `netman.Register` o `netman.App`, que
+  son del código generado: `netman_gen.go` ya registra la aplicación, y un
+  segundo registro haría `panic` al arrancar. Sale en el paquete de salida y
+  en sus pruebas.
+
+### Cambiado
+
+- `serve()` queda obsoleto: se sigue generando, con `// Deprecated:`, y usarlo
+  es NT011. Una versión posterior deja de generarlo. Cómo pasar a
+  `netman.Run()`, también en las pruebas que llamaban a `serve()`, está en
+  [Actualizar](README.md#de-serve-a-netmanrun).
+- `netman init` escribe `main` como `func main() { netman.Run() }`, y su
+  `AGENTS.md` lo dice.
+- Mensajes de NT004 (la entrada es `netman.Run()`), NT006, NT103 y NT107, que
+  ya no nombran `serve()`.
+
+Al actualizar hay que volver a generar con `go generate ./...`: cambian
+`netman_gen.go` (el `init` y el `serve` obsoleto) y `netman_gen_test.go` (un
+comentario).
 
 ## [0.4.1] - 2026-12-06
 

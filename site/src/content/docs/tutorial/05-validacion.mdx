@@ -154,7 +154,7 @@ netman: written openapi.json`}
 - **`netman_gen.go`** llama a `in.Validate()` después de leer el cuerpo y antes
   de construir el controller:
 
-  <TutorialCode step="05-validacion" file="netman_gen.go" mark="185-187" collapse={['1-178', '199-277']} />
+  <TutorialCode step="05-validacion" file="netman_gen.go" mark="191-193" collapse={['1-184', '205-283']} />
 
   `netmanParamsTasksControllerCreate` le dice a `netman.Invalid` dónde está
   cada campo de `In` en la petición (aquí, `Body` es el cuerpo) para ubicar

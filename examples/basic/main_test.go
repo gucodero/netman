@@ -13,7 +13,7 @@ import (
 	"github.com/gucodero/netman/examples/basic/users"
 )
 
-// TestRoutes serves the generated handler as serve does and checks each
+// TestRoutes serves the generated handler as netman.Run does and checks each
 // route: binding, validation, guards, status and problems.
 func TestRoutes(t *testing.T) {
 	srv := httptest.NewServer(netman.Handler(netman.Config{}, netmanHandler()))

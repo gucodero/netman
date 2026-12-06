@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"net/http"
-	"os"
 
 	"github.com/gucodero/netman"
 )
@@ -18,7 +17,7 @@ type (
 	Config  = netman.Config
 )
 
-func main() { os.Exit(serve()) }
+func main() { netman.Run() }
 
 func NewmanScope(ctx context.Context, r *http.Request) {}
 

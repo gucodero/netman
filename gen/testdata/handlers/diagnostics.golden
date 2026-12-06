@@ -1,12 +1,12 @@
-main.go:18:26: netman: handler A must have a pointer receiver to a non-generic controller type (NT104)
+main.go:19:26: netman: handler A must have a pointer receiver to a non-generic controller type (NT104)
 	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
-main.go:21:27: netman: handler B must take (ctx context.Context, in In) (NT104)
+main.go:22:27: netman: handler B must take (ctx context.Context, in In) (NT104)
 	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
-main.go:24:27: netman: handler C must return (Out, error) (NT104)
+main.go:25:27: netman: handler C must return (Out, error) (NT104)
 	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
-main.go:27:27: netman: the request of D must be a struct, not string (NT104)
+main.go:28:27: netman: the request of D must be a struct, not string (NT104)
 	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
-main.go:32:17: netman: controller *Plain is not a module of newman (NT105)
+main.go:33:17: netman: controller *Plain is not a module of newman (NT105)
 	add a rule to newman.yaml, such as: structs: "*Controller", lifetime: auto
-main.go:38:19: netman: the controller of F must be a struct (NT104)
+main.go:39:19: netman: the controller of F must be a struct (NT104)
 	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
