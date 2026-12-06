@@ -147,15 +147,20 @@ func WriteJSON(w http.ResponseWriter, status int, v any) error {
 }
 
 // WriteError writes err as a problem: a *Problem with its status, and any
-// other error as a 500 without details. The log of the request records the
-// error of a 5xx. Generated code calls it.
+// other error as a 500 without details. The log of the request records, in
+// its attribute err, the error of a 5xx, as an ERROR, and that of any other
+// problem with a Cause, without changing the level of the line. Generated
+// code calls it.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var p *Problem
 	if !errors.As(err, &p) {
 		p = &Problem{Status: http.StatusInternalServerError, Cause: err}
 	}
-	if p.Status >= 500 {
+	switch {
+	case p.Status >= 500:
 		failed(r, err)
+	case p.Cause != nil:
+		noted(r, err)
 	}
 	body, mErr := json.Marshal(p)
 	if mErr != nil {

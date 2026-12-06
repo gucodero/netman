@@ -213,11 +213,27 @@ func TestHandler(t *testing.T) {
 		t.Errorf("404: %d\nlog: %s", w.Code, log)
 	}
 
+	// The cause of a 4xx is in the log, at the level of its status.
+	taken := func(w http.ResponseWriter, r *http.Request) {
+		WriteError(w, r, Conflict("taken").WithCause(errors.New("db: unique violation")))
+	}
+	w, log = logged(t, Config{}, taken, httptest.NewRequest("GET", "/c", nil))
+	if w.Code != 409 || strings.Contains(w.Body.String(), "unique violation") {
+		t.Errorf("409 with a cause: %d %s", w.Code, w.Body)
+	}
+	if !strings.Contains(log, "level=INFO") || !strings.Contains(log, `err="409 Conflict: taken: db: unique violation"`) {
+		t.Errorf("409 with a cause: log: %s", log)
+	}
+
 	read := func(w http.ResponseWriter, r *http.Request) {
 		var b body
 		if err := DecodeJSON(r, &b); err != nil {
 			WriteError(w, r, err)
 		}
+	}
+	date := httptest.NewRequest("POST", "/b", strings.NewReader(`{"at":"not-a-date"}`))
+	if w, log = logged(t, Config{}, read, date); w.Code != 400 || !strings.Contains(log, "level=INFO") || !strings.Contains(log, "not-a-date") {
+		t.Errorf("400 of a value that cannot be read: %d\nlog: %s", w.Code, log)
 	}
 	big := httptest.NewRequest("POST", "/b", strings.NewReader(`{"name":"`+strings.Repeat("x", 64)+`"}`))
 	if w, _ := logged(t, Config{MaxBodyBytes: 32}, read, big); w.Code != 413 {

@@ -49,7 +49,7 @@ func Handler(cfg Config, h http.Handler) http.Handler {
 				if v == http.ErrAbortHandler {
 					panic(v)
 				}
-				st.err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+				st.err, st.fault = fmt.Errorf("panic: %v\n%s", v, debug.Stack()), true
 				if !rec.wrote {
 					WriteError(rec, r, errors.New("panic"))
 				}
@@ -60,8 +60,10 @@ func Handler(cfg Config, h http.Handler) http.Handler {
 				slog.Duration("duration", time.Since(start)), slog.Int64("bytes", rec.bytes), slog.String("id", st.id),
 			}
 			if st.err != nil {
-				level = slog.LevelError
 				attrs = append(attrs, slog.String("err", st.err.Error()))
+			}
+			if st.fault {
+				level = slog.LevelError
 			}
 			cfg.Logger.LogAttrs(r.Context(), level, "request", attrs...)
 		}()
@@ -73,8 +75,9 @@ type stateKey struct{}
 
 // requestState is what the log of a request needs from inside it.
 type requestState struct {
-	id  string
-	err error // the error behind a 5xx, or the cause of a problem
+	id    string
+	err   error // the error behind a 5xx, or the cause of a problem
+	fault bool  // err is a failure of the server: the log shows it as an ERROR
 }
 
 // RequestID returns the ID of the request of ctx: the X-Request-ID header
@@ -87,10 +90,17 @@ func RequestID(ctx context.Context) string {
 	return ""
 }
 
-// failed records err in the log of the request r.
-func failed(r *http.Request, err error) {
+// failed records err in the log of the request r as a failure of the
+// server: the line of the request is an ERROR.
+func failed(r *http.Request, err error) { record(r, err, true) }
+
+// noted records err in the log of the request r, which keeps its level.
+func noted(r *http.Request, err error) { record(r, err, false) }
+
+// record keeps the first error of the request r for its log.
+func record(r *http.Request, err error, fault bool) {
 	if st, ok := r.Context().Value(stateKey{}).(*requestState); ok && st.err == nil {
-		st.err = err
+		st.err, st.fault = err, fault
 	}
 }
 
