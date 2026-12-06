@@ -21,7 +21,7 @@ import (
 var locals = []string{"w", "r", "s", "in", "out", "err", "c", "q", "v", "vs", "x", "b", "n", "f", "errs", "mux", "code", "ck"}
 
 // Generate returns the source of netman_gen.go for prog.
-func Generate(prog *analysis.Program) ([]byte, error) {
+func Generate(prog *analysis.Program, spec []byte) ([]byte, error) {
 	g := &generator{prog: prog, names: make(map[string]string), taken: make(map[string]bool)}
 	for _, n := range locals {
 		g.taken[n] = true
@@ -34,6 +34,9 @@ func Generate(prog *analysis.Program) ([]byte, error) {
 	g.router()
 	for _, r := range prog.Routes {
 		g.route(r)
+	}
+	if prog.API.OpenAPI != "" {
+		g.openapi(spec)
 	}
 	var src bytes.Buffer
 	src.WriteString(analysis.Header + "\n\n")
@@ -236,7 +239,27 @@ func netmanHandler() %[1]s.Handler {
 		}
 		g.printf("mux.Handle(%q, %s)\n", r.Method+" "+r.Pattern, h)
 	}
+	if p := g.prog.API.OpenAPI; p != "" {
+		g.printf("mux.HandleFunc(%q, netmanOpenAPI)\n", "GET "+p)
+	}
 	g.printf("return mux, nil\n}\n\n")
+}
+
+// openapi writes the handler of //netman:openapi, with openapi.json in a
+// constant.
+func (g *generator) openapi(spec []byte) {
+	http, io := g.pkg("net/http", "http"), g.pkg("io", "io")
+	g.printf(`// netmanOpenAPI serves openapi.json, the description of the API, for
+// //netman:openapi.
+func netmanOpenAPI(w %[1]s.ResponseWriter, r *%[1]s.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = %[2]s.WriteString(w, netmanOpenAPISpec)
+}
+
+// netmanOpenAPISpec is openapi.json.
+const netmanOpenAPISpec = %[3]s
+
+`, http, io, strconv.Quote(string(spec)))
 }
 
 // object names a package-level function or variable from the output

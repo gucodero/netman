@@ -192,7 +192,9 @@ En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
   tagman ni newman tuvieron que cambiar para esto.
 - **OpenAPI:** `openapi.json` se genera junto a `netman_gen.go`, en
   OpenAPI 3.1 (JSON Schema 2020-12, que admite reglas al lado de un `$ref`).
-  `info` lleva por ahora el nombre del paquete de `main` y la versión `0.0.0`.
+  `info` sale del comentario del paquete de `main` (`//netman:title`,
+  `//netman:version` y su texto), y `//netman:openapi` lo sirve desde una
+  constante de `netman_gen.go`, sin `go:embed`, para no depender del overlay.
 - **`netman generate`** es también el comando sin subcomando:
   `netman [flags] ./...`.
 - **`netman dev` no separa por generador:** con cada cambio revisa si solo

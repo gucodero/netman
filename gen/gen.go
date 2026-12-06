@@ -135,7 +135,11 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if adiags.HasErrors() {
 		return failed(diags), nil
 	}
-	src, err := codegen.Generate(prog)
+	spec, err := openapi.Generate(prog, tres.Program)
+	if err != nil {
+		return nil, err
+	}
+	src, err := codegen.Generate(prog, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -144,10 +148,6 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 		return nil, err
 	}
 	path := filepath.Join(filepath.Dir(nres.Path), analysis.Filename)
-	spec, err := openapi.Generate(prog, tres.Program, openapi.Info{Title: pathBase(nres.Program.Package), Version: "0.0.0"})
-	if err != nil {
-		return nil, err
-	}
 	outDir := filepath.Dir(path)
 	files := []File{{Path: path, Source: src}, {Path: filepath.Join(outDir, openapi.Filename), Source: spec},
 		{Path: filepath.Join(outDir, codegen.TestFilename), Source: client}}
@@ -179,8 +179,6 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	res.Diagnostics = sorted(diags)
 	return res, nil
 }
-
-func pathBase(path string) string { return path[strings.LastIndexByte(path, '/')+1:] }
 
 func failed(diags Diagnostics) *Result { return &Result{Diagnostics: sorted(diags)} }
 

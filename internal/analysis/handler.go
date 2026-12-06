@@ -64,16 +64,20 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 		}
 		return
 	}
+	fn, _ := pkg.TypesInfo.Defs[fd.Name].(*types.Func)
+	if u := a.typeUses[receiver(fn)]; u != nil && u.prefix != "" {
+		r.Pattern = joinPrefix(u.prefix, r.Pattern)
+	}
 	if !a.checkPattern(r) {
 		ok = false
 	}
-	fn, _ := pkg.TypesInfo.Defs[fd.Name].(*types.Func)
 	if fn == nil || !a.signature(pkg, fn, r) {
 		return
 	}
 	if u := a.typeUses[r.Type.Obj()]; u != nil {
-		if !u.used {
-			u.used = true
+		u.used = true
+		if !u.resolved {
+			u.resolved = true
 			u.ok = a.resolve(u.pkg, u.file, u.dirs, &u.guards, &u.middlewares)
 		}
 		ok = ok && u.ok
@@ -441,6 +445,35 @@ func bits(k types.BasicKind) int {
 		return 32
 	}
 	return 64
+}
+
+// receiver is the type name of the receiver of a method, through a
+// pointer, or nil.
+func receiver(fn *types.Func) *types.TypeName {
+	if fn == nil {
+		return nil
+	}
+	recv := fn.Signature().Recv()
+	if recv == nil {
+		return nil
+	}
+	t := recv.Type()
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	if n, ok := types.Unalias(t).(*types.Named); ok {
+		return n.Obj()
+	}
+	return nil
+}
+
+// joinPrefix puts the //netman:prefix of a controller before the path of a
+// route: /users and /{id} are /users/{id}, and /users and / are /users.
+func joinPrefix(prefix, path string) string {
+	if path == "/" {
+		return prefix
+	}
+	return prefix + path
 }
 
 // resolve adds the guards and middlewares of dirs, //netman:use directives.
