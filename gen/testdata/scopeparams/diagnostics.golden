@@ -1,3 +1,7 @@
 ../newman.yaml:3:5: newman: warning: rule structs: "*Controller" of newman.yaml matches no type of the scanned packages (NM603)
+main.go:12:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
+	each request brings its context.Context and *http.Request; netman begins the scope of newman with them
+	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
+	a later version of netman rejects it
 main.go:12:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
 	netman begins a scope per request with newmanBeginScope(r.Context(), r)

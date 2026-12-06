@@ -8,7 +8,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -16,10 +15,6 @@ import (
 
 	"github.com/gucodero/netman"
 )
-
-// NewmanScope declares what each request brings: netman begins a scope of
-// newman per request with these values.
-func NewmanScope(ctx context.Context, r *http.Request) {}
 
 func main() { netman.Run() }
 

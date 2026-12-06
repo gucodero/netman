@@ -10,8 +10,6 @@ import (
 
 func main() { netman.Run() }
 
-func NewmanScope(ctx context.Context, r *http.Request) {}
-
 type ItemsController struct{}
 
 //netman:get /a

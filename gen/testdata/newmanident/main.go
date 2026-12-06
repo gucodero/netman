@@ -27,8 +27,6 @@ func main() {
 	netman.Run()
 }
 
-func NewmanScope(ctx context.Context, r *http.Request) {}
-
 // seed is a subcommand: it starts the modules, adds the items to the
 // repository of the container and closes the modules, without serving. It
 // returns the repository, which is closed by then.

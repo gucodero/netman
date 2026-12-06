@@ -22,7 +22,7 @@ func TestInit(t *testing.T) {
 	}
 	dir := t.TempDir()
 	testmod.Prepare(t, dir)
-	files := append(Files(), "netman_gen.go", "netman_gen_test.go", "openapi.json", "newman_gen.go", "hello/newman_structs_gen.go", "hello/tagman_gen.go")
+	files := append(Files(), "netman_gen.go", "netman_gen_test.go", "netman_scope_gen.go", "openapi.json", "newman_gen.go", "hello/newman_structs_gen.go", "hello/tagman_gen.go")
 
 	// An Init that fails at its last step takes back what it wrote, and
 	// nothing else, so that it can run again.

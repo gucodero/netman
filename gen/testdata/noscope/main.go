@@ -1,9 +1,10 @@
+// Command noscope declares NewmanApplication, which gives newman its output
+// package, and main does not call netman.Run: netman has no package to
+// generate in.
 package main
 
 import "context"
 
-// NewmanApplication gives newman its output package; netman needs
-// NewmanScope too.
 func NewmanApplication() {}
 
 func main() {}

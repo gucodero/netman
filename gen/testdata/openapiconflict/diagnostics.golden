@@ -1,2 +1,2 @@
-main.go:32:27: netman: route GET /items/{name} conflicts with another one: GET /items/{name} matches the same requests as GET /items/{id} (NT103)
+main.go:29:27: netman: route GET /items/{name} conflicts with another one: GET /items/{name} matches the same requests as GET /items/{id} (NT103)
 	net/http would refuse both when the server starts; change one of the paths

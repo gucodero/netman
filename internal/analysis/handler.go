@@ -674,7 +674,7 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 				return &Access{Method: m.Method, InScope: m.InScope}, nil, true
 			case isWrapper && m.InScope:
 				a.diags.Report(diag.ScopedWrapper, at, "middleware %s is scoped, but netman builds it once, with the router", name).
-					Details = []string{"a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields", "with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why"}
+					Details = []string{"a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields", "with lifetime auto, it is scoped when it depends on a scoped module or on a value of the request (context.Context or *http.Request); newman -inspect shows why"}
 			case isWrapper:
 				return nil, &Middleware{Name: name, Module: &Access{Method: m.Method}}, true
 			default:

@@ -1,0 +1,2 @@
+srv/srv.go:9:6: netman: NewmanScope is declared in github.com/gucodero/netman/gen/testdata/scopeelsewhere/srv, but netman.Run is called in github.com/gucodero/netman/gen/testdata/scopeelsewhere, where netman declares it; delete this one (NT013)
+	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go

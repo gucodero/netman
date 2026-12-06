@@ -1,1 +1,1 @@
-main.go:23:1: netman: //netman directives above Lonely, which has no routes (NT101)
+main.go:21:1: netman: //netman directives above Lonely, which has no routes (NT101)

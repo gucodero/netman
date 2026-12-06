@@ -9,8 +9,6 @@ import (
 
 func main() { netman.Run() }
 
-func NewmanScope(ctx context.Context, r *http.Request) {}
-
 type In struct{}
 
 type ItemsController struct{}

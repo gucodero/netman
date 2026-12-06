@@ -19,8 +19,6 @@ type (
 
 func main() { netman.Run() }
 
-func NewmanScope(ctx context.Context, r *http.Request) {}
-
 // NetmanConfig returns netman.Config by its alias.
 func NetmanConfig() Config { return Config{Addr: "127.0.0.1:0"} }
 

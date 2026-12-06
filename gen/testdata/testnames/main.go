@@ -4,14 +4,11 @@ package main
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/gucodero/netman"
 )
 
 func main() { netman.Run() }
-
-func NewmanScope(ctx context.Context, r *http.Request) {}
 
 type In struct {
 	ID   int64  `path:"id"`
