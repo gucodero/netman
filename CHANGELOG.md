@@ -9,6 +9,8 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.5.0] - 2026-12-06
+
 ### Agregado
 
 - `netman.Run()`, que no devuelve: corre la aplicación registrada con
@@ -84,7 +86,9 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
   `netman_gen.go` de netman), tenga o no `func main`, y en un paquete `main`
   sin `func main`; en los dos casos, salvo que declare `NewmanApplication`.
   Un paquete `main` con `func main` que nunca tuvo un `netman_gen.go` de
-  netman conserva el suyo: puede ser otro programa de newman. Ver
+  netman conserva el suyo: puede ser otro programa de newman. netman lo
+  analiza sin su contenido, así que no falla con NT001 si nombra código que
+  se movió con `main`, como su configuración. Ver
   [Lo que se genera](README.md#lo-que-se-genera).
 - [Límites](README.md#límites) explica cuándo `go generate ./...` termina con
   `generate: open …: no such file or directory` porque netman borró un
@@ -374,7 +378,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.4.1...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/gucodero/netman/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/gucodero/netman/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/gucodero/netman/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/gucodero/netman/compare/v0.2.0...v0.3.0
