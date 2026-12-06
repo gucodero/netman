@@ -48,6 +48,24 @@ type Node struct {
 	Children []*Node `json:"children"`
 }
 
+// Tree refers to itself, and is not a struct.
+type Tree map[string]Tree
+
+// Forest refers to itself through a slice.
+type Forest []Forest
+
+// Chain embeds itself: its fields are written once.
+type Chain struct {
+	*Chain
+	Name string `json:"name"`
+}
+
+type Recursive struct {
+	Tree   Tree   `json:"tree"`
+	Forest Forest `json:"forest"`
+	Chain  Chain  `json:"chain"`
+}
+
 type Page[T any] struct {
 	Items []T `json:"items"`
 	Next  *string
@@ -101,6 +119,11 @@ func (c *ItemsController) Aliases(ctx context.Context, in struct{}) (Page[ItemAl
 //netman:get /pages/maps
 func (c *ItemsController) Maps(ctx context.Context, in struct{}) (Page[map[string]Page[Item]], error) {
 	return Page[map[string]Page[Item]]{}, nil
+}
+
+//netman:get /recursive
+func (c *ItemsController) Recursive(ctx context.Context, in struct{}) (Recursive, error) {
+	return Recursive{}, nil
 }
 
 //netman:put /items/{id}

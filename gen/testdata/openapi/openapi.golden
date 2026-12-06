@@ -1,6 +1,14 @@
 {
   "components": {
     "schemas": {
+      "Chain": {
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Item": {
         "properties": {
           "address": {
@@ -310,6 +318,22 @@
           "title",
           "status"
         ],
+        "type": "object"
+      },
+      "Recursive": {
+        "properties": {
+          "chain": {
+            "$ref": "#/components/schemas/Chain"
+          },
+          "forest": {
+            "items": {},
+            "type": "array"
+          },
+          "tree": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
         "type": "object"
       }
     }
@@ -725,6 +749,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Page_NullableItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/recursive": {
+      "get": {
+        "operationId": "ItemsControllerRecursive",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recursive"
                 }
               }
             },

@@ -86,6 +86,9 @@ type generator struct {
 	// names are the names of the components, by the identity of the type.
 	names typeutil.Map
 	taken map[string]bool
+	// open are the named types whose schema or fields are being written: a
+	// type that refers to itself is cut where it comes back.
+	open typeutil.Map
 	// rules are the checks of tagman by struct (package path and name) and
 	// field.
 	rules map[string]map[string]tagman.Check
@@ -204,6 +207,13 @@ func (g *generator) schema(t types.Type) object {
 		if _, isStruct := t.Underlying().(*types.Struct); isStruct {
 			return ref(g.component(t))
 		}
+		if g.open.At(t) != nil {
+			// type Tree map[string]Tree: only a struct is a component, so
+			// where the type holds itself it is any value.
+			return object{}
+		}
+		g.open.Set(t, true)
+		defer g.open.Delete(t)
 		return g.schema(t.Underlying())
 	case *types.Basic:
 		return basic(t)
@@ -390,7 +400,13 @@ func (g *generator) fields(st *types.Struct, checks map[string]tagman.Check, pro
 				t = types.Unalias(p.Elem())
 			}
 			if es, ok := t.Underlying().(*types.Struct); ok {
-				g.fields(es, g.checksOf(t), props, required)
+				// type T struct{ *T }: encoding/json writes the fields of
+				// a type that embeds itself once.
+				if g.open.At(t) == nil {
+					g.open.Set(t, true)
+					g.fields(es, g.checksOf(t), props, required)
+					g.open.Delete(t)
+				}
 				continue
 			}
 		}
