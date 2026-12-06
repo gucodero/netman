@@ -109,7 +109,12 @@ func stopInFlight(t *testing.T, cfg Config) *inFlight {
 	select {
 	case <-ln.closed:
 	case err := <-s.served:
-		t.Fatalf("serve returned without closing the listener: %v", err)
+		select {
+		case <-ln.closed: // both were ready: serve closed the listener and returned
+			s.served <- err
+		default:
+			t.Fatalf("serve returned without closing the listener: %v", err)
+		}
 	}
 	return s
 }

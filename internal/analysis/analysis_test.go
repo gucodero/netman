@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -117,25 +116,76 @@ func TestGeneratedNames(t *testing.T) {
 	if len(names) == 0 || len(funcs) == 0 {
 		t.Fatalf("examples/basic declares %d names and %d methods of the client", len(names), len(funcs))
 	}
-	seen := make(map[string]bool)
 	for _, name := range names {
 		if !IsReserved(name) {
 			t.Errorf("netman declares %s, which IsReserved does not reserve: an application that declares it gets code that does not compile", name)
 		}
+	}
+	for _, problem := range generatedFor(names, funcs) {
+		t.Error(problem)
+	}
+}
+
+// generatedFor checks the names that netman declares for the routes whose
+// Funcs are funcs, among names, and returns what is wrong: a name with a
+// prefix that derived does not have, or a prefix of derived that no name
+// has.
+func generatedFor(names, funcs []string) []string {
+	isFunc := make(map[string]bool)
+	for _, fn := range funcs {
+		isFunc[fn] = true
+	}
+	prefixes := append([]string{""}, derived...)
+	var problems []string
+	seen := make(map[string]bool)
+	for _, name := range names {
+		// The name of a route is netman, a known prefix and exactly one
+		// Func: a Func can be inside another, as Get is in GetTags.
+		known := false
+		if rest, ok := strings.CutPrefix(name, "netman"); ok {
+			for _, prefix := range prefixes {
+				if fn, ok := strings.CutPrefix(rest, prefix); ok && isFunc[fn] {
+					seen[prefix], known = true, true
+				}
+			}
+		}
+		if known {
+			continue
+		}
 		for _, fn := range funcs {
-			if !strings.Contains(name, fn) {
-				continue
+			if strings.Contains(name, fn) {
+				problems = append(problems, "netman declares "+name+" for the route "+fn+": nameFuncs does not know that name; add its prefix to derived")
+				break
 			}
-			prefix, ok := strings.CutPrefix(strings.TrimSuffix(name, fn), "netman")
-			if !ok || !strings.HasSuffix(name, fn) || prefix != "" && !slices.Contains(derived, prefix) {
-				t.Errorf("netman declares %s for the route %s: nameFuncs does not know that name; add its prefix to derived", name, fn)
-			}
-			seen[prefix] = true
 		}
 	}
-	for _, prefix := range append([]string{""}, derived...) {
+	for _, prefix := range prefixes {
 		if !seen[prefix] {
-			t.Errorf("no route of examples/basic declares netman%s<Func>; if codegen does not either, remove it from derived", prefix)
+			problems = append(problems, "no route of examples/basic declares netman"+prefix+"<Func>; if codegen does not either, remove it from derived")
 		}
+	}
+	return problems
+}
+
+// TestGeneratedFor checks the check of TestGeneratedNames with names that
+// examples/basic does not have: a Func that is the beginning of another,
+// and a name with a prefix that nameFuncs does not know.
+func TestGeneratedFor(t *testing.T) {
+	funcs := []string{"UsersControllerGet", "UsersControllerGetTags"}
+	var names []string
+	for _, fn := range funcs {
+		names = append(names, "netman"+fn, "netmanCall"+fn, "netmanParams"+fn)
+	}
+	names = append(names, "netmanHandler", "serve")
+	if got := generatedFor(names, funcs); len(got) != 0 {
+		t.Errorf("Get and GetTags: %q", got)
+	}
+	got := generatedFor(append(names, "netmanBindUsersControllerGetTags"), funcs)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "netman declares netmanBindUsersControllerGetTags for the route UsersControllerGet") {
+		t.Errorf("a prefix that derived does not have: %q", got)
+	}
+	got = generatedFor(names[:1], funcs[:1])
+	if len(got) != len(derived) || !strings.HasPrefix(got[0], "no route of examples/basic declares netmanCall<Func>") {
+		t.Errorf("only netman<Func>: %q", got)
 	}
 }

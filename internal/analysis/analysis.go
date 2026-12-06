@@ -210,7 +210,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 		return nil, diags, nil
 	}
 	a := &analyzer{cfg: cfg, fset: pkgs[0].Fset, diags: &diags, modules: modules(cfg.Newman),
-		typeUses: make(map[*types.TypeName]*typeUse), typeDocs: make(map[*ast.CommentGroup]bool), seen: make(map[string]bool), noMarshal: make(map[textField]bool)}
+		typeUses: make(map[*types.TypeName]*typeUse), typeDocs: make(map[*ast.CommentGroup]bool), seen: make(map[string]bool), noMarshal: make(map[textField]bool), uncalled: make(map[textField]bool)}
 	a.out = a.outPackage(pkgs)
 	if a.out == nil {
 		return nil, diags, nil
@@ -281,8 +281,9 @@ type analyzer struct {
 	openAPIPos token.Position
 	seen       map[string]bool // the directives of the package of main
 	// noMarshal are the fields that NT206 was reported for: request runs
-	// once per route, and several routes take the same In.
-	noMarshal map[textField]bool
+	// once per route, and several routes take the same In. uncalled are
+	// those of NT207.
+	noMarshal, uncalled map[textField]bool
 }
 
 // textField is a field of a request and its type, which reads itself from
@@ -465,15 +466,26 @@ func (a *analyzer) config() *ServerConfig {
 }
 
 // typ writes a type in a message, always in the same way: the packages by
-// their names, as the code does, and the output package not at all.
+// their names, as the code does, and the output package not at all. A
+// package of namedInMessages that is not the one the messages mean goes by
+// its import path: a Handler of a package http of the application is not
+// the http.Handler that a message asks for.
 func (a *analyzer) typ(t types.Type) string {
 	return types.TypeString(t, func(p *types.Package) string {
 		if p == a.out.Types {
 			return ""
 		}
+		if path, known := namedInMessages[p.Name()]; known && p.Path() != path {
+			return p.Path()
+		}
 		return p.Name()
 	})
 }
+
+// namedInMessages has the packages that the messages name when they say
+// what netman expects, as in func(http.Handler) http.Handler, by their
+// import paths.
+var namedInMessages = map[string]string{"http": "net/http", "context": "context", "netman": runtimePath}
 
 // packageDoc reads the doc comment of a package: in the package of main,
 // it describes the API.

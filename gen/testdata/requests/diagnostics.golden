@@ -17,3 +17,5 @@ main.go:94:2: netman: netman cannot read field Tags, of type []WrongText, from t
 	the UnmarshalText of WrongText is func(s string) error; netman reads a parameter with UnmarshalText(text []byte) error
 main.go:95:2: netman: netman cannot read field V, of type Variadic, from the header (NT203)
 	the UnmarshalText of Variadic is func(b ...byte) error; netman reads a parameter with UnmarshalText(text []byte) error
+main.go:96:2: netman: netman cannot read field N, of type NoError, from the query (NT203)
+	the UnmarshalText of NoError is func(b []byte); netman reads a parameter with UnmarshalText(text []byte) error

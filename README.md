@@ -637,13 +637,14 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT204 | Body en un método que no lleva cuerpo |
 | NT205 | El código generado no puede nombrar el tipo o el campo |
 | NT206 | Un parámetro con UnmarshalText no tiene MarshalText: el cliente de pruebas no sabe escribirlo |
+| NT207 | Un parámetro tiene un UnmarshalText con otra firma: netman no lo llama, y lee el parámetro por su tipo de base |
 | NT301 | Nombre desconocido en //netman:use |
 | NT302 | Lo de //netman:use no es un guard ni un middleware |
 | NT303 | Un middleware se construye con el router: no puede ser scoped |
 | NT901 | Error interno de netman |
 <!-- diagnostics:end -->
 
-NT006, NT008, NT107 y NT206 son avisos: netman los informa y genera igual. Los demás
+NT006, NT008, NT107, NT206 y NT207 son avisos: netman los informa y genera igual. Los demás
 son errores: con uno, no escribe ningún archivo. `netman -explain NT201`
 muestra el título y la severidad de un código, y `netman -explain all`, la
 tabla entera.

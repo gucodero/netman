@@ -147,6 +147,8 @@ type LevelsIn struct {
 	Level  Level   `path:"level" validate:"oneof=1 2"`
 	Levels []Level `query:"l" validate:"required"`
 	Since  Stamp   `query:"since" validate:"min=1"`
+	Slug   Slug    `query:"slug"`
+	Codes  Codes   `header:"X-Code"`
 }
 
 type LevelsOut struct {
@@ -339,3 +341,14 @@ func (c *ItemsController) Tree(ctx context.Context, in struct{}) (string, error)
 
 // ItemAlias is Item: Page[ItemAlias] is the component of Page[Item].
 type ItemAlias = Item
+
+// Slug and Codes have an UnmarshalText that is not the one of a parameter:
+// netman does not call it, which is a warning, and a parameter is the
+// string or the list of integers that it is.
+type Slug string
+
+func (s *Slug) UnmarshalText(b []byte) {}
+
+type Codes []int
+
+func (c *Codes) UnmarshalText(b []byte, strict bool) error { return nil }

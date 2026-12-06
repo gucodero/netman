@@ -2,7 +2,9 @@
 // Get: the names of what netman generates for them cannot collide. Nor can
 // those of Controller, CallController and ParamsController, where the
 // netmanCall and the netmanParams of the first are the names that the
-// handlers of the other two would have.
+// handlers of the other two would have. A name changes only for that: the
+// routes of FirstController and LastController do not validate, so they
+// have no netmanParams, and the four of them keep their names.
 package main
 
 import (
@@ -36,3 +38,27 @@ type ParamsController struct{}
 
 //netman:get /params
 func (c *ParamsController) Get(ctx context.Context, in Query) (string, error) { return "params", nil }
+
+type ParamsFirstController struct{}
+
+//netman:get /first/params
+func (c *ParamsFirstController) Get(ctx context.Context, in struct{}) (string, error) {
+	return "params first", nil
+}
+
+type FirstController struct{}
+
+//netman:get /first
+func (c *FirstController) Get(ctx context.Context, in struct{}) (string, error) { return "first", nil }
+
+type LastController struct{}
+
+//netman:get /last
+func (c *LastController) Get(ctx context.Context, in struct{}) (string, error) { return "last", nil }
+
+type ParamsLastController struct{}
+
+//netman:get /last/params
+func (c *ParamsLastController) Get(ctx context.Context, in struct{}) (string, error) {
+	return "params last", nil
+}

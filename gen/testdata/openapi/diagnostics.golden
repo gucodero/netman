@@ -2,13 +2,17 @@ api/api.go:147:2: netman: warning: field Level: type api.Level reads itself with
 	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
 api/api.go:148:2: netman: warning: field Levels: type api.Level reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
 	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
-api/api.go:197:2: netman: warning: field By: type api.Level reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
+api/api.go:150:2: netman: warning: field Slug: netman does not call the UnmarshalText of api.Slug, func(b []byte): it reads api.Slug as its underlying type, string (NT207)
+	netman reads a parameter with UnmarshalText(text []byte) error; give the method that signature, or another name
+api/api.go:151:2: netman: warning: field Codes: netman does not call the UnmarshalText of api.Codes, func(b []byte, strict bool) error: it reads api.Codes as its underlying type, []int (NT207)
+	netman reads a parameter with UnmarshalText(text []byte) error; give the method that signature, or another name
+api/api.go:199:2: netman: warning: field By: type api.Level reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
 	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
-api/api.go:197:2: netman: warning: field By: type api.Grade reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
+api/api.go:199:2: netman: warning: field By: type api.Grade reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
 	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
-api/api.go:317:27: netman: warning: route GET /docs/{name...} is left out of openapi.json: GET /docs/{name} is the same path and method there (NT107)
+api/api.go:319:27: netman: warning: route GET /docs/{name...} is left out of openapi.json: GET /docs/{name} is the same path and method there (NT107)
 	OpenAPI has neither {name...} nor {$}: both routes are GET /docs/{name}, and openapi.json describes the last one
 	serve() serves both; change one of the paths to have both in openapi.json
-api/api.go:331:27: netman: warning: route GET /tree/{$} is left out of openapi.json: GET /tree/ is the same path and method there (NT107)
+api/api.go:333:27: netman: warning: route GET /tree/{$} is left out of openapi.json: GET /tree/ is the same path and method there (NT107)
 	OpenAPI has neither {name...} nor {$}: both routes are GET /tree/, and openapi.json describes the last one
 	serve() serves both; change one of the paths to have both in openapi.json
