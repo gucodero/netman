@@ -13,8 +13,9 @@ reflection en runtime.
 > [cliente de pruebas](#pruebas-netmanclient) e `-inspect`),
 > [`netman init`](#empezar-netman-init) y
 > [`netman dev`](#desarrollo-con-recarga-netman-dev). Mientras la versión sea
-> 0.x, una versión menor puede traer cambios incompatibles. Las restricciones
-> conocidas están en [Límites](#límites).
+> 0.x, una versión menor puede traer cambios incompatibles: ver
+> [Versiones](#versiones). Las restricciones conocidas están en
+> [Límites](#límites).
 
 ## Requisitos
 
@@ -641,6 +642,48 @@ CI corre las tres primeras en cada push a `main` y en cada pull request.
 Después de `-update`, revisa el `git diff`: cada cambio tiene que ser
 intencional. Cómo está organizado el repositorio, cómo se agrega un fixture o
 un código de diagnóstico y las demás reglas están en [AGENTS.md](AGENTS.md).
+
+## Versiones
+
+netman sigue el [versionado semántico](https://semver.org/lang/es/). Mientras
+la versión sea 0.x, una versión menor (de 0.3 a 0.4) puede traer cambios
+incompatibles. Lo que cambia en cada versión está en
+[CHANGELOG.md](CHANGELOG.md), con los cambios incompatibles marcados.
+
+Es API, y un cambio incompatible en ella se anota:
+
+- el runtime (el paquete `netman`) y el paquete [`gen`](#como-librería-gen);
+- las directivas `//netman:` y los nombres del código generado que usa una
+  aplicación: `serve`, `netmanHandler` y `newNetmanClient`;
+- la salida de `-json` e `-inspect`, que lleva
+  [su propia versión](#la-salida-json);
+- los códigos de los [diagnósticos](#diagnósticos): un código no cambia de
+  significado ni se reutiliza. El texto de sus mensajes sí puede cambiar.
+
+El contenido de los archivos generados no es API: `netman_gen.go`,
+`netman_gen_test.go` y `openapi.json` pueden cambiar con cualquier versión, y
+por eso se vuelven a generar al actualizar.
+
+### Actualizar
+
+El generador y el runtime son el mismo módulo y van en la misma versión: el
+código que genera una versión es para el runtime de esa versión. netman fija
+además en su `go.mod` el newman y el tagman con los que se probó, y corre sus
+generadores con las versiones del `go.mod` de tu aplicación. Por eso los tres
+suben juntos, y después se genera:
+
+```sh
+go get github.com/gucodero/netman@latest   # sube newman y tagman a los que requiere
+go generate ./...
+go test ./...
+```
+
+- No subas newman ni tagman por su cuenta: netman lee lo que generan, y solo
+  se prueba con las versiones de su `go.mod`.
+- Los archivos generados que cambien van en el mismo commit que `go.mod`.
+  `netman -check ./...` en CI falla si quedó alguno sin regenerar.
+- Antes de actualizar, lee en [CHANGELOG.md](CHANGELOG.md) lo que cambió
+  desde tu versión.
 
 ## Licencia
 

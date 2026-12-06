@@ -118,8 +118,14 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   escrita como `//netman:nombre` o, si es de ruta, con su nombre en la fila
   de `//netman:get` de la tabla de directivas.
 - **API pública:** el runtime (la raíz) y `gen`. También son contrato las
-  directivas, la salida de `-json` e `-inspect` y los nombres del código
-  generado que usan las aplicaciones (`serve`, `netmanHandler`,
-  `newNetmanClient`).
+  directivas, la salida de `-json` e `-inspect`, los códigos de los
+  diagnósticos y los nombres del código generado que usan las aplicaciones
+  (`serve`, `netmanHandler`, `newNetmanClient`). El README lo dice en
+  «Versiones».
+- **`CHANGELOG.md`:** un cambio que nota quien usa netman (un mensaje, un
+  flag, un comportamiento, la API, lo que se genera) se anota en «Sin
+  publicar» en el mismo cambio, bajo «Agregado», «Cambiado» o «Arreglado», y
+  con **Incompatible** si rompe algo de lo anterior. Al publicar, esa sección
+  pasa a llevar la versión y la fecha del tag.
 - **Go:** el mínimo es el de `go.mod`. El README lo nombra en «Requisitos»,
   y `TestGoVersion` (la raíz) compara los dos.
