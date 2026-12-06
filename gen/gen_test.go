@@ -931,17 +931,19 @@ func TestCallsRun(t *testing.T) {
 // calls netman.Run, wherever it runs: here from the root of cmdapp, whose
 // main is in cmd/app next to another command, cmd/tool, which gets
 // nothing. The files of netman of a package that was the output package
-// before, and a netman_scope_gen.go of another package, are removed. A
-// second run, with what the first one wrote on disk, changes nothing.
+// before, with the newman_gen.go that newman left there, and a
+// netman_scope_gen.go of another package, are removed. A second run, with
+// what the first one wrote on disk, changes nothing.
 func TestOutputPackage(t *testing.T) {
 	slow(t)
 	dir := fixture("cmdapp")
 	app, tool, items := filepath.Join(dir, "cmd", "app"), filepath.Join(dir, "cmd", "tool"), filepath.Join(dir, "items")
-	stale := []string{filepath.Join(tool, analysis.Filename), filepath.Join(tool, codegen.ScopeFilename), filepath.Join(items, codegen.ScopeFilename)}
+	stale := []string{filepath.Join(tool, analysis.Filename), filepath.Join(tool, codegen.ScopeFilename), filepath.Join(items, codegen.ScopeFilename), filepath.Join(tool, newman.DefaultFilename)}
 	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, Overlay: map[string][]byte{
 		stale[0]: []byte(analysis.Header + "\n\npackage main\n\nfunc serve() int { return 0 }\n"),
 		stale[1]: codegen.Scope("main"),
 		stale[2]: codegen.Scope("items"),
+		stale[3]: []byte(newman.Header + "\n\npackage main\n"),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -987,26 +989,115 @@ func TestOutputPackage(t *testing.T) {
 	}
 }
 
+// TestStaleNewman checks which newman_gen.go of newman outside the output
+// package netman removes. It removes the one of a package main without func
+// main, what is left of the output package after main moves (cmd/old, as
+// after a run that removed only the files of netman), which go build
+// rejects; newman does not remove it. It also removes the one of a package
+// that was the output package, with a netman_gen.go of netman, with or
+// without func main (TestOutputPackage, cmd/tool). The one of a package
+// main with func main that never had a netman_gen.go of netman (cmd/tool),
+// which may run newman with -out, and the one of a library stay.
+//
+// So does the one of a package that declares NewmanApplication, a program
+// of newman, even if it was the output package. Among the patterns newman
+// would generate there and report NewmanScope elsewhere (NM301), so the
+// package is one that the application imports and the patterns leave out
+// (worker, with a netman_gen.go of netman).
+func TestStaleNewman(t *testing.T) {
+	slow(t)
+	dir := fixture("cmdapp")
+	old := filepath.Join(dir, "cmd", "old", newman.DefaultFilename)
+	keep := []string{filepath.Join(dir, "cmd", "tool", newman.DefaultFilename), filepath.Join(dir, "items", newman.DefaultFilename)}
+	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, Overlay: map[string][]byte{
+		old:     []byte(newman.Header + "\n\npackage main\n\nfunc newmanStart() error { return nil }\n"),
+		keep[0]: []byte(newman.Header + "\n\npackage main\n\nfunc newmanStart() error { return nil }\n"),
+		keep[1]: []byte(newman.Header + "\n\npackage items\n"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.OK() || len(res.Diagnostics) != 0 {
+		t.Fatalf("want no diagnostics, got:\n%s", res.Diagnostics.Format(dir))
+	}
+	removed := func(res *Result, keep ...string) []string {
+		t.Helper()
+		var removed []string
+		for _, f := range res.Files {
+			if f.Source == nil {
+				removed = append(removed, f.Path)
+			}
+			if slices.Contains(keep, f.Path) {
+				t.Errorf("%s is among the files, with %d bytes", f.Path, len(f.Source))
+			}
+		}
+		slices.Sort(removed)
+		return removed
+	}
+	if got := removed(res, keep...); !slices.Equal(got, []string{old}) {
+		t.Errorf("the files to remove are %v, want %v", got, []string{old})
+	}
+
+	app, worker := filepath.Join(dir, "cmd", "app"), filepath.Join(dir, "worker")
+	main, err := os.ReadFile(filepath.Join(app, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerNetman, workerNewman := filepath.Join(worker, analysis.Filename), filepath.Join(worker, newman.DefaultFilename)
+	res, err = Run(context.Background(), Config{Dir: dir, Patterns: []string{"./cmd/app", "./items"}, Overlay: map[string][]byte{
+		filepath.Join(app, "main.go"):   bytes.Replace(main, []byte("\n\n\t_ "), []byte("\n\n\t_ \"github.com/gucodero/netman/gen/testdata/cmdapp/worker\"\n\t_ "), 1),
+		filepath.Join(worker, "app.go"): []byte("// Package worker is a program of newman.\npackage worker\n\nfunc NewmanApplication() error { return nil }\n"),
+		workerNetman:                    []byte(analysis.Header + "\n\npackage worker\n\nfunc serve() int { return 0 }\n"),
+		workerNewman:                    []byte(newman.Header + "\n\npackage worker\n"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.OK() || len(res.Diagnostics) != 0 {
+		t.Fatalf("with worker, want no diagnostics, got:\n%s", res.Diagnostics.Format(dir))
+	}
+	if got := removed(res, workerNewman); !slices.Equal(got, []string{workerNetman}) {
+		t.Errorf("with worker, the files to remove are %v, want %v", got, []string{workerNetman})
+	}
+}
+
 // TestAppScopeOnDisk checks that a netman_scope_gen.go next to the
 // NewmanScope of the application, as after netman wrote it and the
 // application declared NewmanScope again, is not a redeclaration: netman
-// warns of the one of the application, keeps it and removes its own.
+// warns of the one of the application and keeps it. It does not remove its
+// own file: go generate runs netman from main.go and then reads the files
+// of the package after it, and stops on one that is gone. It writes the
+// file without NewmanScope, the same with or without it on disk, and
+// removes nothing.
 func TestAppScopeOnDisk(t *testing.T) {
 	slow(t)
 	dir := fixture("appscope")
 	own := filepath.Join(dir, codegen.ScopeFilename)
-	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, Overlay: map[string][]byte{own: codegen.Scope("main")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.OK() || len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != string(diag.AppScope) {
-		t.Fatalf("want NT010 alone, got:\n%s", res.Diagnostics.Format(dir))
-	}
-	if last := res.Files[len(res.Files)-1]; last.Path != own || last.Source != nil {
-		t.Errorf("want %s to remove last, got %s (to remove: %v)", own, last.Path, last.Source == nil)
-	}
-	if scope := res.Program.Newman.Scope; scope == nil || filepath.Base(scope.Position.File) != "main.go" {
-		t.Errorf("newman found NewmanScope at %+v, want main.go", scope)
+	var first []File
+	for _, overlay := range []map[string][]byte{{own: codegen.Scope("main")}, nil} {
+		res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, Overlay: overlay})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.OK() || len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != string(diag.AppScope) {
+			t.Fatalf("want NT010 alone, got:\n%s", res.Diagnostics.Format(dir))
+		}
+		for _, f := range res.Files {
+			if f.Source == nil {
+				t.Errorf("with %d files in the overlay, %s is to remove", len(overlay), f.Path)
+			}
+		}
+		if f := file(t, res, codegen.ScopeFilename); f.Path != own || !bytes.Equal(f.Source, codegen.AppScope("main")) {
+			t.Errorf("with %d files in the overlay, %s is:\n%s\nwant:\n%s", len(overlay), f.Path, f.Source, codegen.AppScope("main"))
+		}
+		if scope := res.Program.Newman.Scope; scope == nil || filepath.Base(scope.Position.File) != "main.go" {
+			t.Errorf("newman found NewmanScope at %+v, want main.go", scope)
+		}
+		if first == nil {
+			first = res.Files
+		} else if !reflect.DeepEqual(res.Files, first) {
+			t.Errorf("without netman_scope_gen.go on disk, the files are:\n%v\nwant:\n%v", res.Files, first)
+		}
 	}
 }
 

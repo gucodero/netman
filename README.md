@@ -403,9 +403,18 @@ antes de generar, sin compilar, así que puede correr desde el directorio de
 varios (dos aplicaciones bajo el mismo directorio), no genera (NT012): CI
 corre `netman -check` por aplicación, nombrando sus paquetes
 (`netman -check ./cmd/api ./internal/...`). Si el paquete de salida cambia,
-netman borra los archivos que generó en el anterior. Con un archivo de un
-paquete `main` a medio escribir, que no parsea, el error que sale es el de
-sintaxis y no NT012.
+netman borra los archivos que generó en el anterior y el `newman_gen.go` que
+newman dejó ahí, que newman no borra: sin él, un paquete `main` que se quedó
+sin `func main` no compila (`function main is undeclared in the main
+package`). Lo borra en un paquete que fue de salida (tenía un
+`netman_gen.go` de netman), tenga o no `func main`, y en un paquete `main`
+sin `func main`; en los dos casos, salvo que declare `NewmanApplication`, que
+es un programa de newman. Un paquete `main` con `func main` que nunca tuvo un
+`netman_gen.go` de netman conserva el suyo: puede ser otro programa de
+newman. `-check` lo informa como los demás archivos que sobran (`stale`).
+En el paquete de salida netman no borra ninguno de sus archivos (ver
+[Límites](#límites)). Con un archivo de un paquete `main` a medio escribir,
+que no parsea, el error que sale es el de sintaxis y no NT012.
 
 Una aplicación de netman v0.4 que todavía no llama a `netman.Run` tiene su
 paquete de salida en el de su `NewmanScope`, aunque sea una librería: ahí
@@ -416,9 +425,10 @@ netman genera `serve` y no el `init`. Una versión posterior lo quita; ver
   `netman_scope_gen.go`: lo que trae cada petición al scope de newman, que
   netman abre con `newmanBeginScope(r.Context(), r)`. La aplicación no lo
   declara. Si lo hace en el paquete de salida, como el `main.go` de
-  versiones anteriores, netman usa el suyo y no escribe
-  `netman_scope_gen.go` (aviso NT010; NT003 si no tiene esos parámetros); en
-  otro paquete es un error (NT013), porque newman vería dos.
+  versiones anteriores, netman usa el suyo y escribe `netman_scope_gen.go`
+  sin `NewmanScope`, con la cabecera, la cláusula `package` y un comentario
+  (aviso NT010; NT003 si no tiene esos parámetros); en otro paquete es un
+  error (NT013), porque newman vería dos.
 - Un `init` que registra la aplicación con `netman.Register`: los singletons
   eager (`newmanStart`), la configuración (`netmanConfig`), el router
   (`netmanRouter`) y el cierre (`newmanClose`), que `netman.Run()` usa en ese
@@ -731,6 +741,20 @@ archivo: `written`, `removed` o `up-to-date`.
   - Un campo con tag `validate` no puede tener un tipo que use uno de esos
     identificadores, ni directamente ni dentro de otro tipo: tagman todavía
     no sabe qué reglas admite (TM004).
+- `go generate ./...` lista los paquetes y sus archivos antes de correr
+  nada, y después lee cada archivo: si netman borró uno que todavía no leyó,
+  termina con `generate: open …: no such file or directory` y código 1.
+  netman ya escribió y borró todo lo que tocaba, y la segunda corrida
+  termina con 0. Le pasa a un archivo que deja de generarse en un paquete
+  que go generate recorre después del que tiene la línea `//go:generate`, o
+  en ese mismo paquete después de ese archivo: los de netman en el paquete
+  de salida anterior y el `newman_gen.go` que newman dejó ahí, al mover
+  `main` a un paquete que va antes (de `cmd/app` a la raíz); un
+  `tagman_gen.go` cuando su paquete se queda sin tags `validate`, y un
+  `newman_structs_gen.go` cuando se queda sin módulos desde structs. Sus
+  propios archivos del paquete de salida netman no los borra nunca:
+  `netman_scope_gen.go` queda sin `NewmanScope` si la aplicación lo declara
+  (NT010).
 
 ## Diagnósticos
 
@@ -930,8 +954,11 @@ Sin `NewmanScope` y con `os.Exit(serve())`, netman no sabe dónde generar
    con `newmanClose`. Si no alcanza, `netman.Serve` sirve `netmanHandler()`
    sin salir del proceso.
 7. `go generate ./...` y `go test ./...`, y un commit con los archivos
-   generados, `netman_scope_gen.go` incluido, y `go.mod`. `main` compila
-   ahora sin ellos: `netman -check ./...` en CI es lo que avisa si faltan.
+   generados, `netman_scope_gen.go` incluido, y `go.mod`. Mientras la
+   aplicación declare `NewmanScope`, ese archivo no lo declara (lleva solo
+   la cabecera y la cláusula `package`), y lo hace al borrar el de la
+   aplicación. `main` compila ahora sin ellos: `netman -check ./...` en CI
+   es lo que avisa si faltan.
 
 ## Licencia
 

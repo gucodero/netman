@@ -210,6 +210,19 @@ uno con la prueba que avisa si se olvida:
   diagnósticos y los nombres del código generado que usan las aplicaciones
   (`netmanHandler`, `newNetmanClient` y `serve`, obsoleto). El README lo dice en
   «Versiones».
+- **netman no borra sus propios archivos en el paquete de salida.**
+  `go generate` lista los archivos de cada paquete antes de correr netman en
+  el de `main`, y lee después los que siguen: uno que netman borró lo para
+  con `generate: open …: no such file or directory`. Un archivo de netman
+  que ya no tiene nada que declarar ahí se escribe sin declaraciones, como
+  `netman_scope_gen.go` cuando la aplicación declara `NewmanScope`
+  (`codegen.AppScope`). `TestAppScopeOnDisk` (`gen`) y `TestInit`
+  (`internal/project`, con `go generate ./...` de verdad) lo comprueban. No
+  es una regla de todo el paquete: el `tagman_gen.go` y el
+  `newman_structs_gen.go` de tagman y newman sí se borran ahí cuando dejan
+  de generarse, y lo que se borra en otros paquetes cuando el paquete de
+  salida se mueve también puede pararlo; lo explica
+  [«Límites» del README](README.md#límites).
 - **`CHANGELOG.md`:** un cambio que nota quien usa netman (un mensaje, un
   flag, un comportamiento, la API, lo que se genera) se anota en «Sin
   publicar» en el mismo cambio, bajo «Agregado», «Cambiado» o «Arreglado», y

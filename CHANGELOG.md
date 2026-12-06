@@ -38,7 +38,11 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
   de antes, el paquete del directorio donde corre, como hasta ahora). Si el paquete de salida cambia, netman
   borra lo que generó en el anterior, `netman_scope_gen.go` incluido.
 - **NT010** (aviso): la aplicación declara `NewmanScope`, que ahora declara
-  netman. netman usa el suyo y no escribe `netman_scope_gen.go`.
+  netman. netman usa el suyo y escribe `netman_scope_gen.go` sin
+  `NewmanScope`, con la cabecera y la cláusula `package`: no lo borra,
+  porque `go generate ./...` lee los archivos del paquete después de correr
+  netman y terminaría con `no such file or directory`. `-check` da lo mismo
+  con el archivo o sin él.
 - **NT012** (error): ningún paquete `main` de los analizados llama a
   `netman.Run`, o lo llaman varios, y netman no sabe dónde generar. Un
   archivo de `main` con un error de sintaxis no da NT012: el error es el de
@@ -68,6 +72,24 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
   archivo de un paquete `main`: el generador lee ahí la llamada a
   `netman.Run` y los usos de `serve`. El cuerpo de un test sigue sin generar
   ni reiniciar.
+
+### Arreglado
+
+- Si el paquete de salida cambia (`main`, o el `NewmanScope` de una
+  aplicación de antes, pasa a otro paquete), netman borra también el
+  `newman_gen.go` que newman dejó en el anterior, y `-check` lo informa como
+  `stale`. Antes quedaba, y en un paquete `main` que se quedó sin
+  `func main`, `go build ./...` fallaba con `function main is undeclared in
+  the main package`. Lo borra en un paquete que fue de salida (tenía un
+  `netman_gen.go` de netman), tenga o no `func main`, y en un paquete `main`
+  sin `func main`; en los dos casos, salvo que declare `NewmanApplication`.
+  Un paquete `main` con `func main` que nunca tuvo un `netman_gen.go` de
+  netman conserva el suyo: puede ser otro programa de newman. Ver
+  [Lo que se genera](README.md#lo-que-se-genera).
+- [Límites](README.md#límites) explica cuándo `go generate ./...` termina con
+  `generate: open …: no such file or directory` porque netman borró un
+  archivo que go generate todavía no había leído, y que la segunda corrida
+  termina bien.
 
 Al actualizar hay que volver a generar con `go generate ./...`: cambian
 `netman_gen.go` (el `init` y el `serve` obsoleto) y `netman_gen_test.go` (un
