@@ -1,0 +1,285 @@
+---
+title: 'Módulos e inyección: newman.yaml'
+description: 'Controllers, services, repositories, guards y middlewares como módulos de newman: newman.yaml, lifetime auto y el scope de cada petición.'
+---
+
+import { Aside, LinkCard, CardGrid, Tabs, TabItem } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import Quiz from '../../../components/Quiz.astro';
+
+En esta guía aprendes cómo netman conecta tus piezas: qué hace a un struct
+un módulo, cómo se escribe `newman.yaml`, cuándo un módulo es singleton y
+cuándo uno por petición, y qué dicen los diagnósticos cuando algo falta.
+
+## Módulos desde structs
+
+Controllers, services, repositories, guards y middlewares son
+[módulos de newman desde structs](https://github.com/gucodero/newman#módulos-desde-structs-structs):
+
+- **El sufijo del nombre del tipo lo registra**, con una regla de
+  `newman.yaml`: `TasksService` es un módulo por la regla `structs: "*Service"`.
+- **Cada campo es una dependencia**, salvo los marcados con `newman:"-"`.
+  newman busca un módulo del tipo del campo y se lo pasa al constructor.
+- **No escribes el constructor**: newman lo genera en
+  `newman_structs_gen.go`, en el paquete del tipo.
+
+En el tutorial, el controller depende del service y el service del
+repository. El repository guarda su estado en campos con `newman:"-"`, que no
+son dependencias, y los inicializa en `Init()`:
+
+<Tabs>
+  <TabItem label="Controller">
+
+    <TutorialCode step="07-servicios" file="tasks/tasks.go" mark="{18-20}" collapse={['1-14', '21-105']} />
+
+  </TabItem>
+  <TabItem label="Service">
+
+    <TutorialCode step="07-servicios" file="tasks/service.go" mark="{15-17}" collapse={['18-120']} />
+
+  </TabItem>
+  <TabItem label="Repository">
+
+    <TutorialCode step="07-servicios" file="tasks/repository.go" mark="{14-18}" ins={['newman:"-"']} collapse={['40-95']} />
+
+  </TabItem>
+  <TabItem label="Lo que genera newman">
+
+    <TutorialCode step="07-servicios" file="tasks/newman_structs_gen.go" />
+
+  </TabItem>
+</Tabs>
+
+- Si el tipo tiene `Init()` (o `Init() error`), el constructor lo llama una
+  vez asignados los campos; con error, el constructor devuelve `(*T, error)`.
+- El constructor se llama `New<Tipo>`: `NewTasksRepository()`. Tu código y tus
+  pruebas pueden llamarlo; la prueba del [paso 11](/netman/tutorial/11-pruebas/)
+  lo usa para crear un repositorio propio.
+
+<Aside type="tip" title="Un campo que no es dependencia">
+  Todo campo sin `newman:"-"` es una dependencia, también los no exportados.
+  Si olvidas el tag en un `sync.Mutex`, newman busca un módulo de ese tipo y
+  no lo encuentra (NM401, más abajo).
+</Aside>
+
+## newman.yaml
+
+Las reglas van en `newman.yaml`. newman lo busca desde el directorio de
+`main` hacia arriba, hasta la raíz del módulo: lo normal es ponerlo junto a
+`go.mod`. Estas son las reglas de `netman init`, todas activas:
+
+```yaml
+version: 1
+rules:
+  - structs: "*Controller"
+    lifetime: auto
+  - structs: "*Service"
+    lifetime: auto
+  - structs: "*Repository"
+    lifetime: auto
+  - structs: "*Guard"
+    lifetime: auto
+  - structs: "*Middleware"
+    lifetime: auto
+```
+
+`netman init` escribe activa la de `*Controller` y comentadas las demás, que
+se descomentan con el primer tipo de cada clase:
+
+<TutorialCode step="01-instalacion" file="newman.yaml" />
+
+En el tutorial, el [paso 7](/netman/tutorial/07-servicios/) descomenta
+`*Service` y `*Repository` al crear el primer service y el primer repository:
+
+<TutorialDiff step="07-servicios" file="newman.yaml" />
+
+La primera línea, `yaml-language-server`, apunta al esquema de `newman.yaml`:
+con ella, los editores lo validan y autocompletan.
+
+### Las claves de una regla
+
+`newman.yaml` es de newman; netman solo necesita las reglas de arriba. Lo que
+admite cada regla, según el
+[README de newman](https://github.com/gucodero/newman#newmanyaml-reglas-propias):
+
+| Clave | Qué es |
+|---|---|
+| `structs` | un patrón de `path.Match` para el nombre del tipo: `"*Service"` es cualquier tipo que termine en `Service` |
+| `funcs` | lo mismo para funciones constructoras (en lugar de `structs`) |
+| `packages` | opcional: limita la regla a paquetes (una ruta, un patrón o una ruta terminada en `/...`) |
+| `lifetime` | `singleton`, `factory`, `scoped` o `auto` |
+
+Las reglas de netman usan `lifetime: auto` en todas las clases, y es lo que
+explica el resto de esta guía.
+
+## La vida de un módulo: `lifetime: auto`
+
+Con `lifetime: auto`, newman infiere la vida de cada módulo:
+
+- **Singleton**: uno para todo el proceso. Es lo normal.
+- **Uno por petición** (scoped): si depende de algo de la petición, como un
+  módulo `Scoped` o uno que lee `*http.Request`, directa o indirectamente.
+
+La vida por petición **sube por el grafo**: si el repository depende de algo
+de la petición, el service que lo usa también es uno por petición, y el
+controller que usa ese service, también.
+
+| Si el módulo… | entonces es… | Ejemplo |
+|---|---|---|
+| no depende de nada de la petición | singleton | `TasksController`, `TasksService` y `TasksRepository` del tutorial |
+| tiene un campo `*http.Request` o `context.Context` (los valores de `NewmanScope`) | uno por petición | un service que lee el usuario de la petición |
+| depende de un módulo que es uno por petición | uno por petición | el controller de ese service |
+
+<Aside type="caution" title="Un singleton comparte su estado">
+  En el tutorial, los tres módulos son singletons: el mapa de tareas vive
+  entre peticiones, y por eso lo protege un `sync.Mutex`. Si un módulo
+  singleton guarda estado, protégelo para el acceso concurrente.
+</Aside>
+
+Así se ve el estado compartido: la tarea que crea una petición la ve la
+siguiente.
+
+<RequestPlayground step="07-servicios" ids={['crear', 'una-tarea']} title="El repositorio es singleton" />
+
+### Lo que tiene que ser singleton
+
+Algunas piezas se construyen una sola vez, así que no pueden ser uno por
+petición:
+
+- **Un middleware módulo**: netman lo construye al armar el router. Si queda
+  scoped, es NT303. Real, con un campo `r *http.Request` en
+  `NoStoreMiddleware`:
+
+  ```
+  tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
+  	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
+  	with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why
+  ```
+
+- **Los parámetros de `NetmanConfig`**: el servidor se configura una sola vez.
+  Ver [Servidor y NetmanConfig](/netman/guias/configuracion/).
+
+Un guard, en cambio, corre dentro del scope de la petición, y puede depender
+de módulos por petición.
+
+## NewmanScope: lo que trae cada petición
+
+`NewmanScope`, en el paquete de `main`, declara qué valores trae cada
+petición. netman abre un scope de newman por petición con
+`newmanBeginScope(r.Context(), r)`, y un módulo que pide `context.Context` o
+`*http.Request` recibe los de esa petición:
+
+<TutorialCode step="01-instalacion" file="main.go" mark="{12-14}" />
+
+La firma es fija: `NewmanScope(ctx context.Context, r *http.Request)`, en ese
+orden. Real, con `func NewmanScope(ctx context.Context) {}`:
+
+```
+main.go:13:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
+	netman begins a scope per request with newmanBeginScope(r.Context(), r)
+```
+
+Al terminar el handler, netman cierra el scope con su error (`End(err)`)
+**antes** de responder: una transacción del scope se confirma o se deshace
+antes de que el cliente vea la respuesta.
+
+## Módulos sin regla
+
+Las convenciones de newman siguen activas: una función
+`New<Nombre>Singleton` (o `New<Nombre>Scoped`, `New<Nombre>Factory`) es un
+constructor, y lo que devuelve es un módulo, sin regla en `newman.yaml`. En el
+[paso 10](/netman/tutorial/10-configuracion/), `NewSettingsSingleton` crea
+la configuración que recibe `NetmanConfig`:
+
+<TutorialCode step="10-configuracion" file="config.go" mark="{16-30}" collapse={['1-12', '31-51']} />
+
+## Diagnósticos
+
+<Tabs>
+  <TabItem label="NM603: regla sin tipos">
+
+Mientras ningún tipo lleve el sufijo de una regla, newman lo avisa y
+**genera igual**. Por eso `netman init` deja comentadas las reglas que
+todavía no usas. Real, con la regla `*Guard` descomentada antes de tener
+un guard:
+
+```
+newman.yaml:12:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
+```
+
+  </TabItem>
+  <TabItem label="NM401: falta un módulo">
+
+Si a un tipo le falta su regla, quien lo pide no lo encuentra. Real, sin la
+regla `*Service`:
+
+```
+tasks/tasks.go:19:2: newman: no provider for *tasks.TasksService, required by parameter tasks of tasks.NewTasksController (NM401)
+	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns *tasks.TasksService, or make it a module with a rule of newman.yaml
+```
+
+El mismo error sale con un campo que no es dependencia y no lleva
+`newman:"-"`. Real, en el [paso 2](/netman/tutorial/02-controller/), cuando
+el mapa vivía en el controller, sin el tag en `mu`:
+
+```
+tasks/tasks.go:24:2: newman: no provider for sync.Mutex, required by parameter mu of tasks.NewTasksController (NM401)
+	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns sync.Mutex, or make it a module with a rule of newman.yaml
+```
+
+  </TabItem>
+  <TabItem label="NM405: ciclo">
+
+Dos módulos que dependen uno del otro. Real, con un campo
+`svc *TasksService` en el repository:
+
+```
+tasks/service.go:15:6: newman: circular dependency detected (NM405)
+	   *tasks.TasksService (tasks.NewTasksService, singleton)
+	-> *tasks.TasksRepository (tasks.NewTasksRepository, singleton)
+	-> *tasks.TasksService (tasks.NewTasksService, singleton)
+```
+
+  </TabItem>
+  <TabItem label="De netman">
+
+netman también comprueba que lo que usa sea un módulo:
+
+| Código | Qué pasa |
+|---|---|
+| NT003 | falta `NewmanScope(ctx context.Context, r *http.Request)`, o tiene otros parámetros |
+| NT105 | el controller de una ruta no es un módulo de newman: le falta la regla `*Controller` |
+| NT302 | lo que nombra `//netman:use` no es un guard ni un middleware |
+| NT303 | un middleware módulo quedó scoped (ver arriba) |
+
+Real, NT302 con el guard sin su regla en `newman.yaml`:
+
+```
+tasks/tasks.go:67:1: netman: AuthGuard is not a module of newman (NT302)
+	add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto (or "*Middleware")
+```
+
+  </TabItem>
+</Tabs>
+
+<Quiz
+  question="Agregas `type AuditService struct{ r *http.Request }` y `TasksService` pasa a tener un campo `audit *AuditService`. ¿Qué vida tiene `TasksController`, que depende de `TasksService`?"
+  options={[
+    'Singleton: los controllers siempre lo son',
+    'Uno por petición: la vida por petición sube por el grafo',
+    'Es un error: un singleton no puede depender de algo por petición',
+  ]}
+  answer={1}
+  explanation="Con `lifetime: auto`, `AuditService` es uno por petición porque lee `*http.Request`; `TasksService` depende de él, así que también; y `TasksController`, que depende de `TasksService`, también."
+/>
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Tutorial: services, repositories e inyección" href="/netman/tutorial/07-servicios/" description="El controller, el service y el repository conectados por newman." />
+  <LinkCard title="Guards y middlewares" href="/netman/guias/guards-middlewares/" description="Módulos con Allow y con Wrap, y por qué un middleware es singleton." />
+  <LinkCard title="Diagnósticos" href="/netman/referencia/diagnosticos/" description="Todos los códigos NTxxx de netman." />
+  <LinkCard title="newman" href="https://github.com/gucodero/newman" description="El README de newman: reglas, vidas, scopes y reemplazos en pruebas." />
+</CardGrid>

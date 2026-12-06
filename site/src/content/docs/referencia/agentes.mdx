@@ -1,0 +1,174 @@
+---
+title: 'Para agentes'
+description: 'Cómo trabaja un agente con netman: AGENTS.md, diagnósticos con código, -json, -inspect, -explain, openapi.json, el cliente tipado y -check.'
+---
+
+import { Aside, Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import Terminal from '../../../components/Terminal.astro';
+import TutorialCode from '../../../components/TutorialCode.astro';
+
+netman está pensado también para agentes de código: todo lo que un agente
+necesita saber de una app se puede leer como datos, y cada error trae un
+código estable. Esta página reúne esas piezas y un flujo de trabajo que las
+usa.
+
+## Lo que tiene un agente
+
+| Pieza | Qué le da | Dónde |
+|---|---|---|
+| `AGENTS.md` | los comandos y las reglas de la app | lo escribe `netman init` |
+| diagnósticos con código | errores y avisos con un código que no cambia de significado | [Diagnósticos](/netman/referencia/diagnosticos/) |
+| `-json` | el resultado de generar como un objeto JSON | [Salida JSON](/netman/referencia/json/) |
+| `-inspect -check` | cada ruta con su handler, archivo, línea, tipos, parámetros, guards, middlewares y método del cliente, sin escribir nada | [Salida JSON](/netman/referencia/json/#program) |
+| `-explain` | qué significa un código de netman | [CLI](/netman/referencia/cli/#-explain) |
+| `openapi.json` | la API en OpenAPI 3.1, versionada en el repo | [OpenAPI](/netman/guias/openapi/) |
+| el cliente tipado | un método por ruta para probarla en memoria | [Pruebas](/netman/guias/pruebas/) |
+| `-check` | falla si un archivo generado no está al día: para CI y antes de cada commit | [CLI](/netman/referencia/cli/) |
+
+## `AGENTS.md`
+
+`netman init` escribe un `AGENTS.md` en la raíz de la app, en inglés, con el
+nombre de la app (el último elemento de la ruta del módulo) como título. Tiene
+dos secciones:
+
+- **Commands:** generar, probar, servir, `-check` antes de cada commit,
+  `-inspect -check` para ver las rutas y `-explain` para un código.
+- **Rules:** no editar los archivos generados; cómo se escribe una ruta, `In`,
+  la validación, los errores, los guards y middlewares, los módulos y
+  `newman.yaml`, `NetmanConfig`, `NewmanScope` y las pruebas.
+
+Este es el que escribió `netman init example.com/tareas` en el tutorial; se
+queda igual en todos los pasos:
+
+<TutorialCode step="01-instalacion" file="AGENTS.md" lang="md" />
+
+<Aside type="tip">
+`AGENTS.md` es tuyo: `netman init` lo escribe una vez y no lo vuelve a tocar.
+Agrégale las reglas de tu dominio. Si ya existe, `netman init` no escribe
+ningún archivo.
+</Aside>
+
+## Un flujo de trabajo
+
+<Steps>
+
+1. **Leer `AGENTS.md`.** Trae los comandos de la app y las reglas de netman.
+
+2. **Ver las rutas sin escribir nada.** `-inspect -check` da cada ruta
+   completa, con el archivo y la línea de su handler:
+
+   <Terminal
+     title="tareas"
+     commands={"go run github.com/gucodero/netman/cmd/netman -inspect -check ./... | jq -r '.program.routes[] | \"\\(.method) \\(.pattern) \\(.file):\\(.line)\"'"}
+   />
+
+3. **Cambiar el código y generar.** `go generate ./...` corre tagman, newman
+   y netman. Para leer el resultado como datos, el generador con `-json`, que
+   también escribe los archivos:
+
+   <Terminal title="tareas" commands="go run github.com/gucodero/netman/cmd/netman -json ./..." />
+
+4. **Leer los diagnósticos por su código.** Cada uno trae `file`, `line`,
+   `column`, `code`, `message`, `details` y `doc`. Para un `NTxxx`,
+   `-explain`; para un `TMxxx` o un `NMxxx`, la dirección de `doc`.
+
+   <Terminal title="tareas" commands="go run github.com/gucodero/netman/cmd/netman -explain NT201" />
+
+5. **Probar con el cliente tipado.** `go test ./...`.
+
+6. **Comprobar antes del commit.** `netman -check ./...` termina con 1 si
+   algún archivo generado no está al día.
+
+</Steps>
+
+<Aside type="caution" title="-json e -inspect también escriben">
+Sin `-check`, `-json` e `-inspect` escriben los archivos generados, como
+`go generate`. Para solo mirar, añade `-check`.
+</Aside>
+
+## Diagnósticos como datos
+
+Un error en `-json` (salida real de la app del paso 3 con un campo
+`Search string` sin tag, con la ruta abreviada):
+
+```json
+{
+  "version": 1,
+  "ok": false,
+  "diagnostics": [
+    {
+      "file": "./tasks/tasks.go",
+      "line": 52,
+      "column": 2,
+      "severity": "error",
+      "code": "NT201",
+      "message": "field Search has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body",
+      "doc": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos"
+    }
+  ]
+}
+```
+
+- `ok` es `false` con un error, y `true` con solo avisos.
+- `diagnostics` siempre es un arreglo, también vacío.
+- Guíate por `code`: el texto de `message` puede cambiar entre versiones.
+- Los diagnósticos de tagman y newman van en la misma lista, con la misma
+  forma.
+
+## Las rutas como datos
+
+Una ruta de `-inspect` (salida real del paso 13):
+
+```json
+{
+  "method": "GET",
+  "pattern": "/healthz",
+  "handler": "(*example.com/tareas/health.HealthController).Check",
+  "file": "./health/health.go",
+  "line": 18,
+  "column": 28,
+  "doc": "Check responde 200 mientras la app atiende peticiones.",
+  "in": "struct{}",
+  "out": "example.com/tareas/health.Health",
+  "status": 200,
+  "client": "netmanClient.HealthControllerCheck"
+}
+```
+
+`program` trae además `api` (título, versión y descripción de la API),
+`server` (dónde está `NetmanConfig`) y los programas de newman y tagman: los
+módulos con su vida y sus dependencias, y las reglas de cada campo. La forma
+completa está en [Salida JSON](/netman/referencia/json/#program).
+
+## El cliente tipado
+
+`netman_gen_test.go` tiene un cliente con un método por ruta, que recibe su
+`In` y devuelve su `Out`. El nombre del método es el `client` de `-inspect`.
+Un status de error vuelve como un `*netman.Problem`, y `newmanReplace(t)`
+reemplaza los módulos que la ruta usa:
+
+<TutorialCode step="11-pruebas" file="main_test.go" collapse={['1-14', '43-81', '107-177']} mark="{37-41,82-106}" />
+
+Al ser un `_test.go`, nada de esto llega al binario. Más en
+[Pruebas](/netman/guias/pruebas/).
+
+## `openapi.json`
+
+`openapi.json` describe la API en OpenAPI 3.1 desde los tipos, los
+comentarios y las reglas `validate`. Se versiona en el repo, junto a
+`NewmanScope`, y lleva `"x-generator": "netman"` en la raíz. Para un agente
+que escribe un cliente o revisa un cambio de API, el `git diff` de
+`openapi.json` muestra qué cambió para quien consume la API.
+
+- No se edita: se cambia el código y se genera.
+- `netman -check ./...` falla si quedó desactualizado.
+- Con `//netman:openapi /openapi.json`, la app lo sirve.
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Salida JSON" description="Cada campo de -json e -inspect." href="/netman/referencia/json/" />
+  <LinkCard title="Diagnósticos" description="Los códigos y -explain." href="/netman/referencia/diagnosticos/" />
+  <LinkCard title="Tutorial: instalación" description="netman init y el AGENTS.md que escribe." href="/netman/tutorial/01-instalacion/" />
+  <LinkCard title="Tutorial: a producción" description="-check en CI, -json e -inspect." href="/netman/tutorial/13-produccion/" />
+</CardGrid>

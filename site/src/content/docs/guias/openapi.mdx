@@ -1,0 +1,322 @@
+---
+title: 'OpenAPI'
+description: 'openapi.json generado desde tus tipos, comentarios y reglas: info, operaciones, esquemas, reglas de tagman y cómo servirlo.'
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import Terminal from '../../../components/Terminal.astro';
+
+Con esta guía vas a entender el `openapi.json` que netman genera para tu API:
+de dónde sale cada parte, cómo pasan tus tipos y tus reglas `validate` a JSON
+Schema, cómo servirlo y cómo mantenerlo al día. No escribes nada aparte: el
+documento sale de tu código.
+
+## El archivo
+
+`openapi.json` describe la API en **OpenAPI 3.1**. netman lo escribe junto a
+`NewmanScope`, en el directorio del paquete de `main`, cada vez que genera:
+
+- **Se versiona en el repo**, como los demás archivos generados. Así el
+  cambio de la API se ve en el mismo diff que el cambio del código.
+- **`netman -check` en CI falla si quedó desactualizado**: si alguien cambió
+  un handler y no generó.
+
+<Terminal
+  commands={['netman -check ./...']}
+  output={`netman: netman_gen.go is out-of-date; run go generate
+netman: openapi.json is out-of-date; run go generate
+netman: netman_gen_test.go is out-of-date; run go generate`}
+  title="Una ruta cambiada sin generar"
+/>
+
+<Aside type="caution" title="No lo edites a mano">
+  `openapi.json` es de netman: para cambiarlo, cambia el código (un tipo, un
+  comentario, una regla) y genera. La próxima generación reescribe lo que
+  edites, y `-check` lo da por desactualizado.
+</Aside>
+
+### La marca `x-generator`
+
+El archivo es de netman, y lo dice su marca en la raíz del documento:
+
+```json
+"x-generator": "netman"
+```
+
+netman **solo reemplaza un `openapi.json` que generó él**:
+
+| El `openapi.json` que encuentra | Qué hace netman |
+|---|---|
+| tiene la marca | lo reemplaza |
+| no tiene la marca, pero lo escribió netman v0.3.0 o anterior | lo reemplaza, y le pone la marca |
+| cualquier otro | no genera nada y lo informa (**NT009**) |
+
+Un documento de v0.3.0 o anterior se reconoce por su contenido: en la raíz
+tiene `openapi`, `info`, `paths` y `components`, y nada más; su `openapi` es
+`"3.1.0"`; y su `components.schemas.Problem` es el esquema de
+`netman.Problem`, que netman escribe igual en todos sus documentos. No hace
+falta que tenga al lado su `netman_gen.go`.
+
+Cualquier otro `openapi.json` donde va el de netman es de la aplicación,
+**también si está junto a un `netman_gen.go` generado**. netman no lo toca:
+falla con NT009 para que lo muevas o le cambies el nombre.
+
+- Si es uno que netman generó y alguien editó, bórralo: netman lo vuelve a
+  escribir.
+- Cuando netman borra un `netman_gen.go` que quedó en otro paquete, borra el
+  `openapi.json` de al lado solo si lo generó él, con la misma regla. El de
+  la aplicación se queda donde está.
+
+## `info`: el comentario del paquete de `main`
+
+El comentario del paquete de `main` da `info`. Su texto es la descripción, y
+tres directivas dan el título, la versión y, si quieres, la ruta en la que se
+sirve el archivo:
+
+<TutorialCode step="12-openapi" file="main.go" mark="{1-7}" />
+
+| Directiva | Da | Sin ella |
+|---|---|---|
+| `//netman:title Tareas API` | `info.title` | el último elemento de la ruta del paquete de `main` |
+| `//netman:version 1.0.0` | `info.version` | `0.0.0` |
+| `//netman:openapi /openapi.json` | la ruta en la que la app sirve el archivo | la app no lo sirve |
+| el texto del comentario | `info.description` | sin descripción |
+
+Así queda `info` en la app del tutorial:
+
+```json
+"info": {
+  "description": "Tareas es una API para llevar una lista de tareas: las lista, las crea, las\ncambia y las borra. Para escribir hace falta el token de un editor en la\ncabecera Authorization.",
+  "title": "Tareas API",
+  "version": "1.0.0"
+}
+```
+
+### Servir el archivo
+
+Con `//netman:openapi /openapi.json`, la app responde `GET /openapi.json` con
+el mismo archivo. Va como una constante en `netman_gen.go`, así que el binario
+no necesita leerlo del disco.
+
+- Pasa por los middlewares de
+  [`NetmanConfig`](/netman/guias/configuracion/#middlewares-globales), que
+  pueden protegerlo (por ejemplo, pedir un token).
+- Si su ruta choca con una de tus rutas, es **NT103**. Real, con
+  `//netman:openapi /tasks`:
+
+  ```
+  main.go:7:1: netman: //netman:openapi /tasks conflicts with a route: GET /tasks matches the same requests as GET /tasks (NT103)
+  	openapi.json is served at GET /tasks; choose another path
+  ```
+
+<RequestPlayground step="12-openapi" ids={['openapi']} title="GET /openapi.json" />
+
+## Las operaciones
+
+Cada ruta es una operación:
+
+| Parte | De dónde sale | En el tutorial |
+|---|---|---|
+| `operationId` | `ControllerMétodo` | `TasksControllerList` |
+| `tags` | el controller sin `Controller` | `Tasks` |
+| `summary` | la primera oración del comentario del handler | `List devuelve las tareas pendientes, ordenadas por id.` |
+| `description` | el comentario entero del handler, sin sus directivas | la oración y el párrafo que sigue |
+
+El `operationId` es también el nombre del método del
+[cliente de pruebas](/netman/guias/pruebas/). netman no quita el nombre del
+método del comentario: escríbelo pensando en quien lee la documentación.
+
+En el tutorial, los comentarios de los handlers se reescriben para la
+documentación:
+
+<TutorialDiff step="12-openapi" file="tasks/tasks.go" context={2} />
+
+### Paths: `{path...}` y `{$}`
+
+Las rutas de netman son patrones de `net/http`, y OpenAPI no tiene ni
+`{nombre...}` ni `{$}`:
+
+| Patrón de la ruta | Path en OpenAPI |
+|---|---|
+| `/files/{path...}` | `/files/{path}` |
+| `/items/{$}` | `/items/` |
+
+Dos rutas que así quedan con el mismo path y el mismo método son **una sola
+operación**: `openapi.json` describe la última, y netman avisa de la otra con
+**NT107**. Es un aviso: netman genera igual, y la app sirve las dos rutas.
+
+### Parámetros
+
+Cada parámetro lleva el esquema de **cómo lo lee netman**:
+
+- el de su tipo de base: `integer` con su `format`, `boolean`, `string`…;
+- un slice, `array` con sus `items`;
+- `string` si el tipo tiene `UnmarshalText` (`time.Time` es `string` con
+  `format: date-time`). Entonces sus reglas `validate` solo dicen si es
+  obligatorio: hablan del valor que lee `UnmarshalText`, no del texto.
+
+Un parámetro del path siempre es `required`. Uno de la query, de una
+cabecera o de una cookie lo es si tiene la regla `required`. Las demás reglas
+van en su esquema, como las de `X-Limit` del tutorial:
+
+```json
+{
+  "in": "header",
+  "name": "X-Limit",
+  "schema": {
+    "format": "int64",
+    "maximum": 50,
+    "minimum": 0,
+    "type": "integer"
+  }
+}
+```
+
+### Respuestas
+
+| Respuesta | Cuándo va | Esquema |
+|---|---|---|
+| el status de la ruta (200, o el de `//netman:status`) | siempre | el de `Out`, en `application/json`; un 204 no tiene contenido |
+| `400` | si la ruta lee parámetros o un cuerpo | `Problem` |
+| `413` y `415` | si la ruta lee un cuerpo | `Problem` |
+| `422` | si la ruta tiene reglas `validate` | `Problem` |
+| `default` | siempre | `Problem` |
+
+Las respuestas de error van en `application/problem+json`, con el esquema
+`Problem` de `components`: el de `netman.Problem`, igual en todos los
+documentos de netman.
+
+## Los esquemas
+
+El cuerpo y la respuesta llevan el esquema de su tipo Go **como lo escribe
+`encoding/json`**:
+
+| En Go | En el esquema |
+|---|---|
+| el tag `json:"nombre"` | el nombre de la propiedad |
+| un campo con la opción `string` | `string` |
+| un campo embebido | sus campos, promovidos; entre dos con el mismo nombre queda el menos profundo |
+| un puntero | admite `null` |
+| `time.Time` | `string` con `format: date-time` |
+| `[]byte` | `string` en base64 |
+| un slice o un map | `array` u `object` |
+
+<Aside type="note">
+  Un slice o un map `nil` se escribe en JSON como `null`, y el esquema no lo
+  dice: es `array` u `object`. Si tu cliente no espera `null`, inicializa el
+  slice (`[]Task{}`), como hace el `List` del tutorial.
+</Aside>
+
+### Componentes
+
+Cada struct con nombre es un componente de `components.schemas`, y las
+operaciones lo nombran con `$ref`. En el tutorial son `Task`,
+`CreateTaskBody`, `UpdateTaskBody` y `Problem`.
+
+| Tipo | Componente |
+|---|---|
+| `Page[User]` | `Page_User` |
+| `Page[[]User]` | `Page_UserList` |
+| `Page[*User]` | `Page_NullableUser` |
+| `Page[map[string]User]` | `Page_MapOfUser` |
+| `users.User` y `other.User` | `User` el primero, `OtherUser` el segundo |
+
+- Cada instancia de un **tipo genérico** es un componente distinto, con el
+  nombre de sus argumentos.
+- Dos tipos con el **mismo nombre en paquetes distintos** son dos
+  componentes: el segundo lleva el nombre de su paquete delante.
+
+## Las reglas de tagman en JSON Schema
+
+Las reglas `validate` de un campo pasan a su esquema, así que el documento
+dice lo mismo que la validación:
+
+| Regla de tagman | JSON Schema |
+|---|---|
+| `required` | en `required` del objeto; strings con `minLength: 1`, slices con `minItems: 1`, maps con `minProperties: 1`, números con `not: {const: 0}`, `bool` con `const: true`; un puntero deja de admitir `null` |
+| `min`, `max`, `len` | `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`/`maxItems` o `minProperties`/`maxProperties` según el tipo |
+| `gt`, `gte`, `lt`, `lte` | `exclusiveMinimum`, `minimum`, `exclusiveMaximum`, `maximum` |
+| `eq`, `ne`, `oneof` | `const`, `not: {const}`, `enum` |
+| `email`, `url`, `uuid`, `ip` | `format`: `email`, `uri`, `uuid`, `ipv4`/`ipv6` |
+| `alpha`, `alphanum`, `numeric`, `lowercase`, `uppercase`, `contains`, `startswith`, `endswith` | `pattern` |
+| `dive` | las reglas siguientes van en `items` o `additionalProperties` |
+| `omitempty` | `anyOf` entre el valor vacío y las reglas; el valor vacío de un puntero es `null` |
+| regla propia | `x-tagman-rules: [{"rule": "cuit"}]`, con `params` si los lleva |
+
+Cómo se combinan:
+
+- **Las reglas de un campo valen todas a la vez.** De dos cotas queda la más
+  estricta: `min=3,required` es `minLength: 3`.
+- **Dos reglas con la misma palabra clave van en `allOf`.**
+- **Las reglas de lo que apunta un puntero no rechazan `null`**: un puntero
+  puede venir vacío. La excepción es `required`, con la que el puntero deja
+  de admitir `null`.
+- **Una regla de un tagman más nuevo**, que netman todavía no conoce, sale en
+  `x-tagman-rules`, como una regla propia.
+
+Así quedan los dos cuerpos del tutorial:
+
+<Tabs>
+  <TabItem label="CreateTaskBody">
+    Con `required,max=100` en `Title`, `omitempty,oneof=low normal high` en
+    `Priority` y `max=5,dive,required,max=20` en `Tags`:
+
+    ```json
+    {
+      "properties": {
+        "priority": {
+          "allOf": [{ "anyOf": [{ "const": "" }, { "enum": ["low", "normal", "high"] }] }],
+          "type": "string"
+        },
+        "tags": {
+          "items": { "maxLength": 20, "minLength": 1, "type": "string" },
+          "maxItems": 5,
+          "type": "array"
+        },
+        "title": { "maxLength": 100, "minLength": 1, "type": "string" }
+      },
+      "required": ["title"],
+      "type": "object"
+    }
+    ```
+  </TabItem>
+  <TabItem label="UpdateTaskBody">
+    Punteros, con `min=1,max=100` en `Title` y `oneof=low normal high` en
+    `Priority`: las reglas valen para lo que apuntan, y `null` sigue valiendo.
+
+    ```json
+    {
+      "properties": {
+        "done": { "type": ["boolean", "null"] },
+        "priority": {
+          "allOf": [{ "anyOf": [{ "type": "null" }, { "enum": ["low", "normal", "high"] }] }],
+          "type": ["string", "null"]
+        },
+        "title": { "maxLength": 100, "minLength": 1, "type": ["string", "null"] }
+      },
+      "type": "object"
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+## Errores frecuentes
+
+| Código | Severidad | Qué pasa | Qué hacer |
+|---|---|---|---|
+| [NT009](/netman/referencia/diagnosticos/#nt009) | error | donde va `openapi.json` hay un archivo que netman no generó | muévelo o cámbiale el nombre; si es uno de netman editado, bórralo |
+| [NT103](/netman/referencia/diagnosticos/#nt103) | error | la ruta de `//netman:openapi` choca con una ruta | elige otra ruta para el archivo |
+| [NT107](/netman/referencia/diagnosticos/#nt107) | aviso | dos rutas son la misma operación en OpenAPI | `openapi.json` describe solo la última; si quieres las dos, cambia una de las rutas |
+
+## Ver también
+
+- Tutorial: [paso 12, OpenAPI](/netman/tutorial/12-openapi/) y
+  [paso 13, A producción](/netman/tutorial/13-produccion/) (`-check` en CI).
+- [Directivas](/netman/guias/directivas/): `//netman:title`,
+  `//netman:version` y `//netman:openapi`.
+- [La petición: In](/netman/guias/peticion/): los parámetros y las reglas
+  `validate`.
+- [CLI](/netman/referencia/cli/): `-check`, `-json` e `-inspect`.

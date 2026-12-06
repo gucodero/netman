@@ -6,6 +6,8 @@ de [newman](https://github.com/gucodero/newman) por detrás y la validación de
 [tagman](https://github.com/gucodero/tagman). Todo se genera al compilar: sin
 reflection en runtime.
 
+**Guía interactiva, con un tutorial paso a paso:** <https://gucodero.github.io/netman/>
+
 > **Estado: versión 0.x, anterior a 1.0.** Está implementado el runtime
 > (errores, binding y servidor), el [generador](#generador) (rutas, binding,
 > validación, guards y middlewares, `serve()`, [OpenAPI](#openapi), el

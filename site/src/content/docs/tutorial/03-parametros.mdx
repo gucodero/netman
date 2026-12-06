@@ -1,0 +1,274 @@
+---
+title: 'Parámetros de la petición'
+description: 'Lee el path, la query y las cabeceras desde los campos del struct In, y agrega GET /tasks/{id}.'
+sidebar:
+  label: '3. Parámetros de la petición'
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import StepFiles from '../../../components/StepFiles.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import RequestAnatomy from '../../../components/RequestAnatomy.astro';
+import StepProgress from '../../../components/StepProgress.astro';
+import NextStep from '../../../components/NextStep.astro';
+import Checkpoint from '../../../components/Checkpoint.astro';
+import Quiz from '../../../components/Quiz.astro';
+import Terminal from '../../../components/Terminal.astro';
+
+Al terminar este paso, `GET /tasks` filtra por estado y etiquetas, y
+`GET /tasks/{id}` devuelve una tarea o un 404.
+
+**En este paso vas a:**
+
+- leer parámetros de la query, de una cabecera y del path con tags en `In`;
+- agregar una ruta con un parámetro en el path, `GET /tasks/{id}`;
+- responder un 404 con `netman.NotFound`;
+- ver el 400 que da netman cuando un parámetro no se puede leer.
+
+## De dónde sale cada dato
+
+En el paso anterior, `List` recibía `in struct{}`: no leía nada. Ahora su
+`In` tiene campos, y cada campo dice **de dónde sale** con un tag:
+
+| Tag | Lee |
+|---|---|
+| `path:"id"` | el segmento `{id}` de la ruta |
+| `query:"done"` | el parámetro `?done=` de la URL |
+| `header:"X-Limit"` | la cabecera `X-Limit` |
+| `cookie:"session"` | la cookie `session` |
+
+netman genera el código que lee cada campo, lo convierte a su tipo y llama a
+tu handler con el `In` ya lleno. Pasa el puntero (o haz foco con Tab) sobre
+cada parte de esta petición para ver a qué campo llega:
+
+<RequestAnatomy
+  request={`GET /tasks?done=[[true|done]]&tag=[[netman|tag]] HTTP/1.1
+Host: localhost:8080
+[[X-Limit|limit]]: [[10|limit]]`}
+  code={`type ListTasksIn struct {
+	[[Done|done]]  bool     \`query:"done"\`
+	[[Tags|tag]]  []string \`query:"tag"\`
+	[[Limit|limit]] int      \`header:"X-Limit"\`
+}`}
+  notes={{
+    done: '`?done=true` llega a `Done` por `query:"done"`, leído como `bool`.',
+    tag: '`?tag=` llega a `Tags`. Al ser un slice, junta los valores repetidos: `?tag=netman&tag=go`.',
+    limit: 'La cabecera `X-Limit` llega a `Limit` por `header:"X-Limit"`, leída como `int`.',
+  }}
+/>
+
+Más en [La petición](/netman/guias/peticion/).
+
+## Escribe los parámetros
+
+<StepFiles step="03-parametros" />
+
+Todo el cambio está en `tasks/tasks.go` y en `main_test.go`.
+
+<Steps>
+
+1. **Cambia `tasks/tasks.go`.** Estos son todos sus cambios respecto del paso
+   anterior: el import de netman, los filtros de `List` y la ruta nueva,
+   `Get`, al final del archivo.
+
+   <TutorialDiff step="03-parametros" file="tasks/tasks.go" context={3} />
+
+   Primero, **los filtros de `List`**. `ListTasksIn` va antes de `List`, y
+   `List` lo recibe como su `In`:
+
+   - **`Done bool query:"done"`**: `?done=true` da las completadas. Un `bool`
+     que no viene es `false`, así que sin `?done` son las pendientes.
+   - **`Tags []string query:"tag"`**: un slice junta los valores repetidos de
+     la query, `?tag=netman&tag=go`. `hasAll` deja las tareas que tienen todas
+     esas etiquetas.
+   - **`Limit int header:"X-Limit"`**: cuántas tareas devolver como máximo; 0,
+     o sin la cabecera, son todas.
+   - **`List(ctx context.Context, in ListTasksIn)`**: la firma es la misma
+     que antes, con otro `In`.
+
+   <Aside type="note">
+     El límite va en una cabecera para mostrar `header:"…"` con un efecto
+     visible. En una API real suele ir en la query, como `?limit=10`.
+   </Aside>
+
+   Después, **la ruta `GET /tasks/{id}`**, con su propio `In`:
+
+   - **`ID int64 path:"id"`** es el `{id}` de la ruta. Cada `{nombre}` de la
+     ruta tiene su campo `path:"nombre"`, y al revés: si falta uno, netman no
+     genera.
+   - **`//netman:get /tasks/{id}`**: el patrón es el de `net/http`, con
+     `{id}` como comodín.
+   - **`netman.NotFound("task %d does not exist", in.ID)`** arma el `detail`
+     del error con un formato, como `fmt.Sprintf`. netman lo responde como un
+     404 en `application/problem+json`. Por eso el archivo ahora importa
+     `github.com/gucodero/netman`. Los errores tienen su propio
+     [paso 6](/netman/tutorial/06-errores/).
+
+2. **Prueba los filtros y la ruta nueva** en `main_test.go`:
+
+   <TutorialDiff step="03-parametros" file="main_test.go" context={2} />
+
+   El cliente generado manda los campos de `In` como parámetros de la
+   petición: `ListTasksIn{Tags: []string{"netman"}}` es `GET /tasks?tag=netman`.
+   Los valores cero no se mandan, como haría un cliente HTTP. Un status de
+   error vuelve como un `*netman.Problem`, que miras con `errors.As`.
+
+</Steps>
+
+## Genera y prueba
+
+<Terminal
+  commands={['go generate ./...', 'go test ./...']}
+  output={`netman: written netman_gen.go
+netman: written openapi.json
+netman: written netman_gen_test.go
+ok  \texample.com/tareas\t0.284s
+?   \texample.com/tareas/tasks\t[no test files]`}
+/>
+
+Mira cómo lee netman los parámetros en `netman_gen.go`:
+
+<TutorialCode
+  step="03-parametros"
+  file="netman_gen.go"
+  collapse={['1-87', '117-128']}
+  mark={[92, 96, 100, 103, 107, 133, 136]}
+/>
+
+- **Línea 92**: solo lee `done` si viene. Si no, `Done` se queda en `false`.
+  Lo mismo vale para las cabeceras (línea 103) y las cookies.
+- **Líneas 96, 107 y 136**: si un valor no se puede convertir, responde un
+  **400** con el parámetro, y tu handler no llega a correr.
+- **Línea 100**: un slice junta todos los valores de `tag`.
+- **Línea 133**: el `{id}` sale de `r.PathValue`, de `net/http`.
+
+## Los tipos que netman sabe leer
+
+Un parámetro puede ser:
+
+- `string`, `bool`, un entero o un float;
+- un tipo con uno de esos tipos de base, como `type Priority string`;
+- un tipo con `UnmarshalText([]byte) error`, como `time.Time`; si es tuyo,
+  dale también `MarshalText`, con el que lo escribe el cliente de pruebas (si
+  falta, netman avisa:
+  [NT206](/netman/referencia/diagnosticos/#nt206));
+- en la query y en las cabeceras, también un slice de cualquiera de ellos.
+
+Las cookies se leen igual. Esta app no las usa, pero un campo así leería la
+cookie `session`:
+
+```go
+type MeIn struct {
+	Session string `cookie:"session"`
+}
+```
+
+Un tipo que netman no sabe leer es un error al generar
+([NT203](/netman/referencia/diagnosticos/#nt203)).
+
+## Pruébalo
+
+<RequestPlayground step="03-parametros" />
+
+- **Listar las pendientes**: sin `?done`, `Done` es `false`: las tareas 2 y 3.
+- **Listar las completadas**: `?done=true` da la tarea 1.
+- **Filtrar por varias etiquetas**: `?tag=netman&tag=go` llega como
+  `[]string{"netman", "go"}`: solo la tarea 2 tiene las dos.
+- **Limitar con una cabecera**: `X-Limit: 1` deja una sola de las pendientes.
+- **Obtener la tarea 3**: el `{id}` llega a `ID`.
+- **Una tarea que no existe**: `Get` devuelve `netman.NotFound`, un 404 con
+  `detail` `task 42 does not exist`.
+- **Un id que no es un número**: `abc` no es un `int64`. netman responde 400
+  sin llamar al handler, y el error dice dónde está:
+  `{"in":"path","name":"id","detail":"must be an integer"}`.
+- **Una cabecera que no se puede leer**: lo mismo con `X-Limit: muchas`, ahora
+  con `"in":"header"`.
+
+Fíjate en la diferencia: un valor que **no se puede leer** (`abc` como entero)
+es un 400. Un valor que se lee pero **no cumple una regla** (un id negativo,
+por ejemplo) es un 422, que verás con la validación en el
+[paso 5](/netman/tutorial/05-validacion/).
+
+<Checkpoint command="go test ./...">
+- `curl localhost:8080/tasks` responde las tareas 2 y 3, y
+  `curl 'localhost:8080/tasks?done=true'` la tarea 1.
+- `curl -H 'X-Limit: 1' localhost:8080/tasks` responde una sola tarea.
+- `curl localhost:8080/tasks/3` responde la tarea 3, y `/tasks/42` un 404.
+</Checkpoint>
+
+## Errores frecuentes
+
+### Un campo de `In` sin origen
+
+Todo campo de `In` dice de dónde sale, salvo `Body` (el cuerpo, en el
+[paso 4](/netman/tutorial/04-cuerpo/)). Con un `Search string` sin tag:
+
+```txt
+tasks/tasks.go:52:2: netman: field Search has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
+```
+
+Agrégale su tag, por ejemplo `query:"search"`. Ver
+[NT201](/netman/referencia/diagnosticos/#nt201).
+
+### Un `{id}` sin su campo `path`
+
+Si la ruta tiene `{id}` y el campo lo lee de otro lado, como
+`ID int64 query:"id"`:
+
+```txt
+tasks/tasks.go:93:27: netman: route GET /tasks/{id} has {id}, and no field of tasks.GetTaskIn has path:"id" (NT202)
+```
+
+Cada `{nombre}` de la ruta necesita su campo `path:"nombre"`, y cada campo
+`path` necesita su `{nombre}` en la ruta. Ver
+[NT202](/netman/referencia/diagnosticos/#nt202).
+
+### Esperar que sin `?done` vengan todas
+
+Un `bool` no distingue «no vino» de `false`: sin `?done`, `Done` es `false` y
+`List` da las pendientes. Por eso esta app lista las pendientes por defecto.
+Si quieres «todas» cuando no viene, usa otro tipo, como un `string` con los
+valores `all`, `done` y `pending`.
+
+## Comprueba lo que aprendiste
+
+<Quiz
+  question="¿Qué responde la app a `GET /tasks/abc`?"
+  options={[
+    'Un 404, porque no hay una tarea `abc`',
+    'Un 400 que nombra el parámetro `id`, sin llamar a `Get`',
+    'Un 422, porque `abc` no pasa la validación',
+    'Un 500, porque `Get` recibe un id inválido',
+  ]}
+  answer={1}
+  explanation="netman no puede leer `abc` como `int64`, así que responde **400** con `in: path` y `name: id`, antes de llamar al handler. El 422 es para valores que se leen pero no cumplen sus reglas `validate`."
+/>
+
+<Quiz
+  question="¿Cómo lees `?tag=netman&tag=go` en un solo campo?"
+  options={[
+    '`Tags string query:"tag"`, y lo separas por comas',
+    '`Tags []string query:"tag"`',
+    '`Tags []string path:"tag"`',
+    'No se puede: netman lee solo el primer valor',
+  ]}
+  answer={1}
+  explanation="En la query y en las cabeceras, un slice junta todos los valores repetidos del parámetro. En el path no hay slices."
+/>
+
+## Resumen
+
+- Cada campo de `In` lleva su origen: `path`, `query`, `header` o `cookie`.
+- Cada `{nombre}` de la ruta tiene su campo `path:"nombre"`, y al revés.
+- netman lee strings, bools, enteros, floats, tipos con esa base o con
+  `UnmarshalText`, y en query y cabeceras también slices.
+- Un parámetro que no viene deja su campo en el valor cero.
+- Un valor que no se puede leer es un 400 con el parámetro, sin llamar al
+  handler.
+- `netman.NotFound(...)` responde un 404 en `application/problem+json`.
+
+<StepProgress />
+
+<NextStep />

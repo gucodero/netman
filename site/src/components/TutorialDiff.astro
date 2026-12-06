@@ -1,0 +1,173 @@
+---
+/**
+ * <TutorialDiff step="05-validacion" file="tasks/tasks.go" />
+ *
+ * Muestra el archivo del paso con lo que cambió respecto del mismo archivo en
+ * el paso anterior (el directorio anterior de site/tutorial/, por orden): las
+ * líneas añadidas van marcadas como ins y las quitadas como del. Si el
+ * archivo es nuevo en este paso, todo va como añadido. Si no existe en este
+ * paso, el build falla.
+ *
+ * Props:
+ * - step: string        directorio del paso.
+ * - file: string        ruta dentro del paso.
+ * - title?: string      título del marco (por defecto, file).
+ * - context?: number    líneas sin cambios que se muestran alrededor de cada
+ *                       cambio; el resto se pliega (se puede desplegar).
+ *                       Sin context se ve el archivo entero.
+ * - lang?: string       lenguaje (por defecto, según la extensión).
+ * - from?: string       paso con el que comparar (por defecto, el anterior).
+ */
+import { Code } from '@astrojs/starlight/components';
+import { diffLines } from 'diff';
+import {
+	githubUrl,
+	langFor,
+	previousStep,
+	readFile,
+	readFileOptional,
+	trimFinalNewline,
+} from '../lib/tutorial';
+
+interface Props {
+	step: string;
+	file: string;
+	title?: string;
+	context?: number;
+	lang?: string;
+	from?: string;
+}
+
+const { step, file, title, context, lang, from } = Astro.props;
+
+const current = trimFinalNewline(readFile(step, file, 'TutorialDiff'));
+const prevStep = from ?? previousStep(step);
+if (from) readFile(from, file, 'TutorialDiff');
+const prevRaw = readFileOptional(prevStep, file);
+const isNew = prevRaw === undefined;
+const previous = isNew ? '' : trimFinalNewline(prevRaw);
+
+type Kind = 'same' | 'ins' | 'del';
+const lines: { text: string; kind: Kind }[] = [];
+const parts = isNew
+	? [{ value: current + '\n', added: true, removed: false }]
+	: diffLines(previous + '\n', current + '\n');
+for (const part of parts) {
+	const kind: Kind = part.added ? 'ins' : part.removed ? 'del' : 'same';
+	const texts = part.value.replace(/\n$/, '').split('\n');
+	for (const text of texts) lines.push({ text, kind });
+}
+
+const ins: number[] = [];
+const del: number[] = [];
+lines.forEach((l, i) => {
+	if (l.kind === 'ins') ins.push(i + 1);
+	if (l.kind === 'del') del.push(i + 1);
+});
+
+// Rangos sin cambios que se pliegan, si hay context.
+const collapse: string[] = [];
+if (context !== undefined && context >= 0 && (ins.length || del.length)) {
+	let i = 0;
+	while (i < lines.length) {
+		if (lines[i].kind !== 'same') {
+			i++;
+			continue;
+		}
+		let j = i;
+		while (j < lines.length && lines[j].kind === 'same') j++;
+		// [i, j) es una racha sin cambios (índices desde 0).
+		const start = i === 0 ? i : i + context;
+		const end = j === lines.length ? j : j - context;
+		if (end - start >= 3) collapse.push(`${start + 1}-${end}`);
+		i = j;
+	}
+}
+
+const code = lines.map((l) => l.text).join('\n');
+const added = ins.length;
+const removed = del.length;
+---
+
+<figure class="nm-diff">
+	<figcaption class="nm-diff-head">
+		{
+			isNew ? (
+				<span class="nm-diff-badge nm-diff-new">Archivo nuevo en este paso</span>
+			) : added + removed === 0 ? (
+				<span class="nm-diff-badge">Sin cambios respecto de {prevStep}</span>
+			) : (
+				<>
+					<span class="nm-diff-badge">Cambios respecto de {prevStep}</span>
+					<span class="nm-diff-count nm-diff-plus" aria-label={`${added} líneas añadidas`}>
+						+{added}
+					</span>
+					<span class="nm-diff-count nm-diff-minus" aria-label={`${removed} líneas quitadas`}>
+						−{removed}
+					</span>
+				</>
+			)
+		}
+	</figcaption>
+	<Code
+		code={code}
+		lang={lang ?? langFor(file)}
+		title={title ?? file}
+		ins={ins.length ? ins : undefined}
+		del={del.length ? del : undefined}
+		collapse={collapse.length ? collapse : undefined}
+	/>
+	<a class="nm-source nm-plain-link" href={githubUrl(step, file)}>site/tutorial/{step}/{file}</a>
+</figure>
+
+<style>
+	.nm-diff {
+		margin: 1.5rem 0;
+	}
+	.nm-diff :global(.expressive-code) {
+		margin: 0;
+	}
+	.nm-diff-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		margin-bottom: 0.5rem;
+		font-size: var(--sl-text-xs);
+	}
+	.nm-diff-badge {
+		padding: 0.2rem 0.6rem;
+		border-radius: 999px;
+		border: 1px solid var(--nm-border);
+		color: var(--sl-color-gray-2);
+		background: var(--nm-surface-2);
+		font-weight: 550;
+	}
+	.nm-diff-new {
+		color: var(--nm-ok);
+		border-color: color-mix(in srgb, var(--nm-ok) 40%, transparent);
+		background: var(--nm-ok-bg);
+	}
+	.nm-diff-count {
+		font-family: var(--__sl-font-mono);
+		font-weight: 700;
+	}
+	.nm-diff-plus {
+		color: var(--nm-ok);
+	}
+	.nm-diff-minus {
+		color: var(--nm-bad);
+	}
+	.nm-source {
+		display: inline-block;
+		margin-top: 0.4rem;
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-2xs);
+		color: var(--nm-text-muted);
+		text-decoration: none;
+	}
+	.nm-source:hover {
+		color: var(--sl-color-text-accent);
+		text-decoration: underline;
+	}
+</style>

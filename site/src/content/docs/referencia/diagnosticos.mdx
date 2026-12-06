@@ -1,0 +1,137 @@
+---
+title: 'Diagnósticos'
+description: 'Los códigos NTxxx de netman: qué significa cada uno, su severidad, los de tagman y newman, y cómo consultarlos con -explain.'
+---
+
+import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import DiagnosticsExplorer from '../../../components/DiagnosticsExplorer.astro';
+import Terminal from '../../../components/Terminal.astro';
+
+Cuando algo no está bien en tu código, netman lo informa como el compilador
+de Go, con un código estable. Aquí está cada código de netman, cómo leer un
+diagnóstico y qué hacer con los de tagman y newman.
+
+## Cómo se lee
+
+```
+users/users.go:12:2: netman: field Name has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
+```
+
+| Parte | Qué es |
+|---|---|
+| `users/users.go:12:2` | archivo, línea y columna, relativos al directorio actual; no va si el problema no tiene posición |
+| `netman` | la herramienta que lo informa: `netman`, `tagman` o `newman` |
+| `warning:` | solo en un aviso |
+| el mensaje | qué pasa y, muchas veces, cómo arreglarlo |
+| `(NT201)` | el código |
+
+Las líneas siguientes, con sangría, son los detalles: el porqué o la forma
+correcta. Salida real (paso 9 del tutorial, con un campo `r *http.Request` en
+un middleware):
+
+```
+tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
+	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
+	with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why
+```
+
+Con `-json`, cada diagnóstico es un objeto con `file`, `line`, `column`,
+`severity`, `code`, `message`, `details` y `doc`: ver
+[Salida JSON](/netman/referencia/json/#diagnostics).
+
+## Errores y avisos
+
+| Severidad | Qué hace netman | Código de salida | Códigos de netman |
+|---|---|---|---|
+| error | no escribe **ningún** archivo | 1 | todos los demás |
+| aviso (`warning`) | lo informa y genera igual | 0 | NT006, NT008, NT107, NT206 y NT207 |
+
+```
+netman: warning: no method has a //netman:get, post, put, patch or delete directive; serve() answers 404 to every request (NT006)
+```
+
+Un aviso es algo que funciona pero probablemente no es lo que quieres: rutas
+que no se sirven (NT008), una operación que `openapi.json` deja fuera (NT107),
+un parámetro que el cliente de pruebas no sabe escribir (NT206).
+
+## Los prefijos
+
+| Prefijo | Herramienta | Cómo consultarlo |
+|---|---|---|
+| `NTxxx` | netman | `netman -explain NT201`, y esta página |
+| `TMxxx` | [tagman](https://github.com/gucodero/tagman), la validación | `tagman -explain`, o el `doc` del diagnóstico en `-json` |
+| `NMxxx` | [newman](https://github.com/gucodero/newman), la inyección de dependencias | `newman -explain`, o el `doc` del diagnóstico en `-json` |
+
+`go generate` corre los tres, y sus diagnósticos salen en la misma lista, con
+la misma forma. Los de netman se agrupan por centenas:
+
+| Centena | Grupo |
+|---|---|
+| `NT0xx` | el programa: paquetes, `NewmanScope`, `NetmanConfig`, `openapi.json` |
+| `NT1xx` | rutas y handlers: directivas, rutas, firmas, status |
+| `NT2xx` | la petición: los campos de `In` |
+| `NT3xx` | guards y middlewares: `//netman:use` |
+| `NT9xx` | errores internos de netman |
+
+<Aside type="caution" title="NT901">
+Un NT901 es un error de netman, no de tu código: repórtalo en
+[GitHub](https://github.com/gucodero/netman/issues).
+</Aside>
+
+## `-explain`
+
+<Terminal
+  title="tareas"
+  commands="go run github.com/gucodero/netman/cmd/netman -explain NT201"
+  output={`NT201 (error): Campo de In sin origen, con varios o mal escrito
+https://github.com/gucodero/netman/blob/main/README.md#diagnósticos`}
+/>
+
+- `netman -explain NT201` muestra el título y la severidad de un código.
+- `netman -explain all` imprime la tabla entera, en Markdown.
+- Con un código que no es de netman, termina con 2 y dice dónde buscar:
+
+```
+netman: unknown code NT999; netman -explain all lists them (TMxxx are of tagman and NMxxx of newman: use tagman -explain or newman -explain)
+```
+
+## Estabilidad
+
+Los códigos son API: un código no cambia de significado ni se reutiliza. El
+texto de sus mensajes sí puede cambiar, así que un programa que lee los
+diagnósticos se guía por `code`, no por `message`. Ver
+[Versiones](/netman/referencia/versiones/).
+
+## Todos los códigos
+
+Busca por código o por texto, y filtra por severidad o por grupo. Cada código
+tiene su ancla, como [`#nt201`](/netman/referencia/diagnosticos/#nt201).
+
+<DiagnosticsExplorer />
+
+## En el tutorial
+
+Diagnósticos reales que aparecen en los errores frecuentes de cada paso:
+
+| Código | Qué lo provoca | Paso |
+|---|---|---|
+| [NT003](/netman/referencia/diagnosticos/#nt003) | `NewmanScope` con otros parámetros | [1](/netman/tutorial/01-instalacion/) |
+| [NT104](/netman/referencia/diagnosticos/#nt104) | un handler sin `in In` | [2](/netman/tutorial/02-controller/) |
+| [NT201](/netman/referencia/diagnosticos/#nt201), [NT202](/netman/referencia/diagnosticos/#nt202) | un campo sin origen; `{id}` sin `path:"id"` | [3](/netman/tutorial/03-parametros/) |
+| [NT204](/netman/referencia/diagnosticos/#nt204), [NT106](/netman/referencia/diagnosticos/#nt106) | `Body` en un `DELETE`; un 204 con cuerpo, o un status de error | [4](/netman/tutorial/04-cuerpo/) |
+| [NT301](/netman/referencia/diagnosticos/#nt301), [NT302](/netman/referencia/diagnosticos/#nt302) | un nombre mal escrito en `//netman:use`; un guard sin su regla o con otra firma | [8](/netman/tutorial/08-guards/) |
+| [NT303](/netman/referencia/diagnosticos/#nt303), [NT205](/netman/referencia/diagnosticos/#nt205) | un middleware scoped; una función sin exportar | [9](/netman/tutorial/09-middlewares/) |
+| [NT101](/netman/referencia/diagnosticos/#nt101), [NT007](/netman/referencia/diagnosticos/#nt007) | un prefijo sin `/`; `NetmanConfig` que devuelve un puntero | [10](/netman/tutorial/10-configuracion/) |
+| [NT005](/netman/referencia/diagnosticos/#nt005) | un nombre reservado en una prueba | [11](/netman/tutorial/11-pruebas/) |
+| [NT103](/netman/referencia/diagnosticos/#nt103) | `//netman:openapi` en una ruta que ya existe | [12](/netman/tutorial/12-openapi/) |
+| TM201, TM205 | una regla mal escrita; `dive` al final | [5](/netman/tutorial/05-validacion/) |
+| NM401, NM603, NM405 | un tipo sin su regla; una regla sin tipos; una dependencia circular | [2](/netman/tutorial/02-controller/), [7](/netman/tutorial/07-servicios/) |
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="CLI" description="-explain, -json y los códigos de salida." href="/netman/referencia/cli/" />
+  <LinkCard title="Salida JSON" description="La forma de cada diagnóstico en -json." href="/netman/referencia/json/" />
+  <LinkCard title="Para agentes" description="Cómo usa un agente los códigos y -explain." href="/netman/referencia/agentes/" />
+  <LinkCard title="Límites" description="Restricciones conocidas, con sus códigos." href="/netman/referencia/limites/" />
+</CardGrid>

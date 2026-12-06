@@ -1,0 +1,87 @@
+{
+  "step": "01-instalacion",
+  "requests": [
+    {
+      "id": "saludo",
+      "label": "Saludar a world",
+      "description": "La ruta que escribe netman init: el nombre sale del path.",
+      "method": "GET",
+      "path": "/hello/world",
+      "headers": {},
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"message\":\"Hello, world!\"}\n"
+      }
+    },
+    {
+      "id": "saludo-gritado",
+      "label": "Saludar en mayúsculas",
+      "description": "shout es un parámetro de la query que netman lee como bool.",
+      "method": "GET",
+      "path": "/hello/world?shout=true",
+      "headers": {},
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"message\":\"HELLO, WORLD!\"}\n"
+      }
+    },
+    {
+      "id": "nadie",
+      "label": "Saludar a nobody",
+      "description": "El handler devuelve netman.NotFound: la respuesta es un problema RFC 9457.",
+      "method": "GET",
+      "path": "/hello/nobody",
+      "headers": {},
+      "response": {
+        "status": 404,
+        "statusText": "Not Found",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"detail\":\"nobody is not here\"}\n"
+      }
+    },
+    {
+      "id": "nombre-largo",
+      "label": "Un nombre de más de 40 letras",
+      "description": "El tag validate:\"max=40\" rechaza el nombre con un 422 que dice qué parámetro falló.",
+      "method": "GET",
+      "path": "/hello/abcdefghijklmnopqrstuvwxyzabcdefghijklmno",
+      "headers": {},
+      "response": {
+        "status": 422,
+        "statusText": "Unprocessable Entity",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"the request has invalid values\",\"errors\":[{\"in\":\"path\",\"name\":\"name\",\"rule\":\"max\",\"params\":[\"40\"],\"detail\":\"must have at most 40 characters\"}]}\n"
+      }
+    },
+    {
+      "id": "sin-ruta",
+      "label": "Una ruta que no existe",
+      "method": "GET",
+      "path": "/goodbye",
+      "headers": {},
+      "response": {
+        "status": 404,
+        "statusText": "Not Found",
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "404 page not found\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+---
+/*
+ * El título de la página de Starlight, con un antetítulo en los pasos del
+ * tutorial ("Tutorial · Paso 5 de 13") y la descripción del frontmatter como
+ * entradilla.
+ */
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+import { tutorialSteps } from '../../data/tutorial-steps.mjs';
+
+const { entry } = Astro.locals.starlightRoute;
+const match = entry.id.match(/^tutorial\/(\d\d-[a-z0-9-]+)$/);
+const index = match ? tutorialSteps.findIndex((s) => s.slug === match[1]) : -1;
+const section = entry.id.startsWith('guias/')
+	? 'Guía'
+	: entry.id.startsWith('referencia/')
+		? 'Referencia'
+		: entry.id === 'tutorial'
+			? 'Tutorial'
+			: undefined;
+const eyebrow =
+	index >= 0 ? `Tutorial · Paso ${index + 1} de ${tutorialSteps.length}` : section;
+const description = entry.data.description;
+---
+
+{eyebrow && <p class="nm-eyebrow">{eyebrow}</p>}
+<Default />
+{description && <p class="nm-lead">{description}</p>}
+
+<style>
+	.nm-eyebrow {
+		margin: 1rem 0 -0.5rem;
+		font-size: var(--sl-text-xs);
+		font-weight: 700;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+		background: var(--nm-gradient);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+		width: fit-content;
+	}
+	.nm-lead {
+		margin: 0.75rem 0 0;
+		font-size: var(--sl-text-lg);
+		line-height: 1.6;
+		color: var(--sl-color-gray-2);
+		max-width: 42rem;
+	}
+	:global(h1#_top) {
+		font-weight: 750;
+		letter-spacing: -0.03em;
+	}
+</style>

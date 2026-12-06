@@ -1,0 +1,110 @@
+---
+title: 'Límites'
+description: 'Las restricciones conocidas de netman: dónde corre, lo que viene de que tagman corre antes que newman, y lo que el código generado no cubre.'
+---
+
+import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+netman decide muchas cosas por ti, y algunas tienen bordes. Aquí están las
+restricciones conocidas, por qué existen y qué hacer en cada caso, para que
+no te sorprendan.
+
+## Dónde corre
+
+| Límite | Qué pasa | Qué hacer |
+|---|---|---|
+| Go 1.26 o superior | el mínimo es el del `go.mod` de netman | actualiza Go |
+| netman corre desde el directorio del paquete de `main` | como hace `//go:generate`: en la primera generación, ahí declara `serve` para que `main` compile antes de que exista `netman_gen.go` | corre `go generate ./...` o `netman` desde ese directorio |
+| sin paquetes, `netman` analiza solo `.` | un paquete con rutas que quedó fuera no se sirve ([NT008](/netman/referencia/diagnosticos/#nt008), un aviso) | usa `./...`, como la línea `//go:generate` de `netman init` |
+| `netman dev` solo en macOS y Linux | en Windows termina de inmediato con un error: pasar el socket no funciona ahí | usa WSL, que es Linux, o `go generate ./...` y `go run .` después de cada cambio |
+| `netman dev` espera 15 s el apagado | es un plazo fijo, que no sigue el `ShutdownTimeout` de `NetmanConfig`; después mata la app | deja el apagado por debajo de 15 s mientras desarrollas |
+
+El resto de netman (generar, compilar, probar) funciona en cualquier sistema.
+
+## tagman corre antes que newman
+
+`go generate` corre tagman, newman y netman, en ese orden. tagman corre antes
+de que newman declare lo que hay en sus archivos, y deja pasar el código de la
+aplicación que lo usa solo por el nombre. De ahí salen dos restricciones, que
+no alcanzan a las pruebas:
+
+| Restricción | Error | Qué hacer |
+|---|---|---|
+| Un struct que embebe un tipo de `newman_gen.go` no puede usar lo que recibe de él | con `type unit struct{ *newmanScope }`, `u.End(err)` es `u.End undefined (type unit has no field or method End)` (TM001) | usa un campo con nombre: `u.scope.End(err)` funciona |
+| Un campo con tag `validate` no puede tener un tipo que use uno de esos identificadores, ni directamente ni dentro de otro tipo | tagman todavía no sabe qué reglas admite (TM004) | valida ese campo de otra forma, o cambia su tipo |
+
+Fuera de eso, el código de la aplicación puede usar lo que declaran los
+archivos de newman, por ejemplo en un subcomando de `main` que quiere los
+módulos sin el servidor: `newmanStart()` y `newmanClose()`, `newmanInstance`,
+`newmanContainer()`, `newmanBeginScope(ctx, r)` y los constructores de los
+módulos desde structs, como `users.NewUsersController(...)`. Un nombre que se
+les parece y que newman no declara es un error como el del compilador:
+`undefined: newmanOther`, de tagman (TM001) o de netman (NT001).
+
+<Aside type="note">
+Hasta netman v0.4.0, usar esos identificadores fuera de las pruebas era un
+`undefined: newmanStart` (TM001). Desde v0.4.1, tagman se los deja a newman.
+</Aside>
+
+## Nombres reservados
+
+| Nombre | Dónde | Error |
+|---|---|---|
+| `serve`, `newNetmanClient` y los que empiezan con `netman` | el paquete de `main`, también en sus pruebas | [NT005](/netman/referencia/diagnosticos/#nt005) |
+| `NewmanApplication` | el paquete de `main`: la entrada de una app de netman es `serve()` | [NT004](/netman/referencia/diagnosticos/#nt004) |
+| `NewmanScope` | tiene que existir, con `(ctx context.Context, r *http.Request)` | [NT003](/netman/referencia/diagnosticos/#nt003) |
+
+## La petición
+
+| Límite | Qué pasa |
+|---|---|
+| Un parámetro (`path`, `query`, `header`, `cookie`) no puede ser un puntero | es [NT203](/netman/referencia/diagnosticos/#nt203): un parámetro es `string`, `bool`, un entero, un float, un tipo con esos tipos de base o uno con `UnmarshalText`; en query y header, también un slice de ellos |
+| Un `bool` de la query no distingue «no vino» de `false` | sin el parámetro, el campo vale `false` |
+| `Body` no va en `GET` ni `DELETE` | [NT204](/netman/referencia/diagnosticos/#nt204) |
+| Un `UnmarshalText` con otra firma no se llama | netman lee el tipo de base y avisa ([NT207](/netman/referencia/diagnosticos/#nt207)) |
+| Un tipo con `UnmarshalText` sin `MarshalText` | el cliente de pruebas no sabe escribirlo: aviso ([NT206](/netman/referencia/diagnosticos/#nt206)) |
+| El cuerpo tiene un límite | 1 MiB por defecto (`MaxBodyBytes`); uno mayor es un 413 |
+| El puntero de un error del cuerpo que no se puede leer | es el que da `encoding/json`: sin índices de arreglo ni claves de map (`#/items/sku`); el de un error de validación sí es exacto (`#/items/2/sku`) |
+
+En el cuerpo, un puntero sí distingue «no vino» de un valor cero: es como el
+tutorial hace un PATCH parcial.
+
+## Rutas, guards y middlewares
+
+| Límite | Qué pasa |
+|---|---|
+| Una sola firma de handler: `(ctx, In) (Out, error)` | otra es [NT104](/netman/referencia/diagnosticos/#nt104) |
+| `//netman:status` es solo de éxito, de 200 a 299 | los errores ponen su status con un `*netman.Problem` ([NT106](/netman/referencia/diagnosticos/#nt106)) |
+| Una directiva ocupa toda su línea | no lleva un comentario después |
+| Un middleware se construye una sola vez, con el router | un módulo middleware tiene que ser singleton ([NT303](/netman/referencia/diagnosticos/#nt303)); si no se puede construir, `serve()` no arranca |
+| Los parámetros de `NetmanConfig` son singletons | el servidor se configura una sola vez |
+| Un `*netman.Problem` con un status fuera de 400–599 | se responde como un 500 sin detalles |
+| Una función middleware sin exportar | el código generado, en el paquete de `main`, no puede nombrarla ([NT205](/netman/referencia/diagnosticos/#nt205)) |
+
+## OpenAPI
+
+| Límite | Qué pasa |
+|---|---|
+| OpenAPI no tiene `{path...}` ni `{$}` | `/files/{path...}` es el path `/files/{path}`, y `/items/{$}` es `/items/`; dos rutas que así quedan iguales son una sola operación: `openapi.json` describe la última y netman avisa de la otra ([NT107](/netman/referencia/diagnosticos/#nt107)); la app sirve las dos |
+| Un slice o un map `nil` se escribe como `null` | el esquema no lo dice: es `array` u `object` |
+| `openapi.json` es de netman | solo reemplaza el que generó él; otro en su lugar es [NT009](/netman/referencia/diagnosticos/#nt009) |
+| Una regla de un tagman más nuevo | sale en `x-tagman-rules`, como una regla propia |
+
+## Versiones
+
+| Límite | Qué pasa |
+|---|---|
+| El código generado es para el runtime de su versión | después de cambiar la versión de netman, vuelve a generar; `-check` falla si no |
+| netman se prueba con el newman y el tagman de su `go.mod` | no subas newman ni tagman por su cuenta |
+| Mientras la versión sea 0.x | una versión menor puede traer cambios incompatibles |
+
+Ver [Versiones y actualización](/netman/referencia/versiones/).
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Diagnósticos" description="Cada código, con su severidad." href="/netman/referencia/diagnosticos/" />
+  <LinkCard title="netman dev" description="El socket, el apagado y Windows." href="/netman/referencia/dev/" />
+  <LinkCard title="Cómo funciona el generador" description="El orden de tagman, newman y netman." href="/netman/guias/generador/" />
+  <LinkCard title="La petición" description="Los tipos de parámetro y el cuerpo, a fondo." href="/netman/guias/peticion/" />
+</CardGrid>

@@ -1,0 +1,28 @@
+{
+  "requests": [
+    {
+      "id": "listar",
+      "label": "Listar las tareas",
+      "description": "TasksController.List responde las tres tareas de ejemplo que deja Init.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {}
+    },
+    {
+      "id": "metodo-no-permitido",
+      "label": "Un método que la ruta no tiene",
+      "description": "Solo hay GET /tasks: el router de net/http responde 405 y dice qué métodos acepta.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {}
+    },
+    {
+      "id": "hello-ya-no-existe",
+      "label": "La ruta de hello ya no está",
+      "description": "Borramos el paquete hello que escribió netman init.",
+      "method": "GET",
+      "path": "/hello/world",
+      "headers": {}
+    }
+  ]
+}

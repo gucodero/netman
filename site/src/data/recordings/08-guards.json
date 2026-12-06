@@ -1,0 +1,141 @@
+{
+  "step": "08-guards",
+  "requests": [
+    {
+      "id": "listar",
+      "label": "Listar sin token",
+      "description": "Las rutas que solo leen no usan el guard.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {},
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "[{\"id\":2,\"title\":\"Escribir el primer controller\",\"done\":false,\"priority\":\"normal\",\"tags\":[\"netman\",\"go\"]},{\"id\":3,\"title\":\"Comprar café\",\"done\":false,\"priority\":\"low\",\"tags\":[\"casa\"]}]\n"
+      }
+    },
+    {
+      "id": "crear-sin-token",
+      "label": "Crear sin token",
+      "description": "AuthGuard devuelve netman.Unauthorized: el handler no corre y el cuerpo ni se lee.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"title\":\"Proteger las rutas\"}",
+      "response": {
+        "status": 401,
+        "statusText": "Unauthorized",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"send a valid token in the Authorization header\"}\n"
+      }
+    },
+    {
+      "id": "token-desconocido",
+      "label": "Crear con un token que no existe",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer otro-token"
+      },
+      "body": "{\"title\":\"Proteger las rutas\"}",
+      "response": {
+        "status": 401,
+        "statusText": "Unauthorized",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"send a valid token in the Authorization header\"}\n"
+      }
+    },
+    {
+      "id": "lector",
+      "label": "Crear con el token de un lector",
+      "description": "El token es válido, pero su rol no puede escribir: netman.Forbidden.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer luis-token"
+      },
+      "body": "{\"title\":\"Proteger las rutas\"}",
+      "response": {
+        "status": 403,
+        "statusText": "Forbidden",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Forbidden\",\"status\":403,\"detail\":\"a reader cannot change tasks\"}\n"
+      }
+    },
+    {
+      "id": "guard-antes-de-validar",
+      "label": "Un cuerpo inválido sin token",
+      "description": "El guard corre antes de leer y validar In: sin token es un 401, no un 422.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"title\":\"\"}",
+      "response": {
+        "status": 401,
+        "statusText": "Unauthorized",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"send a valid token in the Authorization header\"}\n"
+      }
+    },
+    {
+      "id": "editor",
+      "label": "Crear con el token de un editor",
+      "description": "Allow devuelve nil y la petición sigue: binding, validación y handler.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer ana-token"
+      },
+      "body": "{\"title\":\"Proteger las rutas\",\"priority\":\"high\"}",
+      "response": {
+        "status": 201,
+        "statusText": "Created",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"id\":4,\"title\":\"Proteger las rutas\",\"done\":false,\"priority\":\"high\"}\n"
+      }
+    },
+    {
+      "id": "completar",
+      "label": "Completarla con el mismo token",
+      "method": "PATCH",
+      "path": "/tasks/4",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer ana-token"
+      },
+      "body": "{\"done\":true}",
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"id\":4,\"title\":\"Proteger las rutas\",\"done\":true,\"priority\":\"high\"}\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,264 @@
+---
+title: 'Directivas'
+description: 'Todas las directivas //netman: dónde van, qué hacen, sus reglas y los errores que da el generador cuando están mal.'
+---
+
+import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import Quiz from '../../../components/Quiz.astro';
+
+En esta guía tienes todas las directivas `//netman:`: dónde va cada una, qué
+hace, sus reglas y qué responde el generador cuando una está mal. Al terminar
+sabrás declarar rutas, status, guards, middlewares y prefijos, y describir la
+API para OpenAPI.
+
+## Todas las directivas
+
+Cada directiva va en el comentario de lo que describe, y ocupa toda su línea:
+
+| Directiva | Va sobre | Qué hace |
+|---|---|---|
+| `//netman:get /users/{id}` | un método | ruta del handler: `get`, `post`, `put`, `patch` o `delete`, con un patrón de `net/http` |
+| `//netman:status 201` | un método | status de la respuesta correcta, de 200 a 299 (por defecto 200); con 204 el handler devuelve `struct{}` |
+| `//netman:use AdminGuard Gzip` | un método o el tipo del controller | guards y middlewares, en orden: un nombre del paquete del controller o `pkg.Nombre`; sobre el tipo valen para todas sus rutas |
+| `//netman:prefix /users` | el tipo del controller | se antepone a la ruta de cada handler del controller |
+| `//netman:title Users API` | el paquete de `main` | título de la API en `openapi.json` |
+| `//netman:version 1.2.0` | el paquete de `main` | versión de la API en `openapi.json` |
+| `//netman:openapi /openapi.json` | el paquete de `main` | ruta en la que la aplicación sirve `openapi.json` |
+
+Así se ven las de un controller (prefix, use, rutas y status) en el último
+paso del tutorial; las del paquete de `main` están
+[más abajo](#title-version-y-openapi):
+
+<TutorialCode step="13-produccion" file="tasks/tasks.go" mark={['//netman:']} collapse={['1-14']} />
+
+### Cómo se escriben
+
+- **Sin espacio después de `//`**, como `//go:generate`. Una línea que empieza
+  con `//netman:` es una directiva; el resto de la línea son sus argumentos.
+- **Al final del comentario**, separadas del texto por una línea `//`. Así las
+  deja `gofmt`, y el texto del comentario queda limpio para la descripción de
+  OpenAPI.
+- **En su lugar.** Una directiva que no va donde está, o que netman no tiene,
+  es NT101 con un mensaje que dice dónde va (o cuáles existen).
+
+## Rutas: `get`, `post`, `put`, `patch` y `delete`
+
+Una directiva de ruta convierte un método del controller en un handler. Su
+argumento es **un solo path que empieza con `/`**, con la sintaxis de los
+patrones de `net/http`:
+
+| En el path | Qué es | Ejemplo |
+|---|---|---|
+| un segmento | texto fijo | `/tasks` |
+| `{nombre}` | un segmento variable, que `In` lee con `path:"nombre"` | `/tasks/{id}` |
+| `{nombre...}` | el resto del path, al final | `/files/{path...}` |
+| `{$}` | el final del path | `/items/{$}` |
+
+- **Una ruta por handler.** Un método con dos directivas de ruta es NT101.
+- **Un path inválido** para `net/http` es NT102.
+- **Dos rutas que coinciden con las mismas peticiones** son NT103: `net/http`
+  las rechazaría al arrancar.
+- **Cada `{nombre}` tiene su campo** `path:"nombre"` en `In`, y al revés
+  (NT202). Ver [La petición: In](/netman/guias/peticion/).
+- **El campo `Body` no va en `GET` ni `DELETE`** (NT204).
+- **Agregar o cambiar una ruta pide generar**: la ruta no existe hasta
+  `go generate ./...` (con `netman dev` se genera solo).
+
+<Aside type="note" title="OpenAPI y los wildcards">
+  OpenAPI no tiene `{path...}` ni `{$}`: `/files/{path...}` es el path
+  `/files/{path}`, y `/items/{$}` es `/items/`. Dos rutas que así quedan con el
+  mismo path y el mismo método son una sola operación: `openapi.json` describe
+  la última y netman avisa de la otra con NT107. La app sirve las dos.
+</Aside>
+
+## La firma del handler
+
+Las directivas de un método van en el comentario de un **método exportado con
+receptor puntero**, de firma:
+
+```go
+func (c *X) Nombre(ctx context.Context, in In) (Out, error)
+```
+
+- `X` es el controller: un struct que es módulo de newman (si no, NT105).
+- `In` es un struct, `struct{}` si no lee nada.
+- `Out` se responde como JSON. Si no se puede codificar, la respuesta es un
+  500 con el error en el log.
+- Con otra firma es NT104. Real, con `List(ctx context.Context) ([]Task, error)`:
+
+```
+tasks/tasks.go:48:27: netman: handler List must take (ctx context.Context, in In) (NT104)
+	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
+```
+
+El código generado vive en el paquete de `main`: un tipo de `In` o `Out` que
+no puede nombrar, porque no está exportado, es NT205.
+
+El comentario del handler da el `summary` (su primera oración) y la
+`description` de la operación en `openapi.json`. Ver
+[OpenAPI](/netman/guias/openapi/).
+
+## `//netman:status`
+
+El status de la respuesta correcta, **de 200 a 299**. Sin la directiva es 200.
+
+<TutorialCode step="04-cuerpo" file="tasks/tasks.go" mark={['//netman:status']} collapse={['1-115', '122-174', '183-187']} />
+
+- **Con 204, el handler devuelve `struct{}`** y la respuesta no tiene cuerpo.
+  Real, con `Delete` que devuelve `(Task, error)`:
+
+```
+tasks/tasks.go:179:27: netman: a 204 response has no body: Delete must return (struct{}, error) (NT106)
+```
+
+- **Los errores no van en `//netman:status`**: un error pone su status con un
+  problema, como `netman.NotFound(...)`. Real, con `//netman:status 404`:
+
+```
+tasks/tasks.go:178:1: netman: //netman:status takes one status of success, from 200 to 299, as in //netman:status 201 (NT106)
+	errors set their status with a problem: return netman.NotFound(...)
+```
+
+<RequestPlayground step="04-cuerpo" ids={['crear', 'borrar']} title="201 y 204" />
+
+## `//netman:use`
+
+Guards y middlewares, **en orden**. Cada nombre es:
+
+- un nombre del paquete del controller, como `AuthGuard`, o
+- `pkg.Nombre`, de otro paquete. Para un `pkg.Nombre`, el archivo importa el
+  paquete; si solo lo nombra la directiva, el import va con `_` y se busca por
+  el nombre del paquete.
+
+Lo que nombra puede ser:
+
+| Clase | Qué es |
+|---|---|
+| **Guard** | un módulo de newman con `Allow(ctx, r) error` (`netman.Guard`). Corre dentro del scope de la petición, antes de leer `In` |
+| **Middleware módulo** | un módulo con `Wrap(next http.Handler) http.Handler` (`netman.Wrapper`); tiene que ser singleton (NT303) |
+| **Middleware función** | una función o variable de tipo `func(http.Handler) http.Handler` (`netman.Middleware`): así sirve cualquier middleware estándar |
+
+### Sobre el método o sobre el tipo
+
+Sobre el tipo del controller, `//netman:use` vale para **todas sus rutas**, y
+va **por fuera** de los de cada ruta. En el
+[paso 9](/netman/tutorial/09-middlewares/), `GET /tasks` pasa por
+`NoStoreMiddleware`, después por `AllowAnyOrigin` y después por el handler:
+
+<TutorialCode step="09-middlewares" file="tasks/tasks.go" mark={[19, 36]} collapse={['1-14', '42-112']} />
+
+Un middleware envuelve la petición entera, antes de los guards. El detalle del
+orden, con los middlewares globales de `NetmanConfig`, está en
+[Guards y middlewares](/netman/guias/guards-middlewares/).
+
+### Errores frecuentes
+
+- **Un nombre que no existe** es NT301. Real, con `//netman:use AuthGaurd`:
+
+```
+tasks/tasks.go:67:1: netman: //netman:use AuthGaurd: nothing named AuthGaurd in package tasks or in a package that this file imports (NT301)
+```
+
+- **Algo que no es guard ni middleware** es NT302: por ejemplo, un guard sin su
+  regla en `newman.yaml`, o un `Allow` con otra firma. Real, con
+  `Allow(r *http.Request) error`:
+
+```
+tasks/tasks.go:67:1: netman: AuthGuard has no method Allow(ctx context.Context, r *http.Request) error, of a guard, nor Wrap(next http.Handler) http.Handler, of a middleware (NT302)
+```
+
+- **Una función middleware sin exportar**: el código generado, en el paquete
+  de `main`, no puede nombrarla (NT205). Real, con `allowAnyOrigin`:
+
+```
+tasks/tasks.go:36:1: netman: the generated code cannot name allowAnyOrigin, which is not exported (NT205)
+```
+
+- **`//netman:use` sin nombres** es NT101.
+
+## `//netman:prefix`
+
+Va sobre el tipo del controller y **se antepone a la ruta de cada handler**.
+Es opcional: una ruta también puede ir completa.
+
+| Prefijo | Directiva del método | Ruta |
+|---|---|---|
+| `/users` | `//netman:get /{id}` | `GET /users/{id}` |
+| `/users` | `//netman:get /` | `GET /users` |
+| `/orgs/{org}` | `//netman:get /members` | `GET /orgs/{org}/members` |
+
+El prefijo puede tener wildcards, como `/orgs/{org}`, que los `In` de sus
+rutas leen con `path:"org"`.
+
+En el [paso 10](/netman/tutorial/10-configuracion/), el prefijo quita la
+repetición de `/tasks`. La API no cambia: `openapi.json` queda igual.
+
+<TutorialDiff step="10-configuracion" file="tasks/tasks.go" context={2} />
+
+### Reglas
+
+- **Un solo path**, que **empieza con `/` y no termina con `/`**. Tampoco puede
+  ser `/` solo ni tener `{$}`. Real, con `//netman:prefix tasks`:
+
+```
+tasks/tasks.go:20:1: netman: //netman:prefix takes one path that starts with / and does not end with /, as in //netman:prefix /users (NT101)
+```
+
+- **Un prefijo por controller**: dos son NT101.
+- **Al hacer relativas las rutas, conserva los wildcards.** Real, con `Get` en
+  `//netman:get /` en lugar de `//netman:get /{id}`:
+
+```
+tasks/tasks.go:45:2: netman: field ID has path:"id", and route GET /tasks has no {id} (NT202)
+```
+
+- **Directivas sobre un tipo sin rutas** (un `//netman:prefix` o un
+  `//netman:use` que ninguna ruta toma) son NT101.
+
+<RequestPlayground step="10-configuracion" ids={['listar', 'una-tarea']} title="Las mismas rutas, con prefijo" />
+
+## `title`, `version` y `openapi`
+
+Van en el comentario del **paquete de `main`**, cuyo texto es además la
+descripción de la API:
+
+<TutorialCode step="12-openapi" file="main.go" mark="{5-7}" />
+
+| Directiva | Argumento | Sin ella |
+|---|---|---|
+| `//netman:title Tareas API` | el nombre de la API (puede tener espacios) | el último elemento de la ruta del paquete de `main` |
+| `//netman:version 1.0.0` | una sola versión | `0.0.0` |
+| `//netman:openapi /openapi.json` | un path que empieza con `/`, sin wildcards | la app no sirve el archivo |
+
+- Cada una va **una sola vez**: dos `//netman:title` en el paquete de `main`
+  son NT101.
+- Con `//netman:openapi`, la app responde `GET /openapi.json` con el mismo
+  archivo, que va como constante en `netman_gen.go`. Pasa por los middlewares
+  de `NetmanConfig`, que pueden protegerlo.
+- **Si choca con una ruta, es NT103.** Real, con `//netman:openapi /tasks`:
+
+```
+main.go:7:1: netman: //netman:openapi /tasks conflicts with a route: GET /tasks matches the same requests as GET /tasks (NT103)
+	openapi.json is served at GET /tasks; choose another path
+```
+
+Todo lo que describe `openapi.json` está en [OpenAPI](/netman/guias/openapi/).
+
+<Quiz
+  question="El controller tiene `//netman:prefix /projects/{project}`. ¿Qué ruta sirve un método con `//netman:get /`?"
+  options={['`GET /`', '`GET /projects/{project}/`', '`GET /projects/{project}`', 'Ninguna: es un error']}
+  answer={2}
+  explanation={'Con un prefijo, `//netman:get /` es la ruta del prefijo, sin barra final: `GET /projects/{project}`. Su `In` tiene que leer `{project}` con `path:"project"`.'}
+/>
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Tutorial: tu primer controller" href="/netman/tutorial/02-controller/" description="La primera ruta con //netman:get." />
+  <LinkCard title="Tutorial: configuración y prefijos" href="/netman/tutorial/10-configuracion/" description="//netman:prefix y NetmanConfig." />
+  <LinkCard title="La petición: In" href="/netman/guias/peticion/" description="Los campos path, query, header, cookie y Body." />
+  <LinkCard title="Diagnósticos" href="/netman/referencia/diagnosticos/" description="NT101, NT102, NT103 y los demás códigos." />
+</CardGrid>

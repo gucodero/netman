@@ -1,0 +1,65 @@
+{
+  "step": "13-produccion",
+  "requests": [
+    {
+      "id": "salud",
+      "label": "Preguntar si la app está en pie",
+      "description": "HealthController, en su propio paquete, responde /healthz: lo que consulta un balanceador o Kubernetes.",
+      "method": "GET",
+      "path": "/healthz",
+      "headers": {},
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "content-type": "application/json",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY"
+        },
+        "body": "{\"status\":\"ok\"}\n"
+      }
+    },
+    {
+      "id": "listar",
+      "label": "Listar las tareas",
+      "description": "La app de producción es el binario de go build: el puerto sale de PORT.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {},
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY"
+        },
+        "body": "[{\"id\":2,\"title\":\"Escribir el primer controller\",\"done\":false,\"priority\":\"normal\",\"tags\":[\"netman\",\"go\"]},{\"id\":3,\"title\":\"Comprar café\",\"done\":false,\"priority\":\"low\",\"tags\":[\"casa\"]}]\n"
+      }
+    },
+    {
+      "id": "crear",
+      "label": "Crear una tarea",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer ana-token"
+      },
+      "body": "{\"title\":\"Publicar la API\",\"priority\":\"high\",\"tags\":[\"netman\"]}",
+      "response": {
+        "status": 201,
+        "statusText": "Created",
+        "headers": {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY"
+        },
+        "body": "{\"id\":4,\"title\":\"Publicar la API\",\"done\":false,\"priority\":\"high\",\"tags\":[\"netman\"]}\n"
+      }
+    }
+  ]
+}

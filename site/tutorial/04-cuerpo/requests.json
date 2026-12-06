@@ -1,0 +1,72 @@
+{
+  "requests": [
+    {
+      "id": "crear",
+      "label": "Crear una tarea",
+      "description": "El JSON llega al campo Body. //netman:status 201 cambia el status de la respuesta.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"title\":\"Leer la guía de netman\",\"tags\":[\"netman\"]}"
+    },
+    {
+      "id": "completar",
+      "label": "Completar la tarea nueva",
+      "description": "PATCH con solo done: los demás campos del cuerpo quedan en nil y la tarea los conserva.",
+      "method": "PATCH",
+      "path": "/tasks/4",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"done\":true}"
+    },
+    {
+      "id": "completadas",
+      "label": "Listar las completadas",
+      "description": "La tarea 4 ya aparece con las completadas: el controller guarda el estado entre peticiones.",
+      "method": "GET",
+      "path": "/tasks?done=true",
+      "headers": {}
+    },
+    {
+      "id": "borrar",
+      "label": "Borrar la tarea 3",
+      "description": "Con //netman:status 204 el handler devuelve struct{} y la respuesta no tiene cuerpo.",
+      "method": "DELETE",
+      "path": "/tasks/3",
+      "headers": {}
+    },
+    {
+      "id": "borrar-otra-vez",
+      "label": "Borrarla otra vez",
+      "method": "DELETE",
+      "path": "/tasks/3",
+      "headers": {}
+    },
+    {
+      "id": "no-es-json",
+      "label": "Un cuerpo que no es JSON",
+      "description": "Con un Content-Type que no es JSON, netman responde 415 sin leer el cuerpo.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "text/plain" },
+      "body": "Leer la guía"
+    },
+    {
+      "id": "campo-desconocido",
+      "label": "Un campo que la tarea no tiene",
+      "description": "El JSON es estricto: un campo desconocido es un 400 que lo nombra.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"titel\":\"Leer la guía\"}"
+    },
+    {
+      "id": "tipo-incorrecto",
+      "label": "Un valor del tipo equivocado",
+      "description": "done es un bool: \"yes\" es un 400 que dice dónde está el error.",
+      "method": "PATCH",
+      "path": "/tasks/2",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"done\":\"yes\"}"
+    }
+  ]
+}

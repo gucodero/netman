@@ -1,0 +1,402 @@
+---
+title: 'Runtime (paquete netman)'
+description: 'Lo que exporta el paquete netman: errores, Config, Guard, Middleware, el servidor y la API del código generado.'
+---
+
+import { Aside, Tabs, TabItem, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+
+El paquete `github.com/gucodero/netman` es lo que usan tus handlers y el
+código generado. Esta página lista toda su API pública, con los valores por
+defecto y para quién es cada pieza.
+
+```go
+import "github.com/gucodero/netman"
+```
+
+Solo depende de la librería estándar y del runtime de tagman: las
+dependencias del generador no llegan a tu binario.
+
+## Resumen
+
+| Identificador | Clase | Para |
+|---|---|---|
+| [`Problem`](#problem) | tipo | aplicación |
+| [`NotFound`, `BadRequest`, `Unauthorized`, `Forbidden`, `Conflict`, `Unprocessable`, `TooManyRequests`, `NewProblem`](#constructores) | funciones | aplicación |
+| [`InvalidParam`](#invalidparam) | tipo | aplicación (lo trae un `Problem` de 400 o 422) |
+| [`Config`](#config) | tipo | aplicación (`NetmanConfig`) |
+| [`Guard`](#guard) | interfaz | aplicación |
+| [`Wrapper`](#wrapper) | interfaz | aplicación |
+| [`Middleware`](#middleware) | tipo función | aplicación |
+| [`RequestID`](#requestid) | función | aplicación |
+| [`Handler`](#handler) | función | pruebas, otros servidores y código generado |
+| [`Serve`](#serve) | función | otros programas |
+| [`WriteError`](#writeerror) | función | middlewares y código generado |
+| [`WriteJSON`](#writejson) | función | utilidad |
+| [`ListenerEnv`, `ParentEnv`](#el-socket-de-netman-dev) | constantes | `netman dev` |
+| [`Param`, `Invalid`, `BadParam`, `DecodeJSON`, `Respond`, `Main`](#api-del-código-generado) | tipo y funciones | **solo** el código generado |
+
+## Errores
+
+Un handler devuelve un `*netman.Problem` para un error que el cliente debe
+ver. Se responde en RFC 9457, con `Content-Type: application/problem+json` y
+`X-Content-Type-Options: nosniff`:
+
+```json
+{"type":"about:blank","title":"Not Found","status":404,"detail":"user 7 does not exist"}
+```
+
+Cualquier otro error es un 500 sin detalles para el cliente, con el error en
+el log:
+
+```json
+{"type":"about:blank","title":"Internal Server Error","status":500}
+```
+
+### `Problem`
+
+```go
+type Problem struct {
+	Status int
+	Type   string
+	Title  string
+	Detail string
+	Errors []InvalidParam
+	Cause  error
+}
+```
+
+| Campo | JSON | Por defecto | Qué es |
+|---|---|---|---|
+| `Status` | `status` | — | el status HTTP, de 400 a 599; con cualquier otro, o sin él, la respuesta es un 500 |
+| `Type` | `type` | `"about:blank"` | una URI que identifica la clase de problema |
+| `Title` | `title` | el texto del status (`"Not Found"`) | resumen corto de la clase de problema |
+| `Detail` | `detail` | se omite si está vacío | qué pasó esta vez, para el cliente |
+| `Errors` | `errors` | se omite si está vacío | las partes de la petición que no valen, para un 400 o un 422 |
+| `Cause` | — | — | el error detrás del problema: va al log, nunca al cliente |
+
+| Método | Qué hace |
+|---|---|
+| `(*Problem) Error() string` | `"404 Not Found: user 7 does not exist"`, con `": " + causa` si hay `Cause` |
+| `(*Problem) Unwrap() error` | devuelve `Cause`, para `errors.Is` y `errors.As` |
+| `(*Problem) WithCause(cause error) *Problem` | una **copia** del problema con la causa |
+| `(Problem) MarshalJSON() ([]byte, error)` | el cuerpo de la respuesta; con receptor valor, para que un `Problem` en un slice o un map se escriba igual, sin `Cause` |
+
+### Constructores
+
+Todos reciben `format` y `args`, como `fmt.Sprintf`, para `Detail`, y
+devuelven un `*Problem`.
+
+| Función | Status |
+|---|---|
+| `BadRequest(format, args...)` | 400: la petición está mal formada |
+| `Unauthorized(format, args...)` | 401: la petición no trae credenciales válidas |
+| `Forbidden(format, args...)` | 403: las credenciales no permiten la petición |
+| `NotFound(format, args...)` | 404: lo que nombra la petición no existe |
+| `Conflict(format, args...)` | 409: choca con el estado actual, como un duplicado |
+| `Unprocessable(format, args...)` | 422: bien formada, pero su contenido no vale, más allá de lo que revisan los tags `validate` |
+| `TooManyRequests(format, args...)` | 429: el cliente mandó demasiadas peticiones |
+| `NewProblem(status, format, args...)` | el status que se le dé |
+
+El tutorial usa los dos estilos: `netman.Conflict(...)` con una causa, y un
+`*netman.Problem` propio con `Type` y `Title`:
+
+<TutorialCode step="07-servicios" file="tasks/service.go" collapse="1-100" mark="{106,113-120}" />
+
+### La causa y el log
+
+- La causa queda en la línea de log de la petición, en el atributo `err`.
+- Un 4xx con causa sigue en nivel `INFO`, y de su error el log toma hasta
+  1 KiB, porque puede citar lo que mandó el cliente.
+- Un 5xx, o cualquier error que no es un `*Problem`, va en nivel `ERROR`, con
+  el error completo.
+
+```
+2026/12/06 10:44:35 INFO request method=POST path=/tasks status=409 duration=402.333µs bytes=113 id=ac28e7a161986c117a8c37aad8e2b005 err="409 Conflict: a task titled \"Comprar café\" already exists: task 3 has title \"Comprar café\": title taken"
+```
+
+### `InvalidParam`
+
+Una parte de la petición que no vale: un campo del cuerpo JSON, en
+`Pointer`, o un parámetro de path, query, cabeceras o cookies, llamado
+`Name`.
+
+| Campo | JSON | Qué es |
+|---|---|---|
+| `In` | `in` | `"body"`, `"path"`, `"query"`, `"header"` o `"cookie"` |
+| `Name` | `name` (opcional) | el nombre del parámetro |
+| `Pointer` | `pointer` (opcional) | en el cuerpo, un JSON Pointer: `"#/items/2/sku"`, o `"#"` para el cuerpo entero |
+| `Rule` | `rule` (opcional) | la regla de tagman que falló |
+| `Params` | `params` (opcional) | los parámetros de la regla |
+| `Detail` | `detail` | qué está mal |
+
+El `Pointer` es exacto para un valor que no pasa su validación. Para uno que
+no se puede leer es el que da `encoding/json`, sin índices de arreglo ni
+claves de map (`"#/items/sku"`), y para un campo que la petición no acepta,
+solo su nombre (`"#/sku"`).
+
+## Servidor
+
+### `Config`
+
+El valor cero de `Config` sirve en `:8080`, o en el puerto de `$PORT`, con
+estos valores por defecto. En el límite y en los timeouts, **0 es el valor por
+defecto y un negativo es ninguno**.
+
+| Campo | Tipo | Con 0 o vacío | Con un negativo |
+|---|---|---|---|
+| `Addr` | `string` | `":$PORT"`, o `":8080"` sin `$PORT` | — |
+| `MaxBodyBytes` | `int64` | 1 MiB; uno mayor es un 413 | sin límite |
+| `ReadHeaderTimeout` | `time.Duration` | 5 s | sin timeout |
+| `ReadTimeout` | `time.Duration` | 30 s | sin timeout |
+| `WriteTimeout` | `time.Duration` | 30 s | sin timeout |
+| `IdleTimeout` | `time.Duration` | 2 min | sin timeout |
+| `ShutdownTimeout` | `time.Duration` | 10 s: lo que espera a las peticiones en curso al apagarse | espera sin plazo |
+| `Logger` | `*slog.Logger` | `slog.Default()` | — |
+| `Middlewares` | `[]Middleware` | ninguno | — |
+
+- `Middlewares` envuelve todas las rutas, el primero por fuera, dentro del
+  request ID, del log y del recover de `Handler`, y por fuera de los
+  middlewares de cada controller y de cada ruta.
+- Con `netman dev`, el servidor atiende en el socket heredado y `Addr` no se
+  usa.
+
+La app pone su `Config` declarando `NetmanConfig` en el paquete de `main`. Lo
+que no pone queda con el valor por defecto:
+
+<TutorialCode step="10-configuracion" file="config.go" mark="{36-41}" />
+
+Más en [Servidor y NetmanConfig](/netman/guias/configuracion/).
+
+### `Handler`
+
+```go
+func Handler(cfg Config, h http.Handler) http.Handler
+```
+
+Envuelve `h` con lo que atraviesa cada petición de netman, del más externo al
+más interno:
+
+1. el request ID (`X-Request-ID` en la respuesta);
+2. la línea de log de la petición;
+3. el recover de un panic, que responde un 500;
+4. el límite del cuerpo (`MaxBodyBytes`);
+5. `cfg.Middlewares`.
+
+`Serve` lo aplica. Está exportado para las pruebas y para otros servidores:
+`netman.Handler(netman.Config{}, netmanHandler())`. El tutorial lo usa para
+ver las cabeceras de los middlewares:
+
+<TutorialCode step="11-pruebas" file="main_test.go" collapse={['1-153']} mark="{157-161}" />
+
+Si el panic llega con la respuesta ya empezada, no puede ser un 500: el log lo
+registra como `ERROR` con el status que se mandó, y `Handler` hace panic con
+`http.ErrAbortHandler`, así que el servidor corta la conexión, para que el
+cliente no tome por completa una respuesta a medias.
+
+El `http.ResponseWriter` que reciben los middlewares y los handlers
+implementa `http.Flusher` y `FlushError`.
+
+### La línea de log
+
+Una por petición, con el mensaje `request`:
+
+| Atributo | Qué trae |
+|---|---|
+| `method`, `path` | el método y el path |
+| `status` | el status de la respuesta |
+| `duration` | lo que tardó |
+| `bytes` | los bytes del cuerpo de la respuesta |
+| `id` | el request ID |
+| `err` | el error de un 5xx, o la causa de un problema; solo si hay |
+
+| Nivel | Cuándo |
+|---|---|
+| `INFO` | toda petición, también un 4xx con causa |
+| `ERROR` | un 5xx: un error que no es un `*Problem`, un `Problem` de 5xx o con un status fuera de 400–599, un panic |
+
+### `RequestID`
+
+```go
+func RequestID(ctx context.Context) string
+```
+
+Devuelve el ID de la petición de `ctx`. Es el `X-Request-ID` que mandó el
+cliente si es seguro (hasta 128 bytes, de ASCII visible y sin espacios), o
+uno nuevo, de 16 bytes aleatorios en hexadecimal. La respuesta lo lleva en la
+misma cabecera. Es `""` fuera de una petición que pasó por `Handler`.
+
+### `Serve`
+
+```go
+func Serve(ctx context.Context, cfg Config, h http.Handler) error
+```
+
+Escucha en `cfg.Addr`, o en el socket de `netman dev`, y sirve `h`
+envuelto por `Handler` hasta que `ctx` termina. Entonces deja de aceptar
+peticiones y espera hasta `cfg.ShutdownTimeout` a las que están en curso:
+devuelve un error si no terminaron. `serve()`, el generado, usa `Main`, que
+llama a `Serve`.
+
+## Guards y middlewares
+
+### `Guard`
+
+```go
+type Guard interface {
+	Allow(ctx context.Context, r *http.Request) error
+}
+```
+
+Decide si una petición llega al handler. Se usa con `//netman:use`; netman lo
+construye como módulo de newman, así que puede depender de services. Corre
+dentro del scope de la petición, antes de leer `In`. `Allow` devuelve `nil`
+para dejar pasar, o el error con el que responder, normalmente
+`Unauthorized` o `Forbidden`.
+
+<TutorialCode step="08-guards" file="tasks/guard.go" mark="{26-36}" />
+
+### `Wrapper`
+
+```go
+type Wrapper interface {
+	Wrap(next http.Handler) http.Handler
+}
+```
+
+Un middleware que es un módulo de newman, así que puede depender de
+services. netman lo construye una sola vez, al armar el router: tiene que ser
+singleton ([NT303](/netman/referencia/diagnosticos/#nt303)). `Wrap` corre una
+vez por ruta, y el handler que devuelve, en cada petición. En
+`Config.Middlewares` entra como su método: `m.Wrap`.
+
+### `Middleware`
+
+```go
+type Middleware func(http.Handler) http.Handler
+```
+
+Envuelve un handler: corre código antes y después de las peticiones que le
+llegan, o las responde él. Una función o variable de este tipo va en
+`//netman:use`, como un `Wrapper`, y en `Config.Middlewares`. Así sirve
+cualquier middleware estándar de Go.
+
+<TutorialCode step="09-middlewares" file="tasks/middleware.go" />
+
+### `WriteError`
+
+```go
+func WriteError(w http.ResponseWriter, r *http.Request, err error)
+```
+
+Escribe `err` como un problema: un `*Problem` con su status, y cualquier otro
+error, o un `Problem` con un status fuera de 400–599, como un 500 sin
+detalles. Registra el error en el log como se explica en
+[La causa y el log](#la-causa-y-el-log). Lo llama el código generado, y sirve
+para que un middleware responda con un problema propio:
+
+```go
+// RequireAccept responde 406 a quien pide HTML.
+func RequireAccept(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") == "text/html" {
+			netman.WriteError(w, r, &netman.Problem{
+				Status: http.StatusNotAcceptable,
+				Detail: "this API answers JSON",
+			})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+```
+
+```json
+{"type":"about:blank","title":"Not Acceptable","status":406,"detail":"this API answers JSON"}
+```
+
+### `WriteJSON`
+
+```go
+func WriteJSON(w http.ResponseWriter, status int, v any) error
+```
+
+Escribe `v` como el cuerpo JSON de una respuesta con `status` y
+`Content-Type: application/json`. Devuelve el error de codificar `v`, antes de
+escribir nada, o el de escribir la respuesta, después de mandar el status. No
+los maneja: `Respond` sí.
+
+## El socket de `netman dev`
+
+| Constante | Valor | Qué es |
+|---|---|---|
+| `ListenerEnv` | `"NETMAN_LISTENER_FD"` | el número de un descriptor abierto: el socket que `netman dev` pasa a la app |
+| `ParentEnv` | `"NETMAN_PARENT_FD"` | el número de un descriptor abierto: el extremo de lectura de un pipe que `netman dev` mantiene abierto y en el que nunca escribe |
+
+- Con `NETMAN_LISTENER_FD`, `Serve` atiende en ese socket en lugar de
+  `cfg.Addr`, para que las peticiones esperen mientras el proceso se
+  reinicia. La primera llamada a `Serve` toma el socket, cierra ese
+  descriptor y borra la variable, para que los procesos que arranca la app no
+  la vean: una llamada posterior escucha en su `cfg.Addr`.
+- Con `NETMAN_PARENT_FD`, `Serve` se apaga, como si su contexto terminara,
+  cuando el pipe se cierra: cuando `netman dev` termina, también si lo matan
+  sin que pueda detener la app. Así la app no se queda con el socket.
+- Un valor que no es un descriptor (un número menor que 3, o no un número) es
+  un error de `Serve`.
+
+Las pone `netman dev`: no hace falta ponerlas a mano. Ver
+[netman dev](/netman/referencia/dev/#el-socket-y-el-apagado).
+
+## API del código generado
+
+<Aside type="caution" title="No es para tu aplicación">
+`Param`, `Invalid`, `BadParam`, `DecodeJSON`, `Respond` y `Main` están
+exportados porque los llama `netman_gen.go`. El código generado y el runtime
+son de la misma versión del módulo: lo que reciben o hacen puede cambiar de
+una versión a otra junto con el código que los llama. Después de cambiar la
+versión de netman en `go.mod`, vuelve a generar con `go generate ./...`;
+`netman -check` falla si `netman_gen.go` no es el que genera esa versión.
+</Aside>
+
+| Identificador | Firma | Qué hace |
+|---|---|---|
+| `Param` | `struct{ Field, In, Name string }` | de dónde viene un campo de `In`: el campo `Field` en las rutas de tagman (su nombre JSON, o su nombre Go sin él), leído en `In` (body, path, query, header o cookie) como `Name` |
+| `Invalid` | `func(err error, params []Param) error` | convierte el error de `Validate` en un 422 con un `InvalidParam` por campo; un error que no viene de tagman lo devuelve tal cual |
+| `BadParam` | `func(in, name, want string) *Problem` | el 400 de un parámetro que no se puede leer; `want` dice qué tiene que ser, como `"must be an integer"` |
+| `DecodeJSON` | `func(r *http.Request, v any) error` | lee el cuerpo en `v`, estricto (ver abajo) |
+| `Respond` | `func(w http.ResponseWriter, r *http.Request, status int, v any)` | escribe `v` como JSON, como `WriteJSON`, y maneja sus errores |
+| `Main` | `func(cfg Config, h http.Handler) int` | sirve `h` hasta SIGINT o SIGTERM y devuelve el código de salida; `serve()` lo devuelve desde `main` |
+
+### `DecodeJSON`
+
+| Caso | Respuesta |
+|---|---|
+| `Content-Type` que no es `application/json` ni termina en `+json` | 415: `the body must be JSON, with Content-Type application/json` |
+| sin `Content-Type` | se lee como JSON |
+| un cuerpo mayor que `MaxBodyBytes` | 413 |
+| JSON mal formado | 400 |
+| más de un valor | 400: `the body must hold one JSON value` |
+| un campo que `v` no tiene | 400, con el nombre del campo en `pointer` |
+| un valor del tipo equivocado | 400, con su `pointer` |
+| un valor que su tipo no sabe leer (su `UnmarshalJSON` o `UnmarshalText` falla) | 400 |
+
+### `Respond`
+
+- Si `v` no se puede codificar (un `NaN`, un `MarshalJSON` que falla), la
+  respuesta es el 500 de `WriteError`, con el error en el log.
+- Si la respuesta no se puede escribir, como cuando el cliente se fue, el log
+  lo registra sin cambiar el nivel de la línea.
+
+### `Main`
+
+Si `Serve` devuelve un error, `Main` lo registra (`netman: the server
+stopped`) y devuelve 1; si no, 0.
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Errores" description="Problem, WithCause y los 500 sin detalles, a fondo." href="/netman/guias/errores/" />
+  <LinkCard title="Guards y middlewares" description="Guard, Wrapper y Middleware con //netman:use." href="/netman/guias/guards-middlewares/" />
+  <LinkCard title="Configuración" description="NetmanConfig y los valores de Config." href="/netman/guias/configuracion/" />
+  <LinkCard title="Tutorial: errores" description="netman.NotFound, Conflict y un Problem propio en la app de tareas." href="/netman/tutorial/06-errores/" />
+</CardGrid>

@@ -1,0 +1,142 @@
+---
+/**
+ * <Terminal commands={['netman dev']} output="netman: listening on :8080" title="app" />
+ *
+ * Un bloque de terminal: los comandos con su prompt, un botón para copiarlos
+ * (sin el prompt) y, si se da, la salida.
+ *
+ * Props:
+ * - commands: string | string[]  uno o varios comandos; cada uno es una línea.
+ * - output?: string              lo que imprime (texto tal cual).
+ * - title?: string               título de la ventana (por defecto, "Terminal").
+ * - prompt?: string              el prompt (por defecto, "$").
+ */
+interface Props {
+	commands: string | string[];
+	output?: string;
+	title?: string;
+	prompt?: string;
+}
+
+const { output, title = 'Terminal', prompt = '$' } = Astro.props;
+const commands = Array.isArray(Astro.props.commands) ? Astro.props.commands : [Astro.props.commands];
+if (commands.length === 0) throw new Error('[Terminal] commands está vacío.');
+const copyText = commands.join('\n');
+---
+
+<figure class="nm-terminal not-content nm-ui">
+	<figcaption class="nm-term-bar">
+		<span class="nm-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+		<span class="nm-term-title">{title}</span>
+		<button
+			type="button"
+			class="nm-term-copy"
+			data-nm-copy={copyText}
+			aria-label={commands.length > 1 ? 'Copiar los comandos' : 'Copiar el comando'}
+		>
+			<svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14">
+				<path
+					fill="currentColor"
+					d="M8 3h9a2 2 0 0 1 2 2v11h-2V5H8V3Zm-3 4h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm0 2v10h9V9H5Z"
+				></path>
+			</svg>
+			<span data-nm-copy-label>Copiar</span>
+		</button>
+	</figcaption>
+	<pre class="nm-term-body" tabindex="0">{commands.map((c) => <span class="nm-term-line"><span class="nm-term-prompt" aria-hidden="true">{prompt} </span><span class="nm-term-cmd">{c}</span>{'\n'}</span>)}{output && <span class="nm-term-output">{output.replace(/\n+$/, '')}</span>}</pre>
+</figure>
+
+<script>
+	import { installCopyButtons } from '../scripts/copy';
+	installCopyButtons();
+</script>
+
+<style>
+	.nm-terminal {
+		margin: 1.5rem 0;
+		border-radius: 0.75rem;
+		overflow: hidden;
+		border: 1px solid var(--nm-border);
+		background: #0d1117;
+		box-shadow: 0 18px 40px -24px rgb(0 0 0 / 0.6);
+	}
+	:global([data-theme='light']) .nm-terminal {
+		background: #10142a;
+		border-color: #2a3050;
+	}
+	.nm-term-bar {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.5rem 0.75rem;
+		background: #161b22;
+		border-bottom: 1px solid #262c36;
+	}
+	:global([data-theme='light']) .nm-term-bar {
+		background: #181d36;
+		border-bottom-color: #2a3050;
+	}
+	.nm-term-dots {
+		display: inline-flex;
+		gap: 0.35rem;
+	}
+	.nm-term-dots i {
+		inline-size: 0.7rem;
+		block-size: 0.7rem;
+		border-radius: 50%;
+		background: #ff5f57;
+	}
+	.nm-term-dots i:nth-child(2) {
+		background: #febc2e;
+	}
+	.nm-term-dots i:nth-child(3) {
+		background: #28c840;
+	}
+	.nm-term-title {
+		flex: 1;
+		font-size: var(--sl-text-xs);
+		color: #aab1d6;
+		font-family: var(--__sl-font-mono);
+	}
+	.nm-term-copy {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		font: inherit;
+		font-size: var(--sl-text-2xs);
+		font-weight: 600;
+		color: #d5d9f0;
+		background: rgb(255 255 255 / 0.06);
+		border: 1px solid rgb(255 255 255 / 0.14);
+		border-radius: 0.4rem;
+		padding: 0.25rem 0.55rem;
+		cursor: pointer;
+	}
+	.nm-term-copy:hover {
+		border-color: #9a86ff;
+	}
+	.nm-term-copy[data-copied] {
+		color: #4ade80;
+		border-color: #4ade80;
+	}
+	.nm-term-body {
+		margin: 0;
+		padding: 0.9rem 1rem;
+		overflow-x: auto;
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-sm);
+		line-height: 1.65;
+		color: #e8eaf6;
+		white-space: pre;
+	}
+	.nm-term-prompt {
+		color: #79d0e6;
+		user-select: none;
+	}
+	.nm-term-cmd {
+		color: #ffffff;
+	}
+	.nm-term-output {
+		color: #aab1d6;
+	}
+</style>

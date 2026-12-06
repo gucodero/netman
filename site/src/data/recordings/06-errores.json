@@ -1,0 +1,110 @@
+{
+  "step": "06-errores",
+  "requests": [
+    {
+      "id": "titulo-duplicado",
+      "label": "Crear una tarea con un título que ya existe",
+      "description": "netman.Conflict da un 409. La causa, que dice qué tarea tiene el título, va con WithCause: queda en el log y no llega al cliente.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"title\":\"Comprar café\"}",
+      "response": {
+        "status": 409,
+        "statusText": "Conflict",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Conflict\",\"status\":409,\"detail\":\"a task titled \\\"Comprar café\\\" already exists\"}\n"
+      }
+    },
+    {
+      "id": "renombrar-duplicado",
+      "label": "Renombrar con un título que ya existe",
+      "description": "Update pasa por el mismo save, y su error se convierte igual.",
+      "method": "PATCH",
+      "path": "/tasks/2",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"title\":\"Instalar netman\"}",
+      "response": {
+        "status": 409,
+        "statusText": "Conflict",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Conflict\",\"status\":409,\"detail\":\"a task titled \\\"Instalar netman\\\" already exists\"}\n"
+      }
+    },
+    {
+      "id": "borrar-pendiente",
+      "label": "Borrar una tarea pendiente",
+      "description": "Un *netman.Problem propio: su Type y su Title distinguen este 409 de los demás.",
+      "method": "DELETE",
+      "path": "/tasks/3",
+      "headers": {},
+      "response": {
+        "status": 409,
+        "statusText": "Conflict",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"https://example.com/problems/task-not-done\",\"title\":\"Task not done\",\"status\":409,\"detail\":\"task 3 is not done; complete it before deleting it\"}\n"
+      }
+    },
+    {
+      "id": "completar",
+      "label": "Completarla",
+      "method": "PATCH",
+      "path": "/tasks/3",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"done\":true}",
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"id\":3,\"title\":\"Comprar café\",\"done\":true,\"priority\":\"low\",\"tags\":[\"casa\"]}\n"
+      }
+    },
+    {
+      "id": "borrar",
+      "label": "Borrarla ahora",
+      "method": "DELETE",
+      "path": "/tasks/3",
+      "headers": {},
+      "response": {
+        "status": 204,
+        "statusText": "No Content",
+        "headers": {},
+        "body": ""
+      }
+    },
+    {
+      "id": "ya-no-existe",
+      "label": "Pedir la tarea borrada",
+      "description": "netman.NotFound, como desde el paso 3.",
+      "method": "GET",
+      "path": "/tasks/3",
+      "headers": {},
+      "response": {
+        "status": 404,
+        "statusText": "Not Found",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"detail\":\"task 3 does not exist\"}\n"
+      }
+    }
+  ]
+}

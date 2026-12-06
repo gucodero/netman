@@ -1,0 +1,30 @@
+# CI de la app: en su repositorio va en .github/workflows/ci.yml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: gofmt -l .
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      # Falla si un archivo generado (netman_gen.go, openapi.json...) no es
+      # el que genera el código: alguien cambió una ruta y no corrió
+      # go generate ./...
+      - name: netman -check
+        run: go run github.com/gucodero/netman/cmd/netman -check ./...
+      - name: go vet ./...
+        run: go vet ./...
+      - name: go test ./...
+        run: go test ./...

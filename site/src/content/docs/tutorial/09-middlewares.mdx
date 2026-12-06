@@ -1,0 +1,297 @@
+---
+title: 'Middlewares'
+description: 'Agrega cabeceras a las respuestas con un middleware que es un módulo y otro que es una función, y aprende en qué orden corre cada pieza de una ruta.'
+sidebar:
+  label: '9. Middlewares'
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import StepFiles from '../../../components/StepFiles.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import StepProgress from '../../../components/StepProgress.astro';
+import Quiz from '../../../components/Quiz.astro';
+import Terminal from '../../../components/Terminal.astro';
+import Checkpoint from '../../../components/Checkpoint.astro';
+import NextStep from '../../../components/NextStep.astro';
+
+Tu API ya protege las rutas que escriben con un guard. Ahora vas a hacer que
+todas sus respuestas digan que no se guardan en caché, y que las rutas que
+leen se puedan consultar desde cualquier sitio web. Eso es trabajo de un
+middleware.
+
+En este paso vas a:
+
+- escribir un middleware que es un **módulo de newman**, con un método `Wrap`;
+- usar una **función** `func(http.Handler) http.Handler` como middleware;
+- ponerlos en todas las rutas de un controller y en rutas sueltas con
+  `//netman:use`;
+- entender el **orden**: middlewares, guards, `In` y handler.
+
+## Qué es un middleware
+
+Un guard decide si una petición pasa o no. Un middleware **envuelve** la
+petición: corre código antes y después del handler, y puede cambiar la
+respuesta, por ejemplo agregándole cabeceras.
+
+netman acepta dos formas, y las dos van en `//netman:use`, como los guards:
+
+- **Un módulo con `Wrap(next http.Handler) http.Handler`** (`netman.Wrapper`):
+  un struct con el sufijo `Middleware`. Como cualquier módulo de newman, puede
+  depender de services.
+- **Una función o variable de tipo `func(http.Handler) http.Handler`**
+  (`netman.Middleware`). Así sirve cualquier middleware estándar de Go.
+
+En este paso usas una de cada una:
+
+| Middleware | Forma | Cabecera que pone | Dónde va |
+|---|---|---|---|
+| `NoStoreMiddleware` | módulo con `Wrap` | `Cache-Control: no-store` | todas las rutas de `TasksController` |
+| `AllowAnyOrigin` | función | `Access-Control-Allow-Origin: *` | solo `List` y `Get` |
+
+La guía [Guards y middlewares](/netman/guias/guards-middlewares/) cuenta
+todo sobre los dos.
+
+<StepFiles step="09-middlewares" />
+
+## Escribe los middlewares
+
+<Steps>
+
+1. **Activa la regla de los middlewares en `newman.yaml`.**
+
+   `netman init` dejó la regla `*Middleware` comentada. Descoméntala, como
+   hiciste con la de `*Guard` en el paso anterior:
+
+   <TutorialDiff step="09-middlewares" file="newman.yaml" context={2} />
+
+   Con esta regla, newman registra como módulo cada struct cuyo nombre
+   termina en `Middleware`. Sin ella, netman no sabe qué es
+   `NoStoreMiddleware` y lo rechaza (lo verás en
+   [Errores frecuentes](#errores-frecuentes)).
+
+2. **Crea `tasks/middleware.go` con los dos middlewares.**
+
+   <TutorialCode step="09-middlewares" file="tasks/middleware.go" mark={['9-17', '22-27']} />
+
+   - `NoStoreMiddleware` es un struct vacío: no tiene dependencias, así que
+     newman lo crea una sola vez (singleton).
+   - `Wrap` recibe `next`, lo que viene después (otro middleware, o la ruta), y
+     devuelve el handler que lo envuelve. Ese handler pone la cabecera y llama
+     a `next.ServeHTTP`. La cabecera va **antes** de llamar a `next`, porque
+     las cabeceras se envían cuando el handler empieza a escribir la
+     respuesta.
+   - `AllowAnyOrigin` es una función con la misma forma que `Wrap`, pero sin
+     receptor: es un `netman.Middleware`. No hace falta ninguna regla de
+     `newman.yaml` para usarla, porque no es un módulo.
+   - Está **exportada**: el código generado vive en el paquete de `main` y
+     tiene que poder nombrarla.
+
+3. **Úsalos en `tasks/tasks.go`.**
+
+   <TutorialDiff step="09-middlewares" file="tasks/tasks.go" context={3} />
+
+   - `//netman:use NoStoreMiddleware` va en el comentario del **tipo**
+     `TasksController`: vale para todas sus rutas.
+   - `//netman:use AllowAnyOrigin` va en el comentario de `List` y de `Get`:
+     vale solo para esas dos. Las rutas que escriben no lo llevan.
+   - El nombre es uno del paquete del controller, como aquí, o `pkg.Nombre`
+     para uno de otro paquete.
+
+</Steps>
+
+## En qué orden corre cada pieza
+
+Una ruta de netman pasa siempre por sus piezas en el mismo orden:
+
+```text
+GET /tasks
+└─ NoStoreMiddleware      middleware del controller (por fuera)
+   └─ AllowAnyOrigin      middleware de la ruta (por dentro)
+      └─ guards           en el scope de la petición
+         └─ In            se lee y se valida
+            └─ List       el handler
+```
+
+Hay dos reglas:
+
+- **Los middlewares del controller van por fuera de los de la ruta.** `GET /tasks`
+  pasa primero por `NoStoreMiddleware`, después por `AllowAnyOrigin` y después
+  por el handler.
+- **Un middleware envuelve la petición entera, antes de los guards.** Si el
+  guard responde un 401, la respuesta también pasa por los middlewares, y
+  lleva `Cache-Control: no-store`.
+
+Lo puedes ver en el router que genera netman, en `netman_gen.go`:
+
+<TutorialCode
+  step="09-middlewares"
+  file="netman_gen.go"
+  collapse={['1-68', '84-303']}
+  mark={['73-76', '77-81']}
+/>
+
+- `newmanInstance.noStoreMiddleware()` construye `NoStoreMiddleware` **una
+  sola vez**, al armar el router. Por eso un módulo middleware tiene que ser
+  singleton: no puede depender de algo de la petición (NT303). Si no se
+  puede construir, `serve()` no arranca.
+- `mw0.Wrap(tasks.AllowAnyOrigin(...))`: el del controller envuelve al de la
+  ruta, que envuelve al handler.
+- `POST /tasks` solo lleva `mw0.Wrap(...)`: sus guards corren dentro del
+  handler, más adentro.
+
+<Aside type="tip" title="¿Guard o middleware?">
+  Usa un **guard** para decidir si la petición sigue: corre dentro del scope
+  de la petición, antes de leer `In`, y devuelve `nil` o el error con el que
+  responder. Usa un **middleware** para lo que rodea a la petición, como las
+  cabeceras de la respuesta. Un middleware lee lo de cada petición del
+  `*http.Request`, dentro del handler que devuelve `Wrap`, no de sus campos.
+</Aside>
+
+## Genera y prueba
+
+Genera el código y corre las pruebas (con `netman dev` en marcha, la
+generación es automática):
+
+<Terminal
+  commands={['go generate ./...', 'go test ./...']}
+  output={`ok  	example.com/tareas	0.258s
+?   	example.com/tareas/tasks	[no test files]`}
+/>
+
+Qué cambia en los archivos generados:
+
+- `tasks/newman_structs_gen.go` tiene un constructor nuevo,
+  `NewNoStoreMiddleware()`.
+- `newman_gen.go` registra el módulo `NoStoreMiddleware` como singleton.
+- `netman_gen.go` construye el middleware y envuelve cada ruta, como viste
+  arriba.
+- `openapi.json` y `netman_gen_test.go` no cambian: los middlewares no
+  cambian lo que la API recibe ni lo que responde.
+
+### Una prueba para las cabeceras
+
+El cliente de pruebas devuelve el `Out` de la ruta o el problema, pero no las
+cabeceras. Para verlas, sirve el router en un servidor de prueba, como lo
+sirve `serve()`. Agrega `TestMiddlewares` a `main_test.go`:
+
+<TutorialDiff step="09-middlewares" file="main_test.go" context={2} />
+
+- `netman.Handler(netman.Config{}, netmanHandler())` envuelve el router con lo
+  que agrega netman a cada petición (request ID, log, recover, límite del
+  cuerpo), igual que en producción.
+- La última parte comprueba las dos reglas del orden: el 401 del guard lleva
+  `Cache-Control`, y `POST` no lleva la cabecera de `AllowAnyOrigin`.
+
+## Pruébalo
+
+Estas son las respuestas reales de la app de este paso. Mira las cabeceras de
+cada una:
+
+<RequestPlayground step="09-middlewares" />
+
+- **Listar las tareas** y **Obtener una tarea** traen las dos cabeceras:
+  `cache-control: no-store`, del controller, y
+  `access-control-allow-origin: *`, de la ruta.
+- **Crear sin token** es un 401 del guard, y aun así trae `cache-control`:
+  el middleware corre antes que el guard y envuelve también su respuesta.
+- **Crear con token** solo trae `cache-control`: `POST /tasks` no usa
+  `AllowAnyOrigin`.
+- **Una ruta que no existe** no trae ninguna de las dos: los middlewares de
+  un controller solo envuelven sus rutas, no el 404 del router.
+
+<Checkpoint command="go test ./...">
+- `newman.yaml` tiene activa la regla `*Middleware`.
+- `curl -i localhost:8080/tasks` trae `Cache-Control: no-store` y
+  `Access-Control-Allow-Origin: *`.
+- Un `POST /tasks` sin token es un 401 con `Cache-Control: no-store`.
+- `TestMiddlewares` pasa.
+</Checkpoint>
+
+## Errores frecuentes
+
+### Un middleware que depende de la petición
+
+Un módulo middleware se construye una sola vez, con el router. Si le pones un
+campo que es de cada petición, como `r *http.Request`, newman lo haría uno
+por petición, y netman lo rechaza:
+
+```text
+tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
+	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
+	with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why
+```
+
+**Cómo se arregla:** quita el campo y lee la petición del `r` que recibe el
+handler que devuelve `Wrap`. Más en [NT303](/netman/referencia/diagnosticos/#nt303).
+
+### Una función middleware sin exportar
+
+El código generado está en el paquete de `main` y no puede nombrar una función
+sin exportar de `tasks`. Con `allowAnyOrigin`, sale una línea por cada ruta
+que la usa (`List` y `Get`):
+
+```text
+tasks/tasks.go:36:1: netman: the generated code cannot name allowAnyOrigin, which is not exported (NT205)
+tasks/tasks.go:49:1: netman: the generated code cannot name allowAnyOrigin, which is not exported (NT205)
+```
+
+**Cómo se arregla:** expórtala (`AllowAnyOrigin`). Más en
+[NT205](/netman/referencia/diagnosticos/#nt205).
+
+### Olvidar la regla de `newman.yaml`
+
+Sin la regla `*Middleware`, `NoStoreMiddleware` no es un módulo de newman, y
+netman no sabe usarlo:
+
+```text
+tasks/tasks.go:19:1: netman: NoStoreMiddleware is not a module of newman (NT302)
+	add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto (or "*Middleware")
+```
+
+**Cómo se arregla:** descomenta la regla, como en el primer subpaso. Más en
+[NT302](/netman/referencia/diagnosticos/#nt302).
+
+## Comprueba lo que aprendiste
+
+<Quiz
+  question="`TasksController` lleva `//netman:use NoStoreMiddleware` y `List` lleva `//netman:use AllowAnyOrigin`. ¿En qué orden pasa `GET /tasks`?"
+  options={[
+    '`AllowAnyOrigin`, `NoStoreMiddleware`, guards, handler',
+    '`NoStoreMiddleware`, `AllowAnyOrigin`, guards, handler',
+    'guards, `NoStoreMiddleware`, `AllowAnyOrigin`, handler',
+    'Depende del orden en que se declaran en el archivo',
+  ]}
+  answer={1}
+  explanation="El middleware del controller va **por fuera** del de la ruta, y los dos van antes de los guards. Por eso un 401 del guard también lleva las cabeceras de los middlewares."
+/>
+
+<Quiz
+  question="¿Por qué netman rechaza un `NoStoreMiddleware` con un campo `r *http.Request`?"
+  options={[
+    'Porque un middleware no puede tener campos',
+    'Porque netman lo construye una sola vez, al armar el router, y un módulo que depende de la petición sería uno por petición',
+    'Porque `*http.Request` no es un módulo de newman',
+    'Porque los middlewares solo pueden ser funciones',
+  ]}
+  answer={1}
+  explanation="Un módulo middleware tiene que ser **singleton** (NT303). Puede tener campos que sean singletons, como un service; lo de cada petición se lee del `r` que recibe el handler que devuelve `Wrap`."
+/>
+
+## Resumen
+
+- Un middleware es un módulo con `Wrap(next http.Handler) http.Handler` o una
+  función `func(http.Handler) http.Handler`; cualquier middleware estándar de
+  Go sirve.
+- `//netman:use` en el tipo del controller vale para todas sus rutas; en un
+  método, solo para esa ruta.
+- Orden: middlewares del controller, middlewares de la ruta, guards, `In`
+  (binding y validación) y handler.
+- Un módulo middleware se construye una vez, con el router: tiene que ser
+  singleton (NT303).
+- Para ver cabeceras en una prueba, sirve `netmanHandler()` con `httptest`.
+
+<StepProgress />
+
+<NextStep />

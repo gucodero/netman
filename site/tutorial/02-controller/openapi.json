@@ -1,0 +1,148 @@
+{
+  "components": {
+    "schemas": {
+      "Problem": {
+        "description": "A problem of RFC 9457 (application/problem+json).",
+        "properties": {
+          "detail": {
+            "description": "What happened in this request.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "The values of the request that are wrong, one per field.",
+            "items": {
+              "properties": {
+                "detail": {
+                  "description": "What is wrong with the value.",
+                  "type": "string"
+                },
+                "in": {
+                  "enum": [
+                    "body",
+                    "path",
+                    "query",
+                    "header",
+                    "cookie"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "description": "The name of the parameter, outside the body.",
+                  "type": "string"
+                },
+                "params": {
+                  "description": "The parameters of the rule, as [\"1\"].",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "pointer": {
+                  "description": "A JSON Pointer to the value in the body, as #/items/2/sku.",
+                  "type": "string"
+                },
+                "rule": {
+                  "description": "The rule of tagman that failed, as min.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "in",
+                "detail"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short summary of the kind of problem.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Identifies the kind of problem; about:blank when the status says it all.",
+            "format": "uri-reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status"
+        ],
+        "type": "object"
+      },
+      "Task": {
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Command tareas is an HTTP API built with netman.",
+    "title": "tareas",
+    "version": "0.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/tasks": {
+      "get": {
+        "description": "List devuelve todas las tareas, ordenadas por id.",
+        "operationId": "TasksControllerList",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Task"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "summary": "List devuelve todas las tareas, ordenadas por id.",
+        "tags": [
+          "Tasks"
+        ]
+      }
+    }
+  },
+  "x-generator": "netman"
+}

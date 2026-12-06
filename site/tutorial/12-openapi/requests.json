@@ -1,0 +1,29 @@
+{
+  "requests": [
+    {
+      "id": "openapi",
+      "label": "Pedir openapi.json",
+      "description": "Con //netman:openapi /openapi.json la app sirve el mismo archivo que está en el repositorio: título y versión de las directivas, descripción del comentario del paquete, y un esquema por tipo con las reglas de tagman.",
+      "method": "GET",
+      "path": "/openapi.json",
+      "headers": {}
+    },
+    {
+      "id": "listar",
+      "label": "Listar las tareas",
+      "description": "La operación TasksControllerList de openapi.json: su summary es la primera oración del comentario de List.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {}
+    },
+    {
+      "id": "crear-invalida",
+      "label": "Crear una tarea sin título",
+      "description": "openapi.json dice que title es obligatorio (required, minLength: 1), como la regla de tagman que da este 422.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json", "Authorization": "Bearer ana-token" },
+      "body": "{\"title\":\"\"}"
+    }
+  ]
+}

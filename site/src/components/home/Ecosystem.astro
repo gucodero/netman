@@ -1,0 +1,83 @@
+---
+/**
+ * netman y las dos librerías sobre las que corre: newman y tagman.
+ */
+const items = [
+	{
+		name: 'tagman',
+		href: 'https://github.com/gucodero/tagman',
+		role: 'Validación',
+		text: 'Convierte los tags validate en un Validate() generado. netman lo llama antes del handler y responde 422 con un error por campo.',
+	},
+	{
+		name: 'newman',
+		href: 'https://github.com/gucodero/newman',
+		role: 'Inyección de dependencias',
+		text: 'Módulos desde structs con su vida inferida (singleton o por petición), un scope por petición y newmanReplace para las pruebas.',
+	},
+	{
+		name: 'netman',
+		href: 'https://github.com/gucodero/netman',
+		role: 'APIs REST',
+		text: 'Rutas, binding, guards, middlewares, errores RFC 9457, cliente de pruebas, OpenAPI y netman dev, sobre los dos anteriores.',
+	},
+];
+---
+
+<ul class="nm-eco not-content nm-ui">
+	{
+		items.map((it) => (
+			<li>
+				<a class="nm-eco-card nm-card nm-plain-link" href={it.href}>
+					<span class="nm-eco-role">{it.role}</span>
+					<span class="nm-eco-name">
+						{it.name} <span aria-hidden="true">↗</span>
+					</span>
+					<span class="nm-eco-text">{it.text}</span>
+				</a>
+			</li>
+		))
+	}
+</ul>
+
+<style>
+	.nm-eco {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+		gap: 1rem;
+	}
+	.nm-eco-card {
+		display: flex;
+		flex-direction: column;
+		gap: 0.3rem;
+		height: 100%;
+		padding: 1.2rem;
+		text-decoration: none;
+		color: inherit;
+		transition: transform 0.2s ease, box-shadow 0.2s ease;
+	}
+	.nm-eco-card:hover {
+		transform: translateY(-3px);
+		box-shadow: 0 20px 40px -24px var(--nm-glow);
+	}
+	.nm-eco-role {
+		font-size: 0.7rem;
+		font-weight: 700;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--nm-text-muted);
+	}
+	.nm-eco-name {
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-xl);
+		font-weight: 700;
+		color: var(--sl-color-text-accent);
+	}
+	.nm-eco-text {
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-2);
+	}
+</style>

@@ -1,0 +1,355 @@
+---
+/**
+ * <RequestAnatomy request={…} code={…} notes={…} />
+ *
+ * Una petición HTTP y el struct In que la recibe, lado a lado. Las partes que
+ * se corresponden llevan la misma clave: al pasar el mouse o enfocar (Tab) una
+ * parte de un lado se resaltan las del otro, y abajo se lee su nota.
+ *
+ * En `request` y `code`, una parte enlazada se escribe [[texto|clave]]: se ve
+ * "texto", y se enlaza con las demás partes de la misma clave. El resto se
+ * muestra tal cual (con resaltado de HTTP y de Go).
+ *
+ * Props:
+ * - request: string                petición HTTP (línea de petición, cabeceras,
+ *                                  línea vacía y cuerpo).
+ * - code: string                   el struct (o structs) de Go que la reciben.
+ * - notes?: Record<string, string> una explicación por clave; admite `código`.
+ * - requestTitle?: string          por defecto, "Petición HTTP".
+ * - codeTitle?: string             por defecto, "struct In".
+ *
+ * Ejemplo:
+ *
+ *   <RequestAnatomy
+ *     request={`GET /tasks/[[42|id]]?done=[[true|done]] HTTP/1.1
+ *   [[X-Trace|trace]]: abc123`}
+ *     code={`type GetTaskIn struct {
+ *   	[[ID|id]]    int64  \`path:"id"\`
+ *   	[[Done|done]]  bool   \`query:"done"\`
+ *   	[[Trace|trace]] string \`header:"X-Trace"\`
+ *   }`}
+ *     notes={{ id: 'El segmento {id} de la ruta llega a `ID` por `path:"id"`.' }}
+ *   />
+ */
+import { escapeHtml } from '../lib/json-highlight';
+import { inline } from '../lib/inline';
+
+interface Props {
+	request: string;
+	code: string;
+	notes?: Record<string, string>;
+	requestTitle?: string;
+	codeTitle?: string;
+}
+
+const {
+	request,
+	code,
+	notes = {},
+	requestTitle = 'Petición HTTP',
+	codeTitle = 'struct In',
+} = Astro.props;
+
+interface Segment {
+	text: string;
+	key?: string;
+	start: number;
+}
+
+function parse(src: string): { plain: string; segments: Segment[] } {
+	const segments: Segment[] = [];
+	let plain = '';
+	const re = /\[\[([^\]|]*)\|([^\]]+)\]\]/g;
+	let last = 0;
+	for (const m of src.matchAll(re)) {
+		if (m.index! > last) {
+			segments.push({ text: src.slice(last, m.index), start: plain.length });
+			plain += src.slice(last, m.index);
+		}
+		segments.push({ text: m[1], key: m[2].trim(), start: plain.length });
+		plain += m[1];
+		last = m.index! + m[0].length;
+	}
+	if (last < src.length) {
+		segments.push({ text: src.slice(last), start: plain.length });
+		plain += src.slice(last);
+	}
+	return { plain, segments };
+}
+
+type Rule = [RegExp, string];
+
+function classify(plain: string, rules: Rule[]): (string | undefined)[] {
+	const classes: (string | undefined)[] = new Array(plain.length);
+	for (const [re, cls] of rules) {
+		for (const m of plain.matchAll(re)) {
+			const g = m[1] !== undefined ? 1 : 0;
+			const start = m.index! + (g ? m[0].indexOf(m[1]) : 0);
+			const text = m[g];
+			let free = true;
+			for (let i = start; i < start + text.length; i++) if (classes[i]) free = false;
+			if (!free) continue;
+			for (let i = start; i < start + text.length; i++) classes[i] = cls;
+		}
+	}
+	return classes;
+}
+
+const goRules: Rule[] = [
+	[/\/\/[^\n]*/g, 'tk-comment'],
+	[/`[^`]*`/g, 'tk-string'],
+	[/"(?:[^"\\\n]|\\.)*"/g, 'tk-string'],
+	[/\b(?:type|struct|func|package|return|import|var|const|map|interface)\b/g, 'tk-keyword'],
+	[/\b(?:string|bool|byte|rune|error|any|u?int(?:8|16|32|64)?|float(?:32|64))\b/g, 'tk-type'],
+	[/\b[A-Z]\w*\b/g, 'tk-ident'],
+];
+
+const httpRules: Rule[] = [
+	[/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g, 'tk-method'],
+	[/HTTP\/\d(?:\.\d)?/g, 'tk-comment'],
+	[/^([A-Za-z][\w-]*):/gm, 'tk-header'],
+	[/"(?:[^"\\\n]|\\.)*"(?=\s*:)/g, 'tk-key'],
+	[/"(?:[^"\\\n]|\\.)*"/g, 'tk-string'],
+	[/\b-?\d+(?:\.\d+)?\b/g, 'tk-number'],
+	[/\b(?:true|false|null)\b/g, 'tk-literal'],
+];
+
+const keyOrder: string[] = [];
+
+function render(src: string, rules: Rule[]): string {
+	const { plain, segments } = parse(src);
+	const classes = classify(plain, rules);
+	const paint = (text: string, start: number) => {
+		let out = '';
+		let i = 0;
+		while (i < text.length) {
+			const cls = classes[start + i];
+			let j = i + 1;
+			while (j < text.length && classes[start + j] === cls) j++;
+			const chunk = escapeHtml(text.slice(i, j));
+			out += cls ? `<span class="${cls}">${chunk}</span>` : chunk;
+			i = j;
+		}
+		return out;
+	};
+	return segments
+		.map((s) => {
+			const html = paint(s.text, s.start);
+			if (!s.key) return html;
+			if (!keyOrder.includes(s.key)) keyOrder.push(s.key);
+			const hue = keyOrder.indexOf(s.key) % 5;
+			return `<span class="ra-part ra-h${hue}" tabindex="0" data-key="${escapeHtml(s.key)}">${html}</span>`;
+		})
+		.join('');
+}
+
+const requestHtml = render(request.replace(/\n+$/, ''), httpRules);
+const codeHtml = render(code.replace(/\n+$/, ''), goRules);
+
+for (const k of Object.keys(notes)) {
+	if (!keyOrder.includes(k)) {
+		throw new Error(`[RequestAnatomy] La nota "${k}" no corresponde a ninguna parte [[texto|${k}]].`);
+	}
+}
+const noteHtml = Object.fromEntries(Object.entries(notes).map(([k, v]) => [k, inline(v)]));
+---
+
+<figure class="nm-anatomy nm-card not-content nm-ui" data-nm-anatomy>
+	<div class="ra-cols">
+		<div class="ra-col">
+			<div class="ra-title">{requestTitle}</div>
+			<pre class="ra-code" set:html={requestHtml} />
+		</div>
+		<div class="ra-arrow" aria-hidden="true">
+			<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M13 5l7 7-7 7-1.4-1.4 4.6-4.6H4v-2h12.2l-4.6-4.6z"></path></svg>
+		</div>
+		<div class="ra-col">
+			<div class="ra-title">{codeTitle}</div>
+			<pre class="ra-code" set:html={codeHtml} />
+		</div>
+	</div>
+	<figcaption class="ra-note" aria-live="polite" data-note>
+		Pasa el mouse o navega con <kbd>Tab</kbd> por las partes resaltadas para ver de dónde sale cada
+		campo.
+	</figcaption>
+	{
+		Object.entries(noteHtml).map(([k, html]) => (
+			<template data-note-for={k} set:html={html} />
+		))
+	}
+</figure>
+
+<script>
+	document.querySelectorAll<HTMLElement>('[data-nm-anatomy]').forEach((root) => {
+		const parts = [...root.querySelectorAll<HTMLElement>('.ra-part')];
+		const note = root.querySelector<HTMLElement>('[data-note]')!;
+		const initial = note.innerHTML;
+		let active: string | null = null;
+
+		function activate(key: string | null, from?: HTMLElement) {
+			if (key === active) return;
+			active = key;
+			parts.forEach((p) => p.classList.toggle('is-active', key !== null && p.dataset.key === key));
+			root.toggleAttribute('data-active', key !== null);
+			if (key === null) {
+				note.innerHTML = initial;
+				return;
+			}
+			const tpl = root.querySelector<HTMLTemplateElement>(
+				`template[data-note-for="${CSS.escape(key)}"]`,
+			);
+			const others = parts
+				.filter((p) => p.dataset.key === key && p !== from)
+				.map((p) => p.textContent?.trim())
+				.filter(Boolean);
+			note.innerHTML = '';
+			const head = document.createElement('strong');
+			head.textContent = `${from?.textContent?.trim() ?? key} ↔ ${[...new Set(others)].join(', ')}`;
+			note.append(head);
+			if (tpl) {
+				const span = document.createElement('span');
+				span.append(tpl.content.cloneNode(true));
+				note.append(' ', span);
+			}
+		}
+
+		parts.forEach((p) => {
+			p.addEventListener('mouseenter', () => activate(p.dataset.key!, p));
+			p.addEventListener('focus', () => activate(p.dataset.key!, p));
+			p.addEventListener('mouseleave', () => {
+				if (document.activeElement !== p) activate(null);
+			});
+			p.addEventListener('blur', () => activate(null));
+		});
+	});
+</script>
+
+<style>
+	.nm-anatomy {
+		margin: 2rem 0;
+		padding: 1rem 1.1rem 0.9rem;
+	}
+	.ra-cols {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		gap: 0.75rem;
+		align-items: stretch;
+	}
+	.ra-arrow {
+		display: grid;
+		place-items: center;
+		color: var(--sl-color-text-accent);
+	}
+	.ra-col {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.ra-title {
+		font-size: 0.7rem;
+		font-weight: 700;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--nm-text-muted);
+		margin-bottom: 0.4rem;
+	}
+	.ra-code {
+		flex: 1;
+		margin: 0;
+		padding: 0.8rem 0.9rem;
+		border-radius: var(--nm-radius-sm);
+		border: 1px solid var(--nm-border);
+		background: color-mix(in srgb, var(--sl-color-black) 60%, var(--nm-surface));
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-xs);
+		line-height: 1.75;
+		color: var(--sl-color-gray-1);
+		overflow-x: auto;
+		white-space: pre;
+		tab-size: 4;
+	}
+	.ra-code :global(.tk-comment) {
+		color: var(--nm-text-muted);
+	}
+	.ra-code :global(.tk-string) {
+		color: var(--nm-json-string);
+	}
+	.ra-code :global(.tk-keyword),
+	.ra-code :global(.tk-method) {
+		color: var(--nm-json-key);
+		font-weight: 600;
+	}
+	.ra-code :global(.tk-type),
+	.ra-code :global(.tk-literal) {
+		color: var(--nm-json-literal);
+	}
+	.ra-code :global(.tk-header),
+	.ra-code :global(.tk-key) {
+		color: var(--nm-json-key);
+	}
+	.ra-code :global(.tk-number) {
+		color: var(--nm-json-number);
+	}
+	.ra-code :global(.ra-part) {
+		--h: var(--nm-violet);
+		border-radius: 0.3rem;
+		padding: 0.1em 0.15em;
+		margin: -0.1em -0.15em;
+		background: color-mix(in srgb, var(--h) 12%, transparent);
+		box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--h) 70%, transparent);
+		cursor: help;
+		outline: none;
+		transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+	}
+	.ra-code :global(.ra-h1) {
+		--h: #e45fbf;
+	}
+	.ra-code :global(.ra-h2) {
+		--h: #2fb4d4;
+	}
+	.ra-code :global(.ra-h3) {
+		--h: #f59e0b;
+	}
+	.ra-code :global(.ra-h4) {
+		--h: #22c55e;
+	}
+	.nm-anatomy[data-active] .ra-code :global(.ra-part:not(.is-active)) {
+		opacity: 0.45;
+	}
+	.ra-code :global(.ra-part.is-active) {
+		background: color-mix(in srgb, var(--h) 32%, transparent);
+		box-shadow: 0 0 0 2px var(--h);
+	}
+	.ra-note {
+		margin-top: 0.8rem;
+		padding: 0.6rem 0.8rem;
+		min-height: 2.6rem;
+		border-radius: var(--nm-radius-sm);
+		background: var(--nm-surface-2);
+		border: 1px solid var(--nm-border);
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-2);
+	}
+	.ra-note :global(strong) {
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-white);
+		margin-right: 0.3rem;
+	}
+	kbd {
+		font-family: var(--__sl-font-mono);
+		font-size: 0.8em;
+		padding: 0.05em 0.35em;
+		border: 1px solid var(--nm-border);
+		border-bottom-width: 2px;
+		border-radius: 0.3rem;
+	}
+	@media (max-width: 45rem) {
+		.ra-cols {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.ra-arrow {
+			transform: rotate(90deg);
+		}
+	}
+</style>

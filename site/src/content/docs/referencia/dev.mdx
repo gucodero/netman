@@ -1,0 +1,176 @@
+---
+title: 'netman dev'
+description: 'Desarrollo con recarga: socket abierto, generación solo si hace falta y apagado ordenado.'
+---
+
+import { Aside, Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import Terminal from '../../../components/Terminal.astro';
+
+`netman dev` genera el código, compila la aplicación y la sirve. Con cada
+cambio la reinicia, haciendo solo el trabajo necesario. Aquí tienes sus flags,
+cómo decide qué hacer con cada cambio, lo que imprime y sus límites.
+
+```
+netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
+```
+
+<Terminal title="tareas" commands="go run github.com/gucodero/netman/cmd/netman dev" />
+
+## Flags y argumentos
+
+| Flag o argumento | Por defecto | Qué hace |
+|---|---|---|
+| `-addr` | `""`: `:$PORT`, o `:8080` sin `$PORT` | la dirección del socket en el que sirve |
+| `-tags` | — | build tags separados por comas, que se suman a los de `GOFLAGS`; valen para generar y para compilar |
+| `packages` | `./...` | los paquetes que analiza el generador |
+| `-- argumentos` | — | lo que va después de `--` se le pasa a la aplicación |
+
+Corre desde el directorio del paquete de `main`, dentro de un módulo (sin
+`go.mod` termina con `netman dev runs in a module: there is no go.mod`).
+
+## El ciclo
+
+Go no puede reemplazar código dentro de un proceso en marcha, como el HMR de
+Node, así que `netman dev` hace solo el trabajo necesario:
+
+<Steps>
+
+1. **Socket abierto.** Abre el socket (`-addr`, o `:$PORT`, o `:8080`) y se lo
+   pasa a cada proceso nuevo. Durante el reinicio, las peticiones esperan en
+   vez de fallar. Mientras no compiló ninguna versión, también esperan en el
+   socket.
+
+2. **Sin generar si no hace falta.** Si solo cambió el cuerpo de una función,
+   no genera: compila y reinicia. Si cambió cualquier otra cosa, vuelve a
+   generar todo (ver la [tabla](#qué-cuenta-como-cambio)).
+
+3. **Sin reescribir lo que no cambió.** Un archivo generado que queda igual no
+   se reescribe, para no invalidar la caché de compilación de Go. Así, Go
+   recompila solo los paquetes afectados.
+
+4. **Cancelar lo viejo.** Si otro archivo cambia durante una generación o un
+   build, cancela ese trabajo y empieza de nuevo.
+
+5. **Si algo falla, sigue la versión anterior.** Cuando la generación o el
+   build fallan, muestra el error y la versión anterior sigue atendiendo.
+
+6. **Apagado ordenado.** Detiene la versión anterior con SIGTERM, con el
+   apagado ordenado del servidor, antes de arrancar la nueva.
+
+</Steps>
+
+## Qué cuenta como cambio
+
+`netman dev` revisa los `.go`, `newman.yaml`, `go.mod` y `go.sum` del módulo,
+sin contar los archivos generados. Los revisa cada 300 ms.
+
+| Cambio | Genera | Compila y reinicia |
+|---|---|---|
+| solo el cuerpo de una función | no | sí |
+| una firma, un tipo, un tag, una directiva | sí | sí |
+| un comentario fuera de un cuerpo, el comentario del paquete | sí | sí |
+| un `//go:build` | sí | sí |
+| `newman.yaml`, `go.mod` o `go.sum` | sí | sí |
+| un archivo nuevo o borrado | sí | sí |
+| lo que declara un test del paquete de `main` | sí | sí |
+| el cuerpo de un test del paquete de `main` | no | no |
+| un test de otro paquete | no | no |
+| un archivo generado (`netman_gen.go`, `netman_gen_test.go`, `newman_gen.go`, `newman_structs_gen.go`, `tagman_gen.go`) | no | no |
+
+- De los tests solo cuentan los del paquete de `main`, y solo por lo que
+  declaran, que el generador lee.
+- Una generación que falló queda pendiente: el siguiente cambio genera aunque
+  solo toque un cuerpo.
+- No revisa los directorios que empiezan con `.` o `_`, `testdata`, `vendor`,
+  `node_modules` ni los de otro módulo (con su propio `go.mod`).
+
+## Lo que imprime
+
+Los mensajes de `netman dev` van a stderr con el prefijo `netman dev:`. Lo que
+imprime la aplicación (su log, por ejemplo) sale tal cual, mezclado con ellos.
+
+Salida real al arrancar la app de [`netman init`](/netman/tutorial/01-instalacion/)
+y hacer `curl localhost:8080/hello/world`:
+
+```
+netman dev: serving on [::]:8080
+netman dev: generated the code (0 files changed)
+netman dev: started in 1.417s
+2026/12/06 10:37:47 INFO netman: listening addr=[::]:8080
+2026/12/06 10:37:47 INFO request method=GET path=/hello/world status=200 duration=157.833µs bytes=28 id=bcc0e3b0fa5d31371fc197858169f751
+```
+
+Después de cambiar solo el cuerpo de una función, y después de cambiar un tag
+`validate`:
+
+```
+netman dev: only the bodies of functions changed: not generating
+netman dev: started in 243ms
+2026/12/06 10:52:47 INFO netman: listening addr=[::]:8080
+...
+netman dev: generated the code (2 files changed)
+netman dev: started in 1.387s
+```
+
+| Mensaje | Qué pasó |
+|---|---|
+| `serving on <dirección>` | abrió el socket |
+| `generated the code (N files changed)` | generó; `N` archivos generados cambiaron |
+| `only the bodies of functions changed: not generating` | compila sin generar |
+| `started in <duración>` | la versión nueva atiende |
+| `the code was not generated; the previous version keeps serving`, y los diagnósticos | la generación falló |
+| `the build failed; the previous version keeps serving`, y la salida de `go build` | el build falló |
+| `the application exited (...); it starts again on the next change` | la aplicación terminó sola |
+| `the application did not stop in the 15s that netman dev waits after SIGTERM: killed` | no se apagó a tiempo |
+
+Los avisos de la generación (como un NM603) se imprimen igual, y la app
+arranca.
+
+## El socket y el apagado
+
+`netman dev` le pasa a cada proceso dos descriptores, con dos variables de
+entorno que el runtime lee en `netman.Serve`:
+
+| Variable | Constante | Qué es |
+|---|---|---|
+| `NETMAN_LISTENER_FD` | `netman.ListenerEnv` | el socket abierto: la app atiende en él en lugar de `Addr` |
+| `NETMAN_PARENT_FD` | `netman.ParentEnv` | un pipe que `netman dev` mantiene abierto: cuando se cierra, la app se apaga |
+
+- Con `netman dev`, el socket es el de `-addr`, y el `Addr` de
+  [`NetmanConfig`](/netman/guias/configuracion/) no se usa.
+- Antes de arrancar la versión nueva, detiene la anterior con SIGTERM y la
+  espera 15 segundos. Es un plazo fijo, que no sigue el `ShutdownTimeout` de
+  `NetmanConfig`: si no terminó, la mata y lo avisa.
+- Si `netman dev` muere sin poder detenerla (un `kill -9`, por ejemplo), la
+  aplicación lo nota y se apaga sola, sin quedarse con el socket.
+- Ctrl-C detiene la aplicación y termina. Un segundo Ctrl-C termina
+  `netman dev` sin esperar a que la aplicación se apague.
+
+El runtime está en [Runtime](/netman/referencia/runtime/#el-socket-de-netman-dev).
+
+## Windows
+
+Pasar el socket solo funciona en macOS y Linux. En Windows `netman dev`
+termina de inmediato con este error:
+
+```
+netman: netman dev does not run on Windows: it hands its socket to the application, which Windows does not allow; use WSL, or run go generate ./... and go run . after each change
+```
+
+Dentro de WSL es Linux, y funciona. El resto de netman (generar, compilar,
+probar) funciona en cualquier sistema.
+
+<Aside type="tip">
+`netman dev` es para desarrollar. En producción, compila el binario con
+`go build` y sírvelo: los archivos generados están en el repo, así que
+compilar no necesita generar. Ver [A producción](/netman/tutorial/13-produccion/).
+</Aside>
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Tutorial: instalación" description="netman init y netman dev con la primera app." href="/netman/tutorial/01-instalacion/" />
+  <LinkCard title="CLI" description="Los demás comandos y sus flags." href="/netman/referencia/cli/" />
+  <LinkCard title="Cómo funciona el generador" description="Qué hace cada generación." href="/netman/guias/generador/" />
+  <LinkCard title="Límites" description="Dónde corre netman y qué queda fuera." href="/netman/referencia/limites/" />
+</CardGrid>

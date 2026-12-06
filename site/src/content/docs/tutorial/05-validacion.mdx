@@ -1,0 +1,331 @@
+---
+title: 'Validación con tagman'
+description: 'Declara con tags validate qué valores acepta tu API, y responde un 422 con un error por campo.'
+sidebar:
+  label: '5. Validación con tagman'
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import StepFiles from '../../../components/StepFiles.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import StepProgress from '../../../components/StepProgress.astro';
+import NextStep from '../../../components/NextStep.astro';
+import Quiz from '../../../components/Quiz.astro';
+import Terminal from '../../../components/Terminal.astro';
+import Checkpoint from '../../../components/Checkpoint.astro';
+
+Tu API ya crea, cambia y borra tareas, pero acepta cualquier valor: un título
+vacío, la prioridad `"urgent"`, el id 0 o un límite de 500. En este paso le
+dices qué valores son válidos, con un tag en cada campo, y netman rechaza los
+demás antes de llamar a tu handler.
+
+En este paso vas a:
+
+- Poner reglas `validate` en los parámetros y en el cuerpo de las peticiones.
+- Ver cómo tagman convierte esas reglas en código al generar.
+- Leer el 422: un error por campo, ubicado con un JSON Pointer o con el nombre
+  del parámetro.
+- Distinguir un 400 (el valor no se puede leer) de un 422 (se lee, pero no
+  vale).
+
+## Cómo valida netman
+
+Las reglas van en el tag `validate` de cada campo. No las lee netman en
+runtime: al generar, [tagman](https://github.com/gucodero/tagman) las
+convierte en un método `Validate()` por struct, código Go normal y sin
+reflection. El código que genera netman para cada ruta lee el `In`, llama a
+`in.Validate()` y, si falla, responde un **422** sin llamar al handler. Tu
+handler solo recibe peticiones que pasaron sus reglas.
+
+tagman revisa todos los campos a la vez: si fallan dos, el 422 trae los dos.
+La validación completa está en la guía
+[Errores y validación](/netman/guias/errores/), y de dónde sale cada campo de
+`In`, en [La petición: In](/netman/guias/peticion/).
+
+### Las reglas que vas a usar
+
+Las reglas de un campo se separan con comas y se revisan en orden: en cuanto
+una falla, las demás de ese campo ya no se revisan.
+
+| Regla | Qué comprueba | Dónde la usas |
+|---|---|---|
+| `required` | que el valor no sea el cero de su tipo: un string no vacío, un número distinto de 0 | `Title` de `CreateTaskBody` y cada etiqueta |
+| `min=N`, `max=N` | en un número, el valor; en un string, cuántos caracteres tiene; en un slice, cuántos elementos | `ID` (`min=1`), `X-Limit` (`min=0,max=50`), `Title` (`max=100`), `Tags` (`max=5`) |
+| `oneof=a b c` | que el valor sea una de las opciones, separadas por espacios | `Priority` |
+| `omitempty` | si el valor es el cero (`""`), no revisa las reglas que siguen | `Priority` de `CreateTaskBody` |
+| `dive` | las reglas que siguen valen para cada elemento del slice | `Tags` |
+
+En un campo puntero, las reglas valen para el valor al que apunta, y solo si
+el puntero no es `nil`. La excepción es `required`, que exige que el puntero
+no sea `nil`: que el campo venga.
+
+<StepFiles step="05-validacion" />
+
+## Agrega las reglas
+
+Todo el paso son tags en `tasks/tasks.go` y una prueba nueva en
+`main_test.go`. No cambia ningún handler.
+
+<Steps>
+
+1. **Valida los parámetros.** En `tasks/tasks.go`, agrega `validate` al
+   `Limit` de `ListTasksIn` y al `ID` de `GetTaskIn`:
+
+   <TutorialCode step="05-validacion" file="tasks/tasks.go" ins={['validate:']} collapse={['1-46', '54-85', '90-189']} />
+
+   - `validate:"min=0,max=50"` en `Limit`: la cabecera `X-Limit` acepta de 0
+     (sin límite) a 50. Un parámetro se valida igual que un campo del cuerpo,
+     venga del path, de la query o de una cabecera.
+   - `validate:"min=1"` en `ID`: los ids empiezan en 1, así que `/tasks/0` no
+     es una tarea que no existe, sino una petición inválida.
+
+   Pon también `validate:"min=1"` en el `ID` de `UpdateTaskIn` y de
+   `DeleteTaskIn`; el de `UpdateTaskIn` está en el punto 3.
+
+2. **Valida el cuerpo de `Create`.** Las reglas del cuerpo van en los campos
+   de `CreateTaskBody`, junto a su tag `json`:
+
+   <TutorialCode step="05-validacion" file="tasks/tasks.go" ins={['validate:']} collapse={['1-103', '116-189']} />
+
+   - `Title`: `required` (no puede venir vacío) y `max=100` (100 caracteres
+     como mucho).
+   - `Priority`: `omitempty,oneof=low normal high`. Sin `omitempty`, un cuerpo
+     sin `priority` fallaría, porque `""` no es una de las opciones. Con él,
+     la prioridad vacía pasa y `Create` le pone `"normal"`, como en el paso
+     anterior.
+   - `Tags`: `max=5,dive,required,max=20`. Lo que va antes de `dive` vale para
+     el slice (5 etiquetas como mucho); lo que va después, para cada
+     etiqueta (no vacía y de 20 caracteres como mucho).
+
+   No hace falta nada en `CreateTaskIn`: tagman valida también los structs
+   que contiene, así que las reglas de `Body` se revisan solas.
+
+3. **Valida el cuerpo del `PATCH`.** `UpdateTaskBody` usa punteros para
+   distinguir un campo que no vino de un valor cero. Las reglas van igual:
+
+   <TutorialCode step="05-validacion" file="tasks/tasks.go" ins={['validate:']} collapse={['1-132', '147-170', '175-189']} />
+
+   - `Title`: `min=1,max=100`. Si viene, no puede quedar vacío; si no viene
+     (`nil`), no se revisa.
+   - `Priority`: `oneof=low normal high`, sin `omitempty`: si viene, tiene que
+     ser una de las tres. Si no viene, el puntero es `nil` y la regla no corre.
+   - `Done` no lleva reglas: `true` y `false` valen los dos.
+
+4. **Comprueba tus cambios.** Estos son todos los cambios de `tasks/tasks.go`
+   respecto del paso anterior: solo tags y tres comentarios.
+
+   <TutorialDiff step="05-validacion" file="tasks/tasks.go" context={1} />
+
+5. **Prueba la validación.** En `main_test.go`, agrega `TestValidation`:
+
+   <TutorialDiff step="05-validacion" file="main_test.go" context={2} />
+
+   El cuerpo no trae título, trae una prioridad que no existe y una etiqueta
+   vacía: son tres errores en una sola respuesta. El cliente de pruebas
+   devuelve el 422 como un `*netman.Problem`, con los errores en
+   `p.Errors`; el tercero apunta a `#/tags/1`, la segunda etiqueta.
+
+</Steps>
+
+## Genera y prueba
+
+Vuelve a generar desde el directorio de `main`. Si tienes `netman dev`
+corriendo, lo hace solo al guardar, porque cambiaste tags.
+
+<Terminal
+  commands="go generate ./..."
+  output={`netman: written tasks/tagman_gen.go
+netman: written netman_gen.go
+netman: written openapi.json`}
+/>
+
+- **`tasks/tagman_gen.go`** trae un `Validate()` por cada struct con reglas.
+  Es código que podrías haber escrito tú: cada regla es un `if`, y cada error
+  se anota con su lugar, su regla y sus parámetros.
+
+  <TutorialCode step="05-validacion" file="tasks/tagman_gen.go" mark="14-38" collapse={['1-11', '39-112']} />
+
+  Fíjate en la línea 21: `omitempty` es un `if v.Priority != ""` alrededor
+  de `oneof`. Y en la 29: `dive` es un `for` sobre las etiquetas, con
+  `tagman.Index(i0)` en el lugar del error.
+
+- **`netman_gen.go`** llama a `in.Validate()` después de leer el cuerpo y antes
+  de construir el controller:
+
+  <TutorialCode step="05-validacion" file="netman_gen.go" mark="185-187" collapse={['1-178', '199-277']} />
+
+  `netmanParamsTasksControllerCreate` le dice a `netman.Invalid` dónde está
+  cada campo de `In` en la petición (aquí, `Body` es el cuerpo) para ubicar
+  cada error.
+
+- **`openapi.json`** lleva las reglas como JSON Schema (`maxLength`, `enum`,
+  `minimum`…). Lo verás en el paso de [OpenAPI](/netman/tutorial/12-openapi/).
+
+Después ordena `go.mod` y corre las pruebas:
+
+<Terminal commands={['go mod tidy', 'go test ./...']} />
+
+`go mod tidy` deja a tagman como dependencia directa en `go.mod`: ahora tu
+paquete `tasks` importa su runtime a través de `tagman_gen.go`.
+
+## Pruébalo
+
+### Errores en el cuerpo
+
+<RequestPlayground step="05-validacion" ids={['crear', 'crear-invalida', 'etiqueta-vacia', 'actualizar-invalida', 'actualizar-valida']} title="Pruébalo: el cuerpo" />
+
+- **Crear una tarea válida:** pasa todas las reglas y responde 201, como
+  antes.
+- **Sin título y con una prioridad que no existe:** dos errores en la misma
+  respuesta, uno por campo.
+- **Una etiqueta vacía:** el error está en `#/tags/1`, la segunda etiqueta.
+  Es `dive` el que pone el índice.
+- **Cambiar a una prioridad que no existe:** en un puntero, la regla vale para
+  el valor que vino.
+- **Completar sin tocar lo demás:** `title` y `priority` no vienen, sus
+  punteros quedan en `nil` y sus reglas no corren: 200.
+
+### Errores en los parámetros
+
+<RequestPlayground step="05-validacion" ids={['id-cero', 'limite-alto']} title="Pruébalo: los parámetros" />
+
+- **El id 0:** `"0"` se puede leer como `int64`, así que no es un 400; pero no
+  pasa `min=1`, y es un 422 del parámetro `id` del path.
+- **Un límite de más:** las cabeceras también se validan. El error dice que
+  está en la cabecera `X-Limit`.
+
+### Cómo se lee un 422
+
+Esta es la respuesta de «Sin título y con una prioridad que no existe»,
+formateada:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unprocessable Entity",
+  "status": 422,
+  "detail": "the request has invalid values",
+  "errors": [
+    { "in": "body", "pointer": "#/title", "rule": "required", "detail": "is required" },
+    {
+      "in": "body",
+      "pointer": "#/priority",
+      "rule": "oneof",
+      "params": ["low", "normal", "high"],
+      "detail": "must be one of: low, normal, high"
+    }
+  ]
+}
+```
+
+Es un problema de RFC 9457 (`application/problem+json`), como los 404 que ya
+viste, con un miembro más: `errors`, uno por cada campo que falló. Cada error
+dice:
+
+| Miembro | Qué dice |
+|---|---|
+| `in` | dónde está el valor: `body`, `path`, `query`, `header` o `cookie` |
+| `pointer` | en el cuerpo, un JSON Pointer al campo: `#/title`, `#/tags/1`. Usa los nombres del JSON, no los de Go |
+| `name` | en un parámetro, su nombre en la petición: `id`, `X-Limit` |
+| `rule` | la regla de tagman que falló: `required`, `min`, `oneof`… |
+| `params` | los parámetros de la regla, si tiene: `["1"]` en `min=1`, las opciones en `oneof` |
+| `detail` | el error en texto, para una persona |
+
+Un error del cuerpo lleva `pointer` y uno de un parámetro lleva `name`. Con
+`in`, `rule` y `params`, un cliente puede mostrar el error junto al campo de
+su formulario, en su propio idioma, sin leer `detail`.
+
+<Aside type="note" title="400 o 422">
+  Un **400** es una petición que netman no puede leer: `/tasks/abc` (no es un
+  número), un campo que `Body` no tiene, o `"done": "yes"`. Un **422** es una
+  petición que se lee bien pero cuyos valores no pasan sus reglas: `/tasks/0`,
+  un título vacío. Los dos son `application/problem+json` y nombran el campo
+  en `errors`; solo el 422 trae `rule`.
+</Aside>
+
+<Checkpoint command="go test ./...">
+- `go generate ./...` escribe `tasks/tagman_gen.go` y termina sin errores.
+- `curl -i localhost:8080/tasks/0` responde 422 con el error en `"in":"path","name":"id"`.
+- `curl -i localhost:8080/tasks -H 'Content-Type: application/json' -d '{"title":""}'` responde 422 con `"pointer":"#/title"`.
+- `TestValidation` pasa.
+</Checkpoint>
+
+## Errores frecuentes
+
+### Una regla mal escrita
+
+tagman conoce sus reglas, y una que no existe es un error al generar, no una
+regla que se ignora. Con `validate:"requird,max=100"`:
+
+```text
+tasks/tasks.go:112:2: tagman: field Title of CreateTaskBody: unknown rule requird (TM201)
+	did you mean required?
+```
+
+Corrige el nombre y vuelve a generar. Los códigos `TMxxx` son de tagman, y
+netman los muestra en la misma lista que los suyos.
+
+### `dive` al final
+
+`dive` dice que lo que sigue vale para cada elemento, así que necesita reglas
+detrás. Con `validate:"max=5,required,max=20,dive"`:
+
+```text
+tasks/tasks.go:114:2: tagman: field Tags of CreateTaskBody: invalid tag validate:"max=5,required,max=20,dive": dive must be followed by the rules of the elements (TM205)
+```
+
+Pon antes de `dive` las reglas del slice y después las de cada elemento:
+`max=5,dive,required,max=20`.
+
+### `required` en un `bool` o en un número
+
+Para tagman, `required` es «distinto del valor cero», no «que venga en el
+JSON». En un `bool`, `required` rechaza `false`; en un número, rechaza el 0.
+Si quieres saber si un campo vino, usa un puntero, como en `UpdateTaskBody`:
+con un puntero, `required` sí significa que el campo venga.
+
+## Repaso
+
+<Quiz
+  question={'¿Qué responden `GET /tasks/abc` y `GET /tasks/0`, con `ID int64` y `validate:"min=1"`?'}
+  options={[
+    'Los dos un 404',
+    'Los dos un 422',
+    '`/tasks/abc` un 400 y `/tasks/0` un 422',
+    '`/tasks/abc` un 422 y `/tasks/0` un 404',
+  ]}
+  answer={2}
+  explanation="`abc` no se puede leer como `int64`: es un **400** con el nombre del parámetro. `0` sí se lee, pero no pasa `min=1`: es un **422**, y el handler no corre."
+/>
+
+<Quiz
+  question={'Con `validate:"max=5,dive,required,max=20"` en `Tags []string`, ¿qué limita `max=20`?'}
+  options={[
+    'El número de etiquetas',
+    'Los caracteres de cada etiqueta',
+    'Los caracteres de todas las etiquetas juntas',
+  ]}
+  answer={1}
+  explanation="Lo que va antes de `dive` vale para el slice (`max=5`: 5 etiquetas como mucho); lo que va después, para cada elemento: cada etiqueta, no vacía y de 20 caracteres como mucho."
+/>
+
+## Resumen
+
+- Las reglas van en el tag `validate` de cada campo, en los parámetros y en
+  el cuerpo.
+- tagman las convierte en métodos `Validate()` al generar (`tagman_gen.go`),
+  sin reflection, y netman los llama antes del handler.
+- Una petición que no pasa sus reglas es un **422** con un error por campo:
+  `pointer` en el cuerpo, `name` en un parámetro, y siempre `in`, `rule` y
+  `detail`.
+- `omitempty` salta las reglas de un valor vacío, `dive` aplica las reglas a
+  cada elemento, y en un puntero las reglas solo corren si vino (salvo
+  `required`, que exige que venga).
+- Un valor que no se puede leer es un 400; uno que se lee pero no vale, un
+  422.
+
+<StepProgress />
+
+<NextStep />

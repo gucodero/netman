@@ -1,0 +1,81 @@
+# La guía interactiva (site/), publicada en GitHub Pages:
+# https://gucodero.github.io/netman/
+#
+# En cada pull request verifica el código del tutorial y construye el sitio;
+# en main (y a mano, con workflow_dispatch) además lo despliega.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# En un pull request, un push nuevo cancela la verificación anterior.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify-tutorial:
+    name: Verificar el tutorial
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # record.mjs --check compara las grabaciones con lo que responden las apps.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: bash site/scripts/verify-tutorial.sh
+        run: bash site/scripts/verify-tutorial.sh
+
+  build:
+    name: Construir el sitio
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: npm ci
+        run: npm ci
+      # Falla con un enlace interno roto (starlight-links-validator).
+      - name: npm run build
+        run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
+
+  deploy:
+    name: Desplegar
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [verify-tutorial, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Un despliegue a la vez; uno en curso no se cancela, para no dejar el
+    # sitio a medias.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

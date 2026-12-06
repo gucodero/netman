@@ -1,0 +1,64 @@
+{
+  "requests": [
+    {
+      "id": "crear",
+      "label": "Crear una tarea válida",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"title\":\"Validar con tagman\",\"priority\":\"high\",\"tags\":[\"netman\"]}"
+    },
+    {
+      "id": "crear-invalida",
+      "label": "Sin título y con una prioridad que no existe",
+      "description": "tagman revisa todos los campos: el 422 trae un error por cada uno, con su JSON Pointer, la regla y sus parámetros.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"title\":\"\",\"priority\":\"urgent\"}"
+    },
+    {
+      "id": "etiqueta-vacia",
+      "label": "Una etiqueta vacía",
+      "description": "Con dive, las reglas que siguen valen para cada elemento: el pointer dice cuál falló.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"title\":\"Ordenar la casa\",\"tags\":[\"casa\",\"\"]}"
+    },
+    {
+      "id": "actualizar-invalida",
+      "label": "Cambiar a una prioridad que no existe",
+      "description": "En un puntero, la regla vale para el valor cuando viene.",
+      "method": "PATCH",
+      "path": "/tasks/2",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"priority\":\"urgent\"}"
+    },
+    {
+      "id": "actualizar-valida",
+      "label": "Completar sin tocar lo demás",
+      "description": "Sin title ni priority, sus punteros quedan en nil y sus reglas no se revisan.",
+      "method": "PATCH",
+      "path": "/tasks/2",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"done\":true}"
+    },
+    {
+      "id": "id-cero",
+      "label": "El id 0",
+      "description": "\"0\" sí se puede leer como int64 (no es un 400), pero no pasa min=1: es un 422 del parámetro del path.",
+      "method": "GET",
+      "path": "/tasks/0",
+      "headers": {}
+    },
+    {
+      "id": "limite-alto",
+      "label": "Un límite de más",
+      "description": "Las cabeceras también se validan: el error dice que está en el header X-Limit.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": { "X-Limit": "500" }
+    }
+  ]
+}

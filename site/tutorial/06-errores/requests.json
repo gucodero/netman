@@ -1,0 +1,53 @@
+{
+  "requests": [
+    {
+      "id": "titulo-duplicado",
+      "label": "Crear una tarea con un título que ya existe",
+      "description": "netman.Conflict da un 409. La causa, que dice qué tarea tiene el título, va con WithCause: queda en el log y no llega al cliente.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"title\":\"Comprar café\"}"
+    },
+    {
+      "id": "renombrar-duplicado",
+      "label": "Renombrar con un título que ya existe",
+      "description": "Update pasa por el mismo save, y su error se convierte igual.",
+      "method": "PATCH",
+      "path": "/tasks/2",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"title\":\"Instalar netman\"}"
+    },
+    {
+      "id": "borrar-pendiente",
+      "label": "Borrar una tarea pendiente",
+      "description": "Un *netman.Problem propio: su Type y su Title distinguen este 409 de los demás.",
+      "method": "DELETE",
+      "path": "/tasks/3",
+      "headers": {}
+    },
+    {
+      "id": "completar",
+      "label": "Completarla",
+      "method": "PATCH",
+      "path": "/tasks/3",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"done\":true}"
+    },
+    {
+      "id": "borrar",
+      "label": "Borrarla ahora",
+      "method": "DELETE",
+      "path": "/tasks/3",
+      "headers": {}
+    },
+    {
+      "id": "ya-no-existe",
+      "label": "Pedir la tarea borrada",
+      "description": "netman.NotFound, como desde el paso 3.",
+      "method": "GET",
+      "path": "/tasks/3",
+      "headers": {}
+    }
+  ]
+}
