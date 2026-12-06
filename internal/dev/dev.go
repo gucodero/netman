@@ -3,14 +3,12 @@
 package dev
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
-	"go/printer"
 	"go/token"
 	"io"
 	"io/fs"
@@ -54,8 +52,7 @@ var StopTimeout = 15 * time.Second
 // Run generates the code, builds the application and serves it on a socket
 // that it keeps open, so that requests wait while the application restarts.
 // When a file changes it cancels the work in progress, generates the code
-// again if a declaration changed (not only the body of a function), builds
-// and restarts. A failed generation or build leaves the previous version
+// again unless only the bodies of functions changed, builds and restarts. A failed generation or build leaves the previous version
 // serving, and a failed generation stays owed: the next change generates
 // even if it only changes a body. Run returns when ctx is done.
 func Run(ctx context.Context, o Options) error {
@@ -402,35 +399,36 @@ func diff(old, now map[string]stamp) []string {
 	return out
 }
 
-// shape hashes what the generators read in a Go file: its declarations and
-// their comments, without the bodies of functions. A file that cannot be
-// parsed hashes its bytes.
+// shape hashes a Go file without the bodies of its functions, which is
+// all that the generators do not read: the rest (the declarations, every
+// comment, the build constraints) may change what they generate. A file
+// that cannot be parsed, or that is not Go, hashes its bytes.
 func shape(p string) [32]byte {
 	src, err := os.ReadFile(p)
 	if err != nil || !strings.HasSuffix(p, ".go") {
 		return sha256.Sum256(src)
 	}
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, p, src, parser.ParseComments)
+	f, err := parser.ParseFile(fset, p, src, parser.SkipObjectResolution)
 	if err != nil {
 		return sha256.Sum256(src)
 	}
-	var buf bytes.Buffer
-	buf.WriteString(f.Name.Name + "\n")
+	h := sha256.New()
+	last := 0
 	for _, decl := range f.Decls {
-		if fd, ok := decl.(*ast.FuncDecl); ok {
-			fd.Body = nil
+		fd, ok := decl.(*ast.FuncDecl)
+		if !ok || fd.Body == nil {
+			continue
 		}
-		ast.Inspect(decl, func(n ast.Node) bool {
-			if cg, ok := n.(*ast.CommentGroup); ok {
-				for _, c := range cg.List {
-					buf.WriteString(c.Text + "\n")
-				}
-			}
-			return true
-		})
-		_ = printer.Fprint(&buf, fset, decl)
-		buf.WriteString("\n")
+		// The braces stay, so that what was inside cannot pass for what
+		// is outside.
+		open, end := fset.Position(fd.Body.Lbrace).Offset+1, fset.Position(fd.Body.Rbrace).Offset
+		if open < last || end < open || end > len(src) {
+			return sha256.Sum256(src)
+		}
+		h.Write(src[last:open])
+		last = end
 	}
-	return sha256.Sum256(buf.Bytes())
+	h.Write(src[last:])
+	return [32]byte(h.Sum(nil))
 }

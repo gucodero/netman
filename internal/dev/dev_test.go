@@ -154,22 +154,53 @@ func TestShape(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "a.go")
 	write := func(src string) [32]byte {
+		t.Helper()
 		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return shape(p)
 	}
-	a := write("package a\n\n// F does.\n//\n//netman:get /a\nfunc F() int {\n\treturn 1\n}\n\ntype T struct {\n\tX int `validate:\"min=1\"`\n}\n")
-	if b := write("package a\n\n// F does.\n//\n//netman:get /a\nfunc F() int {\n\t// two\n\treturn 2\n}\n\ntype T struct {\n\tX int `validate:\"min=1\"`\n}\n"); a != b {
-		t.Error("a body changed the shape")
+	const base = "// Package a does.\n//\n//netman:title A\npackage a\n\n// F does.\n//\n//netman:get /a\nfunc F() int {\n\treturn 1\n}\n\ntype T struct {\n\tX int `validate:\"min=1\"`\n}\n\nfunc (t *T) M() {}\n"
+	a := write(base)
+	edit := func(old, new string) string {
+		t.Helper()
+		if !strings.Contains(base, old) {
+			t.Fatalf("the file has no %q", old)
+		}
+		return strings.Replace(base, old, new, 1)
 	}
+	// Only the bodies of functions and methods leave the shape as it is.
 	for name, src := range map[string]string{
-		"directive": "package a\n\n// F does.\n//\n//netman:get /b\nfunc F() int {\n\treturn 1\n}\n\ntype T struct {\n\tX int `validate:\"min=1\"`\n}\n",
-		"tag":       "package a\n\n// F does.\n//\n//netman:get /a\nfunc F() int {\n\treturn 1\n}\n\ntype T struct {\n\tX int `validate:\"min=2\"`\n}\n",
-		"signature": "package a\n\n// F does.\n//\n//netman:get /a\nfunc F() int64 {\n\treturn 1\n}\n\ntype T struct {\n\tX int `validate:\"min=1\"`\n}\n",
+		"body":           edit("\treturn 1\n", "\t// two\n\treturn 2\n"),
+		"body of method": edit("M() {}", "M() { t.X++ }"),
+		"empty body":     edit("\treturn 1\n", ""),
+	} {
+		if write(src) != a {
+			t.Errorf("%s changed the shape", name)
+		}
+	}
+	// Everything else is what the generators may read.
+	for name, src := range map[string]string{
+		"directive":         edit("//netman:get /a", "//netman:get /b"),
+		"tag":               edit("min=1", "min=2"),
+		"signature":         edit("F() int {", "F() int64 {"),
+		"package doc":       edit("// Package a does.", "// Package a does more."),
+		"package directive": edit("//netman:title A", "//netman:title B"),
+		"new directive":     edit("//netman:title A\n", "//netman:title A\n//netman:openapi /openapi.json\n"),
+		"build constraint":  "//go:build linux\n\n" + base,
+		"loose comment":     edit("\ntype T", "\n//netman:loose\n\ntype T"),
+		"body into a decl":  edit("{\n\treturn 1\n}", "{\n}\n\nvar _ = 1"),
+		"function literal":  edit("func (t *T) M() {}", "var G = func() int { return 1 }"),
 	} {
 		if write(src) == a {
 			t.Errorf("%s did not change the shape", name)
 		}
+	}
+	if write("//go:build linux\n\n"+base) == write("//go:build darwin\n\n"+base) {
+		t.Error("the build constraint did not change the shape")
+	}
+	// A file that does not parse hashes as it is.
+	if write("package a\n\nfunc F() {\n") == write("package a\n\nfunc F() {\n\n") {
+		t.Error("a file with a syntax error did not change the shape")
 	}
 }

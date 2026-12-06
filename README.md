@@ -483,8 +483,9 @@ trabajo necesario:
    - Si solo cambió el cuerpo de una función, no genera: compila y reinicia.
      La excepción es una generación que falló: queda pendiente, y el siguiente
      cambio genera aunque solo toque un cuerpo.
-   - Si cambió una declaración (una firma, un tipo, un tag, una directiva o un
-     comentario de documentación), vuelve a generar todo.
+   - Si cambió cualquier otra cosa (una firma, un tipo, un tag, una directiva,
+     un comentario fuera de un cuerpo, el comentario del paquete o un
+     `//go:build`), vuelve a generar todo.
 3. **Sin reescribir lo que no cambió.** Un archivo generado que queda igual no
    se reescribe, para no invalidar la caché de compilación de Go. Así, Go
    recompila solo los paquetes afectados.
