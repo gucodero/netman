@@ -108,6 +108,20 @@ func Run(ctx context.Context, o Options) error {
 	defer d.stop()
 	d.logf("serving on %s", ln.Addr())
 
+	tick := time.NewTicker(o.Poll)
+	defer tick.Stop()
+	watch(ctx, root, tick.C, d.cycle)
+	return nil
+}
+
+// watch is the scheduler of Run. It runs cycle once, generating, and then
+// looks at the files of root on every tick: when one changed it cancels
+// the cycle in progress and runs another one, which generates unless only
+// the bodies of functions changed since the last cycle that generated.
+// cycle reports whether it generated the code: a generation that failed or
+// was cancelled stays owed to the next cycle. There is one cycle at a
+// time. watch returns when ctx is done, after the cycle in progress.
+func watch(ctx context.Context, root string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) (generated bool)) {
 	files := scan(root)
 	shapes := make(map[string][32]byte)
 	for p := range files {
@@ -124,11 +138,9 @@ func Run(ctx context.Context, o Options) error {
 			<-cur.done
 		}
 	}()
-	tick := time.NewTicker(o.Poll)
-	defer tick.Stop()
 	for {
 		if pending && cur == nil {
-			cur = d.begin(ctx, needGen)
+			cur = begin(ctx, needGen, cycle)
 			pending, needGen = false, false
 		}
 		var done chan struct{}
@@ -137,14 +149,14 @@ func Run(ctx context.Context, o Options) error {
 		}
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-done:
 			cur.cancel()
 			// A generation that failed is still owed: the next change may
 			// fix it without changing a declaration.
 			needGen = needGen || cur.generate && !cur.generated
 			cur = nil
-		case <-tick.C:
+		case <-tick:
 			now := scan(root)
 			changed := diff(files, now)
 			if len(changed) == 0 {
@@ -182,12 +194,12 @@ type job struct {
 }
 
 // begin starts a cycle.
-func (d *runner) begin(ctx context.Context, generate bool) *job {
+func begin(ctx context.Context, generate bool, cycle func(context.Context, bool) bool) *job {
 	cctx, cancel := context.WithCancel(ctx)
 	j := &job{cancel: cancel, done: make(chan struct{}), generate: generate}
 	go func() {
 		defer close(j.done)
-		j.generated = d.cycle(cctx, generate)
+		j.generated = cycle(cctx, generate)
 	}()
 	return j
 }
