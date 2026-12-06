@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -360,6 +361,37 @@ func TestUnanalyzed(t *testing.T) {
 			!strings.Contains(d.Message, "analyzes (.)") {
 			t.Errorf("patterns %q: %s", patterns, res.Diagnostics.Format(dir))
 		}
+	}
+}
+
+// TestHalfWrittenTest checks that a test with a syntax error still gives
+// the names it declares: without them the generated files would take one
+// for an import, and verify, which compiles them with that test, would
+// report generated code that does not compile.
+func TestHalfWrittenTest(t *testing.T) {
+	const half = "\nfunc TestHalf(t *testing.T) {\n\tx := \n}\n"
+	dir := t.TempDir()
+	names, diags := testNames(dir, "main", map[string][]byte{
+		filepath.Join(dir, "half_test.go"):     []byte("package main\n\nfunc url() {}\n\nvar json = 1\n\ntype slog struct{}\n" + half),
+		filepath.Join(dir, "external_test.go"): []byte("package main_test\n\nfunc strconv() {}\n" + half),
+		filepath.Join(dir, "empty_test.go"):    nil,
+	})
+	if want := []string{"url", "json", "slog", "TestHalf"}; !slices.Equal(names, want) || len(diags) != 0 {
+		t.Errorf("testNames = %v, %v; want %v", names, diags, want)
+	}
+
+	dir = fixture("testnames")
+	test := filepath.Join(dir, "main_test.go")
+	src, err := os.ReadFile(test)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, Overlay: map[string][]byte{test: append(src, half...)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.OK() || len(res.Files) == 0 {
+		t.Errorf("want the files and no errors, got %d files and:\n%s", len(res.Files), res.Diagnostics.Format(dir))
 	}
 }
 

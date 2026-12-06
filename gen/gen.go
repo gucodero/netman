@@ -395,9 +395,12 @@ func testNames(dir, name string, overlay map[string][]byte) ([]string, diag.List
 		if !ok {
 			src, _ = os.ReadFile(f)
 		}
-		file, err := parser.ParseFile(fset, f, src, parser.SkipObjectResolution)
-		if err != nil || file.Name.Name != name {
-			continue // half written, or of the external test package
+		// A half written test still declares what the parser recovered, and
+		// verify compiles the generated files with it: AllErrors gives the
+		// declarations that the type checker sees there.
+		file, _ := parser.ParseFile(fset, f, src, parser.SkipObjectResolution|parser.AllErrors)
+		if file == nil || file.Name == nil || file.Name.Name != name {
+			continue // unreadable, or of the external test package
 		}
 		for _, id := range topLevel(file) {
 			if analysis.IsReserved(id.Name) {
