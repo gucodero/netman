@@ -27,11 +27,12 @@ generadores (cada corrida carga los paquetes de una aplicación varias veces
 con el comando `go`) o compila una aplicación: en `gen`, las pruebas que
 empiezan con `slow(t)`, que son las que llaman a `Run` o a `verify`, casi
 todas; `TestCheckJSON`, `TestInspect`, `TestDiagnosticsText` y `TestGenerate`
-(`cmd/netman`); `TestAgentsExamples` y `TestInit` (`internal/project`); y
-`TestRun` (`internal/dev`). Quedan el runtime, las pruebas unitarias de
-`internal/...` y las que atan el README al código: es el ciclo rápido para
-el runtime y para las funciones puras, y una prueba nueva que corra los
-generadores se salta igual con `-short`. Un cambio del análisis o de las
+(`cmd/netman`); `TestAgentsExamples`, `TestInit` y `TestREADMEExample`
+(`internal/project`); y `TestRun` y `TestGenerated` (`internal/dev`). Quedan
+el runtime, las pruebas unitarias de `internal/...` y las que atan el README
+al código sin generar: es el ciclo rápido para el runtime y para las
+funciones puras, y una prueba nueva que corra los generadores se salta igual
+con `-short`. Un cambio del análisis o de las
 plantillas se prueba mientras tanto con un fixture,
 `go test ./gen -run 'TestDiagnostics/requests$'` o `-run TestParams`, que
 tarda un par de segundos, y con la suite entera antes de terminar.
@@ -92,10 +93,10 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   corregir.
 - `TestREADMERules` y `TestREADMEExample` (`internal/project`) atan el
   README a lo que escribe `netman init`: el `newman.yaml` de la sección
-  «newman.yaml» es el del template sin sus comentarios, y el primer ejemplo
-  («Cómo se ve») genera con él. Los tipos que el ejemplo nombra y no declara
-  están en `internal/project/testdata/readme`, con una copia de ese
-  `newman.yaml`.
+  «newman.yaml» es el del template con las reglas que trae comentadas ya
+  activas, y el primer ejemplo («Cómo se ve») genera con él. Los tipos que el
+  ejemplo nombra y no declara están en `internal/project/testdata/readme`,
+  con una copia de ese `newman.yaml`.
 
 ## Cambios que cruzan repositorios
 
@@ -177,7 +178,9 @@ uno con la prueba que avisa si se olvida:
 - **El README describe la versión actual.** Un cambio de directivas, de CLI o
   de lo que se genera actualiza en el mismo cambio el README, el
   `AGENTS.md.tmpl` y, si se aparta del diseño, «Cambios al implementar» de
-  `doc/diseno-generadores.md`.
+  `doc/diseno-generadores.md`. `TestHelp` (`cmd/netman`) exige en el README
+  cada flag que lista la ayuda: los de `generate`, con su línea en el bloque
+  de «CLI», y los de `init` y `dev`, en la línea de uso del comando.
 - **Una directiva nueva** se declara en `vocabulary`
   (`internal/analysis/directive.go`) y en la pasada que la lee.
   `TestVocabulary` (`internal/analysis`) exige que el README la documente:

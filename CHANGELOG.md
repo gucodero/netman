@@ -10,9 +10,10 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 ## [Sin publicar]
 
 Al actualizar hay que volver a generar con `go generate ./...`: cambian
-`netman_gen.go` y `netman_gen_test.go`, y `openapi.json` si la API usa lo que
-se nombra abajo. El código generado por v0.3.0 sigue compilando con este
-runtime.
+`netman_gen.go` y `openapi.json`, que ahora lleva la marca `x-generator`.
+`netman_gen_test.go` cambia solo si importa un paquete de la aplicación que se
+llama como una variable del código generado (ver «Arreglado»). El código
+generado por v0.3.0 sigue compilando con este runtime.
 
 ### Agregado
 
@@ -49,16 +50,20 @@ runtime.
 - **Runtime:** el `http.ResponseWriter` que reciben los middlewares y los
   handlers implementa `http.Flusher` y `FlushError`.
 - `netman -h` lista los tres comandos (`generate`, `init` y `dev`) y dice que
-  `-json` e `-inspect` también escriben los archivos, salvo con `-check` o
-  `-dry-run`.
+  `-json` e `-inspect` también escriben los archivos, salvo con `-check`, y
+  que `-dry-run` no se combina con `-check`, `-json` ni `-inspect`.
 - Para quien trabaja en netman: `go test -short ./...` tarda segundos y salta
   las pruebas que corren los generadores.
 
 ### Cambiado
 
-- **NT005** cubre también `newNetmanClient` y los identificadores reservados
-  que declaran las pruebas del paquete de `main`, y se informa antes de correr
-  tagman: antes terminaba en un TM001 o en un NT901.
+- **Incompatible.** **NT005** cubre también `newNetmanClient` y los
+  identificadores reservados que declaran las pruebas del paquete de `main`
+  (`serve`, `newNetmanClient` y los que empiezan con `netman`), y se informa
+  antes de correr tagman. Uno que chocaba con el código generado ya fallaba,
+  con un TM001 (`serve` en `main.go`) o con un NT901 (`netmanDo` en una
+  prueba). Uno declarado en las pruebas que no chocaba, como un helper
+  `netmanHelper`, se aceptaba: ahora hay que cambiarle el nombre.
 - **Incompatible. Runtime:** un `*netman.Problem` con un `Status` fuera de
   400 a 599 se responde como un 500 sin detalles, con el problema original en
   el log. Antes se escribía con ese status: sin `Status`, el cliente recibía
@@ -130,10 +135,14 @@ runtime.
   `netman.Config` en handlers, guards, middlewares y `NetmanConfig`.
 - Los mensajes escriben los tipos con el nombre de su paquete
   (`http.Handler`, `api.Level`), no con la ruta de import entera.
-- Tres casos que terminaban en NT901 «please report it» tienen su diagnóstico:
-  un `UnmarshalText` con otra firma es NT203, y `//netman:use` con una función
-  genérica o con una constante es NT302. Un fallo interno del generador sale
-  como NT901 con el archivo y la posición; antes era un error sin código.
+- Dos casos que terminaban en NT901 «please report it» tienen su diagnóstico.
+  Un parámetro cuyo tipo tiene un `UnmarshalText` que devuelve `error` y no
+  recibe un `[]byte` (`UnmarshalText(string) error`, o con `...byte`) es
+  NT203. `//netman:use` con una función genérica es NT302.
+- `//netman:use` con una constante es NT302, que dice qué es; antes era NT301,
+  «nothing named», de un nombre que existe.
+- Un fallo interno del generador sale como NT901 con el archivo y la posición;
+  antes era un error sin código.
 
 ### Arreglado
 
@@ -164,10 +173,15 @@ runtime.
   responde después del plazo de un `http.TimeoutHandler`.
 - Si netman genera código que `gofmt` no acepta, que es un bug de netman, el
   error muestra el archivo y las líneas alrededor.
-- Dos controllers cuyos nombres generados chocaban (`Controller` y
-  `CallController` con el mismo método) daban NT901.
-- Un paquete de la aplicación llamado `cfg`, `h`, `k` o como otra variable del
-  código generado lo rompía.
+- Dos controllers cuyos nombres generados chocaban daban NT901: `Controller`
+  y `CallController` con el mismo método, o `Controller` y `ParamsController`
+  si la ruta del primero valida. Ahora la segunda ruta lleva un número en su
+  `operationId` y en el método del cliente (`CallControllerGet2`). Los nombres
+  de una aplicación que ya generaba no cambian.
+- Un paquete de la aplicación llamado como una variable numerada del código
+  generado daba NT901: `mw0` con un middleware función, o `g0` con el tipo de
+  un request. Ahora se importa con otro nombre (`mw0pkg`), y también los
+  llamados `cfg`, `h`, `k` o `T`, que no fallaban (`cfg2`).
 - **Runtime:** `json.Marshal` de un `netman.Problem` por valor (también dentro
   de un slice o de un map) escribía los campos Go y la causa, no el cuerpo
   `problem+json`.

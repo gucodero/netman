@@ -204,6 +204,9 @@ func TestSupported(t *testing.T) {
 // files that the generators write. One that it does not know would pass
 // for a change of the user: every cycle would cancel itself and run twice.
 func TestGenerated(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the generators on the example")
+	}
 	dir, err := filepath.Abs(filepath.Join("..", "..", "examples", "basic"))
 	if err != nil {
 		t.Fatal(err)

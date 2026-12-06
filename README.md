@@ -254,7 +254,9 @@ Controllers, services, repositories, guards y middlewares son
 el sufijo del nombre del tipo lo registra, y cada campo es una dependencia,
 salvo los marcados con `newman:"-"`. Las reglas van en `newman.yaml`, que
 newman busca desde el directorio de `main` hacia arriba, hasta la raíz del
-módulo. Estas son las que escribe `netman init`:
+módulo. Estas son las de `netman init`, todas activas: init escribe activa la
+de `*Controller` y comentadas las demás, que se descomentan con el primer tipo
+de cada clase ([Empezar](#empezar-netman-init)).
 
 ```yaml
 version: 1
@@ -521,10 +523,11 @@ netman [generate] [flags] [packages]
 ```
 
 `-json` e `-inspect` cambian lo que netman imprime, no lo que hace: sin
-`-dry-run` ni `-check` también escriben los archivos generados. Para consultar
-las rutas sin escribir nada, `netman -inspect -check ./...`. `netman -h`,
-`netman init -h` y `netman dev -h` imprimen la ayuda de cada comando y
-terminan con 0.
+`-check` también escriben los archivos generados. Para consultar las rutas sin
+escribir nada, `netman -inspect -check ./...`. `-dry-run` no se combina con
+`-check`, `-json` ni `-inspect`: netman termina con 2 sin hacer nada.
+`netman -h`, `netman init -h` y `netman dev -h` imprimen la ayuda de cada
+comando y terminan con 0.
 
 Sin paquetes, `netman` analiza solo `.`, el paquete del directorio actual,
 como el comando `go`; `netman dev` y `netman init` usan `./...`. Si un paquete
@@ -546,7 +549,7 @@ otros programas (CI, agentes):
 | `version` | la versión de esta forma: hoy `1` |
 | `ok` | `false` si hubo errores o, con `-check`, si algún archivo no está al día |
 | `error` | por qué netman no pudo correr o escribir; no va si no hubo error |
-| `diagnostics` | los problemas del código, errores y avisos: `file`, `line`, `column`, `severity` (`error` o `warning`), `code`, `message`, `details` y `doc` |
+| `diagnostics` | los problemas del código, errores y avisos, o `[]` si no hay ninguno: `file`, `line`, `column`, `severity` (`error` o `warning`), `code`, `message`, `details` y `doc` |
 | `files` | los archivos generados: `file` (ruta absoluta) y `status` |
 | `program` | solo con `-inspect`: `package`, `routes`, `api`, `server`, `newman` y `tagman` |
 

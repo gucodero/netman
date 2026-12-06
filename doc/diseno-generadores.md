@@ -115,8 +115,10 @@ Write() de los tres, o Check() con -check
   desde structs: `netman init` escribe un `newman.yaml` con una regla
   `structs` por sufijo (`*Controller`, `*Service`, `*Repository` y `*Guard`),
   y `lifetime: auto` decide si cada uno es singleton o uno por petición.
-  **[Desde v0.2.0 hay una quinta regla, `*Middleware`. El archivo, como se
-  escribe, está en el [README](../README.md#newmanyaml).]**
+  **[Desde v0.2.0 hay una quinta regla, `*Middleware`. Las cinco están en el
+  [README](../README.md#newmanyaml); `netman init` escribe activa la de
+  `*Controller` y comentadas las demás, hasta que haya un tipo de cada
+  clase.]**
 - **`NewmanScope` lo declara el usuario** en `main.go` (lo escribe `netman
   init`): `func NewmanScope(ctx context.Context, r *http.Request) {}`. netman
   lee sus parámetros en el `Program` de newman y acepta solo esos dos tipos
