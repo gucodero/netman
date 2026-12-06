@@ -241,6 +241,32 @@ func TestHandler(t *testing.T) {
 	}
 }
 
+// TestWriteErrorStatus checks that a problem whose status is not that of an
+// error is a 500 without details, with the problem in the log.
+func TestWriteErrorStatus(t *testing.T) {
+	for _, status := range []int{0, 99, 200, 302, 399, 600, 1000} {
+		h := func(w http.ResponseWriter, r *http.Request) {
+			WriteError(w, r, &Problem{Status: status, Detail: "private"})
+		}
+		w, log := logged(t, Config{}, h, httptest.NewRequest("GET", "/", nil))
+		want := `{"type":"about:blank","title":"Internal Server Error","status":500}` + "\n"
+		if w.Code != 500 || w.Header().Get("Content-Type") != "application/problem+json" || w.Body.String() != want {
+			t.Errorf("status %d: %d %v %s", status, w.Code, w.Header(), w.Body)
+		}
+		if !strings.Contains(log, "level=ERROR") || !strings.Contains(log, "status=500") || !strings.Contains(log, "private") ||
+			!strings.Contains(log, fmt.Sprintf("status %d", status)) || strings.Contains(log, "panic") {
+			t.Errorf("status %d: log: %s", status, log)
+		}
+	}
+	for _, status := range []int{400, 599} {
+		w := httptest.NewRecorder()
+		WriteError(w, httptest.NewRequest("GET", "/", nil), &Problem{Status: status})
+		if w.Code != status {
+			t.Errorf("status %d: %d", status, w.Code)
+		}
+	}
+}
+
 func TestServe(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -147,13 +147,17 @@ func WriteJSON(w http.ResponseWriter, status int, v any) error {
 }
 
 // WriteError writes err as a problem: a *Problem with its status, and any
-// other error as a 500 without details. The log of the request records, in
-// its attribute err, the error of a 5xx, as an ERROR, and that of any other
-// problem with a Cause, without changing the level of the line. Generated
-// code calls it.
+// other error as a 500 without details, as is a *Problem whose status is
+// not from 400 to 599. The log of the request records, in its attribute
+// err, the error of a 5xx, as an ERROR, and that of any other problem with
+// a Cause, without changing the level of the line. Generated code calls it.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var p *Problem
-	if !errors.As(err, &p) {
+	switch {
+	case !errors.As(err, &p):
+		p = &Problem{Status: http.StatusInternalServerError, Cause: err}
+	case p.Status < 400 || p.Status > 599:
+		err = fmt.Errorf("netman: a problem with status %d, which is not from 400 to 599: %w", p.Status, err)
 		p = &Problem{Status: http.StatusInternalServerError, Cause: err}
 	}
 	switch {
@@ -162,12 +166,13 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	case p.Cause != nil:
 		noted(r, err)
 	}
+	status := p.Status
 	body, mErr := json.Marshal(p)
 	if mErr != nil {
-		body = []byte(`{"type":"about:blank","title":"Internal Server Error","status":500}`)
+		status, body = http.StatusInternalServerError, []byte(`{"type":"about:blank","title":"Internal Server Error","status":500}`)
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(p.Status)
+	w.WriteHeader(status)
 	_, _ = w.Write(append(body, '\n'))
 }

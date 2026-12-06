@@ -11,7 +11,8 @@ import (
 //
 //	{"type":"about:blank","title":"Not Found","status":404,"detail":"user 7 does not exist"}
 type Problem struct {
-	// Status is the HTTP status code.
+	// Status is the HTTP status code, from 400 to 599: WriteError answers
+	// a Problem with any other, such as one without Status, as a 500.
 	Status int
 	// Type is a URI that identifies the kind of problem; "" is
 	// "about:blank", a problem that its status explains.

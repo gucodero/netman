@@ -127,7 +127,8 @@ El paquete `netman` es lo que usan los handlers y el código generado:
 
 - **Errores:** un handler devuelve `netman.NotFound("user %d does not exist", id)`,
   `BadRequest`, `Unauthorized`, `Forbidden`, `Conflict`, `Unprocessable`,
-  `TooManyRequests` o un `*netman.Problem` propio (status, `Type`, `Title`).
+  `TooManyRequests` o un `*netman.Problem` propio (`Status` de 400 a 599,
+  `Type`, `Title`); con otro status, o sin él, la respuesta es un 500.
   `WithCause(err)` agrega la causa, que no llega al cliente y queda en la línea
   de log de la petición, en el atributo `err`; un 4xx con causa sigue en nivel
   `INFO`.
