@@ -94,18 +94,20 @@ type generator struct {
 	rules map[string]map[string]tagman.Check
 }
 
-var wildcard = regexp.MustCompile(`\{([^{}]*)\}`)
-
 // openapiPath turns a pattern of net/http into a path of OpenAPI:
 // {path...} is {path}, and {$} is dropped.
 func openapiPath(pattern string) string {
-	return wildcard.ReplaceAllStringFunc(pattern, func(w string) string {
-		name := strings.TrimSuffix(w[1:len(w)-1], "...")
-		if name == "$" {
-			return ""
+	var b strings.Builder
+	last := 0
+	for _, w := range analysis.Wildcards(pattern) {
+		b.WriteString(pattern[last:w.Start])
+		last = w.End
+		if !w.Anchor {
+			b.WriteString("{" + w.Name + "}")
 		}
-		return "{" + name + "}"
-	})
+	}
+	b.WriteString(pattern[last:])
+	return b.String()
 }
 
 func (g *generator) operation(r *analysis.Route) object {

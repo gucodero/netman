@@ -96,8 +96,38 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 	}
 }
 
-// wildcard matches the wildcards of a pattern of net/http.
+// Wildcard is a wildcard of a pattern of net/http: pattern[Start:End] is
+// {name}, {name...} or {$}.
+type Wildcard struct {
+	Start, End int
+	// Name is the name of the wildcard, without its "...".
+	Name string
+	// Multi says that the wildcard is {name...}, which matches the rest of
+	// the path.
+	Multi bool
+	// Anchor says that the wildcard is {$}, which matches the end of the
+	// path and has no name.
+	Anchor bool
+}
+
 var wildcard = regexp.MustCompile(`\{([^{}]*)\}`)
+
+// Wildcards returns the wildcards of a pattern of net/http, in order. It is
+// the one reading of a pattern: the request struct is checked against it,
+// and the client of the tests and openapi.json write their paths from it.
+func Wildcards(pattern string) []Wildcard {
+	var out []Wildcard
+	for _, loc := range wildcard.FindAllStringSubmatchIndex(pattern, -1) {
+		w := Wildcard{Start: loc[0], End: loc[1]}
+		if name := pattern[loc[2]:loc[3]]; name == "$" {
+			w.Anchor = true
+		} else {
+			w.Name, w.Multi = strings.CutSuffix(name, "...")
+		}
+		out = append(out, w)
+	}
+	return out
+}
 
 // checkPattern checks the pattern of r as net/http does.
 func (a *analyzer) checkPattern(r *Route) (ok bool) {
@@ -158,9 +188,9 @@ func conflict(mux *http.ServeMux, pattern string) (msg string) {
 // wildcards returns the names of the wildcards of a pattern.
 func wildcards(pattern string) []string {
 	var out []string
-	for _, m := range wildcard.FindAllStringSubmatch(pattern, -1) {
-		if name := strings.TrimSuffix(m[1], "..."); name != "$" {
-			out = append(out, name)
+	for _, w := range Wildcards(pattern) {
+		if !w.Anchor {
+			out = append(out, w.Name)
 		}
 	}
 	return out
