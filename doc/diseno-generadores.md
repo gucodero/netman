@@ -196,7 +196,7 @@ regla por regla, está en el [README](../README.md#openapi).
 - **`netman generate`** es también el comando sin subcomando:
   `netman [flags] ./...`.
 - **`netman dev` no separa por generador:** con cada cambio revisa si solo
-  cambiaron cuerpos de funciones, comparando las declaraciones sin cuerpos. En
+  cambiaron cuerpos de funciones, comparando cada archivo sin esos cuerpos. En
   ese caso no genera, salvo que la última generación haya fallado: esa queda
   pendiente y se reintenta con el siguiente cambio. Si no, corre la cadena
   entera, que tarda alrededor de un segundo. La caché de compilación de Go se encarga del resto.

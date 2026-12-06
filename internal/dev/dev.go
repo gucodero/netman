@@ -3,14 +3,12 @@
 package dev
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
-	"go/printer"
 	"go/token"
 	"io"
 	"io/fs"
@@ -18,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,10 +53,12 @@ var StopTimeout = 15 * time.Second
 // Run generates the code, builds the application and serves it on a socket
 // that it keeps open, so that requests wait while the application restarts.
 // When a file changes it cancels the work in progress, generates the code
-// again if a declaration changed (not only the body of a function), builds
-// and restarts. A failed generation or build leaves the previous version
-// serving, and a failed generation stays owed: the next change generates
-// even if it only changes a body. Run returns when ctx is done.
+// again unless only the bodies of functions changed, builds and restarts.
+// A failed generation or build leaves the previous version serving, and a
+// failed generation stays owed: the next change generates even if it only
+// changes a body. Run returns when ctx is done. The application stops with
+// Run, and also on its own if this process is killed (see
+// netman.ParentEnv).
 func Run(ctx context.Context, o Options) error {
 	if o.Poll == 0 {
 		o.Poll = 300 * time.Millisecond
@@ -111,6 +112,20 @@ func Run(ctx context.Context, o Options) error {
 	defer d.stop()
 	d.logf("serving on %s", ln.Addr())
 
+	tick := time.NewTicker(o.Poll)
+	defer tick.Stop()
+	return watch(ctx, root, tick.C, d.cycle)
+}
+
+// watch is the scheduler of Run. It runs cycle once, generating, and then
+// looks at the files of root on every tick: when one changed it cancels
+// the cycle in progress and runs another one, which generates unless only
+// the bodies of functions changed since the last cycle that generated.
+// cycle reports whether it generated the code: a generation that failed or
+// was cancelled stays owed to the next cycle. There is one cycle at a
+// time. watch returns when ctx is done, after the cycle in progress, or
+// with an error when a cycle panics.
+func watch(ctx context.Context, root string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) (generated bool)) error {
 	files := scan(root)
 	shapes := make(map[string][32]byte)
 	for p := range files {
@@ -127,11 +142,9 @@ func Run(ctx context.Context, o Options) error {
 			<-cur.done
 		}
 	}()
-	tick := time.NewTicker(o.Poll)
-	defer tick.Stop()
 	for {
 		if pending && cur == nil {
-			cur = d.begin(ctx, needGen)
+			cur = begin(ctx, needGen, cycle)
 			pending, needGen = false, false
 		}
 		var done chan struct{}
@@ -143,11 +156,14 @@ func Run(ctx context.Context, o Options) error {
 			return nil
 		case <-done:
 			cur.cancel()
+			if cur.panicked != nil {
+				return cur.panicked
+			}
 			// A generation that failed is still owed: the next change may
 			// fix it without changing a declaration.
 			needGen = needGen || cur.generate && !cur.generated
 			cur = nil
-		case <-tick.C:
+		case <-tick:
 			now := scan(root)
 			changed := diff(files, now)
 			if len(changed) == 0 {
@@ -182,15 +198,25 @@ type job struct {
 	// generated says, once done is closed, that the cycle wrote the
 	// generated code.
 	generated bool
+	// panicked is the panic of the cycle, if it did.
+	panicked error
 }
 
-// begin starts a cycle.
-func (d *runner) begin(ctx context.Context, generate bool) *job {
+// begin starts a cycle. A panic of the cycle, which is a bug of netman or
+// of a generator, would end the process at once, leaving the application
+// and the directory of its builds behind: it goes to the job instead, for
+// Run to return it after stopping the application.
+func begin(ctx context.Context, generate bool, cycle func(context.Context, bool) bool) *job {
 	cctx, cancel := context.WithCancel(ctx)
 	j := &job{cancel: cancel, done: make(chan struct{}), generate: generate}
 	go func() {
 		defer close(j.done)
-		j.generated = d.cycle(cctx, generate)
+		defer func() {
+			if r := recover(); r != nil {
+				j.panicked = fmt.Errorf("netman dev: internal error: panic: %v\n\n%s\nplease report it at https://github.com/gucodero/netman/issues", r, debug.Stack())
+			}
+		}()
+		j.generated = cycle(cctx, generate)
 	}()
 	return j
 }
@@ -279,9 +305,19 @@ func (d *runner) start(exe string) error {
 	cmd := exec.Command(exe, d.o.Args...)
 	cmd.Dir = d.dir
 	cmd.Stdout, cmd.Stderr = d.o.Stdout, d.o.Stderr
-	cmd.ExtraFiles = []*os.File{d.socket} // descriptor 3
-	cmd.Env = append(os.Environ(), netman.ListenerEnv+"=3")
+	// The application watches a pipe that nobody writes to. This end of it
+	// is closed when the application exits, or by the kernel when this
+	// process does, however that happens: a process that is killed cannot
+	// stop the application, which would keep the socket otherwise.
+	alive, hold, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer alive.Close()
+	cmd.ExtraFiles = []*os.File{d.socket, alive} // descriptors 3 and 4
+	cmd.Env = append(os.Environ(), netman.ListenerEnv+"=3", netman.ParentEnv+"=4")
 	if err := cmd.Start(); err != nil {
+		hold.Close()
 		return err
 	}
 	exit := make(chan struct{})
@@ -290,6 +326,7 @@ func (d *runner) start(exe string) error {
 	d.mu.Unlock()
 	go func() {
 		err := cmd.Wait()
+		hold.Close()
 		close(exit)
 		d.mu.Lock()
 		current := d.app == cmd
@@ -402,35 +439,36 @@ func diff(old, now map[string]stamp) []string {
 	return out
 }
 
-// shape hashes what the generators read in a Go file: its declarations and
-// their comments, without the bodies of functions. A file that cannot be
-// parsed hashes its bytes.
+// shape hashes a Go file without the bodies of its functions, which is
+// all that the generators do not read: the rest (the declarations, every
+// comment, the build constraints) may change what they generate. A file
+// that cannot be parsed, or that is not Go, hashes its bytes.
 func shape(p string) [32]byte {
 	src, err := os.ReadFile(p)
 	if err != nil || !strings.HasSuffix(p, ".go") {
 		return sha256.Sum256(src)
 	}
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, p, src, parser.ParseComments)
+	f, err := parser.ParseFile(fset, p, src, parser.SkipObjectResolution)
 	if err != nil {
 		return sha256.Sum256(src)
 	}
-	var buf bytes.Buffer
-	buf.WriteString(f.Name.Name + "\n")
+	h := sha256.New()
+	last := 0
 	for _, decl := range f.Decls {
-		if fd, ok := decl.(*ast.FuncDecl); ok {
-			fd.Body = nil
+		fd, ok := decl.(*ast.FuncDecl)
+		if !ok || fd.Body == nil {
+			continue
 		}
-		ast.Inspect(decl, func(n ast.Node) bool {
-			if cg, ok := n.(*ast.CommentGroup); ok {
-				for _, c := range cg.List {
-					buf.WriteString(c.Text + "\n")
-				}
-			}
-			return true
-		})
-		_ = printer.Fprint(&buf, fset, decl)
-		buf.WriteString("\n")
+		// The braces stay, so that what was inside cannot pass for what
+		// is outside.
+		open, end := fset.Position(fd.Body.Lbrace).Offset+1, fset.Position(fd.Body.Rbrace).Offset
+		if open < last || end < open || end > len(src) {
+			return sha256.Sum256(src)
+		}
+		h.Write(src[last:open])
+		last = end
 	}
-	return sha256.Sum256(buf.Bytes())
+	h.Write(src[last:])
+	return [32]byte(h.Sum(nil))
 }

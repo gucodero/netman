@@ -1,0 +1,135 @@
+# The JSON of netman -json and -inspect: each field, its type and whether it
+# may be missing. The README says what a change here asks for (CLI, "La salida
+# JSON"); `go test ./cmd/netman -update` rewrites this file.
+version: number
+ok: boolean
+error: string, optional
+diagnostics: array
+diagnostics[]: object
+diagnostics[].file: string, optional
+diagnostics[].line: number, optional
+diagnostics[].column: number, optional
+diagnostics[].severity: string
+diagnostics[].code: string
+diagnostics[].message: string
+diagnostics[].details: array, optional
+diagnostics[].details[]: string
+diagnostics[].doc: string
+files: array, optional
+files[]: object
+files[].file: string
+files[].status: string
+program: object, optional
+program.package: string
+program.routes: array
+program.routes[]: object
+program.routes[].method: string
+program.routes[].pattern: string
+program.routes[].handler: string
+program.routes[].file: string
+program.routes[].line: number
+program.routes[].column: number
+program.routes[].doc: string, optional
+program.routes[].in: string
+program.routes[].out: string
+program.routes[].status: number
+program.routes[].params: array, optional
+program.routes[].params[]: object
+program.routes[].params[].field: string
+program.routes[].params[].in: string
+program.routes[].params[].name: string, optional
+program.routes[].params[].type: string
+program.routes[].body: object, optional
+program.routes[].body.field: string
+program.routes[].body.in: string
+program.routes[].body.name: string, optional
+program.routes[].body.type: string
+program.routes[].validate: boolean, optional
+program.routes[].guards: array, optional
+program.routes[].guards[]: string
+program.routes[].middlewares: array, optional
+program.routes[].middlewares[]: string
+program.routes[].client: string
+program.api: object
+program.api.title: string
+program.api.version: string
+program.api.description: string, optional
+program.api.openapi: string, optional
+program.server: object, optional
+program.server.file: string
+program.server.line: number
+program.server.column: number
+program.server.params: array, optional
+program.server.params[]: string
+program.newman: object, or null
+program.newman.package: string
+program.newman.application: object, optional
+program.newman.application.func: string
+program.newman.application.file: string, optional
+program.newman.application.line: number, optional
+program.newman.application.column: number, optional
+program.newman.application.params: array
+program.newman.application.params[]: object
+program.newman.application.params[].param: string, optional
+program.newman.application.params[].module: number, or null
+program.newman.application.params[].via: string
+program.newman.scope: object, optional
+program.newman.scope.func: string
+program.newman.scope.file: string, optional
+program.newman.scope.line: number, optional
+program.newman.scope.column: number, optional
+program.newman.scope.params: array
+program.newman.scope.params[]: object
+program.newman.scope.params[].param: string, optional
+program.newman.scope.params[].module: number, or null
+program.newman.scope.params[].via: string
+program.newman.start: string, optional
+program.newman.close: string, optional
+program.newman.modules: array
+program.newman.modules[]: object
+program.newman.modules[].id: number
+program.newman.modules[].type: string
+program.newman.modules[].name: string, optional
+program.newman.modules[].kind: string
+program.newman.modules[].lifetime: string
+program.newman.modules[].auto: boolean, optional
+program.newman.modules[].inScope: boolean
+program.newman.modules[].eager: boolean, optional
+program.newman.modules[].closes: boolean, optional
+program.newman.modules[].func: string, optional
+program.newman.modules[].struct: string, optional
+program.newman.modules[].file: string, optional
+program.newman.modules[].line: number, optional
+program.newman.modules[].column: number, optional
+program.newman.modules[].args: array, optional
+program.newman.modules[].args[]: string
+program.newman.modules[].dependencies: array
+program.newman.modules[].dependencies[]: object
+program.newman.modules[].dependencies[].param: string, optional
+program.newman.modules[].dependencies[].module: number, or null
+program.newman.modules[].dependencies[].via: string
+program.newman.modules[].method: string, optional
+program.newman.modules[].field: string, optional
+program.newman.modules[].replacer: string, optional
+program.tagman: object, or null
+program.tagman.structs: array
+program.tagman.structs[]: object
+program.tagman.structs[].package: string
+program.tagman.structs[].name: string
+program.tagman.structs[].fields: array
+program.tagman.structs[].fields[]: object
+program.tagman.structs[].fields[].name: string
+program.tagman.structs[].fields[].path: string
+program.tagman.structs[].fields[].type: string
+program.tagman.structs[].fields[].omitempty: boolean, optional
+program.tagman.structs[].fields[].rules: array, optional
+program.tagman.structs[].fields[].rules[]: object
+program.tagman.structs[].fields[].rules[].name: string
+program.tagman.structs[].fields[].rules[].params: array, optional
+program.tagman.structs[].fields[].rules[].params[]: string
+program.tagman.structs[].fields[].rules[].func: string
+program.tagman.structs[].fields[].rules[].builtin: boolean, optional
+program.tagman.structs[].fields[].rules[].deref: boolean, optional
+program.tagman.structs[].fields[].elems: as gen.Check, above, optional
+program.tagman.structs[].fields[].validate: boolean, optional
+program.tagman.structs[].validateMethod: boolean, optional

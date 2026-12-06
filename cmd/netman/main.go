@@ -39,11 +39,29 @@ import (
 	"github.com/gucodero/netman/internal/diag"
 )
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "netman:", err)
+		os.Exit(1)
+	}
+	os.Exit(run(cwd, os.Args[1:], os.Stdout, os.Stderr))
+}
 
-// jsonVersion changes when the JSON output changes in a way that can break
-// whoever reads it.
+// jsonVersion is the version of the JSON of -json and -inspect. It goes up
+// when a change can break whoever reads it: a field that is removed or
+// renamed, or that changes its type or its meaning, or other values of the
+// status of a file. A new field does not change it. The Program of newman
+// and the one of tagman, in program, follow the versions of their modules.
+// The README states it, and TestJSONShape tells when the shape changes.
 const jsonVersion = 1
+
+// The status of a file when netman writes: these, or gen.UpToDate. With
+// -check it is a gen.Status.
+const (
+	statusWritten = "written"
+	statusRemoved = "removed"
+)
 
 type fileOutcome struct {
 	File   string `json:"file"`
@@ -59,13 +77,15 @@ type jsonOutcome struct {
 	Program     *gen.Program    `json:"program,omitempty"`
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
+// run is netman with its arguments, in the directory cwd: the one of the
+// package of main of the application.
+func run(cwd string, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
 		case "init":
-			return runInit(args[1:], stdout, stderr)
+			return runInit(cwd, args[1:], stdout, stderr)
 		case "dev":
-			return runDev(args[1:], stderr)
+			return runDev(cwd, args[1:], stderr)
 		case "generate":
 			args = args[1:]
 		}
@@ -88,11 +108,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *dryRun && (*check || *asJSON) {
 		fmt.Fprintln(stderr, "netman: -dry-run does not go with -check, -json or -inspect")
 		return 2
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		fmt.Fprintln(stderr, "netman:", err)
-		return 1
 	}
 	cfg := gen.Config{Dir: cwd, Patterns: fs.Args()}
 	for t := range strings.SplitSeq(*tags, ",") {
@@ -139,14 +154,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 			break
 		}
 		for _, s := range statuses {
-			st := "up-to-date"
+			st := string(gen.UpToDate)
 			switch s.Status {
 			case gen.Stale:
-				st = "removed"
+				st = statusRemoved
 			case gen.OutOfDate, gen.Missing:
-				st = "written"
+				st = statusWritten
 			case gen.UpToDate:
-				if s.Status == gen.UpToDate && fileGone(s.Path) {
+				if fileGone(s.Path) {
 					continue
 				}
 			}
@@ -187,9 +202,9 @@ func writeText(w io.Writer, cwd string, out jsonOutcome, check bool) {
 			rel = f.File
 		}
 		switch f.Status {
-		case "written", "removed":
+		case statusWritten, statusRemoved:
 			fmt.Fprintf(w, "netman: %s %s\n", f.Status, rel)
-		case "out-of-date", "missing", "stale":
+		case string(gen.OutOfDate), string(gen.Missing), string(gen.Stale):
 			fmt.Fprintf(w, "netman: %s is %s; run go generate\n", rel, f.Status)
 		}
 	}

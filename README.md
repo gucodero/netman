@@ -36,9 +36,11 @@ curl localhost:8080/hello/world
 - `AGENTS.md`, con los comandos y las reglas para un agente.
 
 Después agrega netman, newman y tagman a `go.mod`, en las versiones con las que
-se compiló el netman que corre, y declara el generador como herramienta del
-módulo (la línea `tool` de `go.mod`). Al final genera el código y ordena
-`go.mod`. No escribe nada si alguno de esos archivos ya existe.
+se compiló el netman que corre (o en la última publicada, si se compiló en su
+repositorio fuera de un commit etiquetado y sin cambios), y declara el
+generador como herramienta del módulo (la línea `tool` de `go.mod`). Al final
+genera el código y ordena `go.mod`. No escribe nada si alguno de esos archivos
+ya existe.
 
 Para usar netman en un módulo que ya existe, sin `netman init`, declara la
 herramienta a mano:
@@ -171,7 +173,9 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   `netman.RequestID(ctx)`), una línea de log con `slog` y recover de panics
   como 500. `Config.Middlewares` envuelve todas las rutas, dentro del log y
   del recover. Con `NETMAN_LISTENER_FD` (`netman.ListenerEnv`), que pone
-  `netman dev`, atiende en ese socket heredado en lugar de `Addr`. La app
+  `netman dev`, atiende en ese socket heredado en lugar de `Addr`. Con
+  `NETMAN_PARENT_FD` (`netman.ParentEnv`), que también pone, se apaga cuando
+  `netman dev` termina sin haberla detenido. La app
   configura el servidor con [`NetmanConfig`](#configuración-del-servidor-netmanconfig).
 
 ## Generador
@@ -440,6 +444,40 @@ Los diagnósticos de tagman (TMxxx) y newman (NMxxx) salen con su código, en la
 misma lista y con la misma forma JSON que los de netman. Un archivo generado
 desactualizado que ya no compila no impide regenerar.
 
+#### La salida JSON
+
+`-json` e `-inspect` escriben en stdout un objeto, que es la interfaz para
+otros programas (CI, agentes):
+
+| Campo | Qué trae |
+|---|---|
+| `version` | la versión de esta forma: hoy `1` |
+| `ok` | `false` si hubo errores o, con `-check`, si algún archivo no está al día |
+| `error` | por qué netman no pudo correr o escribir; no va si no hubo error |
+| `diagnostics` | los problemas del código, errores y avisos: `file`, `line`, `column`, `severity` (`error` o `warning`), `code`, `message`, `details` y `doc` |
+| `files` | los archivos generados: `file` (ruta absoluta) y `status` |
+| `program` | solo con `-inspect`: `package`, `routes`, `api`, `server`, `newman` y `tagman` |
+
+El `status` de un archivo es `up-to-date`, `out-of-date`, `missing` o `stale`
+con `-check`, y `up-to-date`, `written` o `removed` cuando netman escribe.
+
+Compatibilidad:
+
+- `version` sube cuando un cambio puede romper a quien lee la salida: un
+  campo que se quita o cambia de nombre, de tipo o de significado, u otros
+  valores de `status`.
+- Un campo nuevo no la sube: quien lee la salida ignora los campos que no
+  conoce.
+- `program.newman` y `program.tagman` son los `Program` de newman y de tagman,
+  tal como los definen esos módulos en la versión que requiere el `go.mod` de
+  netman. Su forma sigue las versiones de esos módulos, no `version`: puede
+  cambiar cuando netman los actualiza.
+
+La forma completa, campo por campo, está en
+[cmd/netman/testdata/json.golden](cmd/netman/testdata/json.golden). Una prueba
+la compara con los tipos de Go que se serializan, así que un cambio de forma
+no pasa inadvertido; se actualiza con `go test ./cmd/netman -update`.
+
 Los otros comandos son [`netman init`](#empezar-netman-init) y
 [`netman dev`](#desarrollo-con-recarga-netman-dev).
 
@@ -524,8 +562,9 @@ trabajo necesario:
    - Si solo cambió el cuerpo de una función, no genera: compila y reinicia.
      La excepción es una generación que falló: queda pendiente, y el siguiente
      cambio genera aunque solo toque un cuerpo.
-   - Si cambió una declaración (una firma, un tipo, un tag, una directiva o un
-     comentario de documentación), vuelve a generar todo.
+   - Si cambió cualquier otra cosa (una firma, un tipo, un tag, una directiva,
+     un comentario fuera de un cuerpo, el comentario del paquete o un
+     `//go:build`), vuelve a generar todo.
 3. **Sin reescribir lo que no cambió.** Un archivo generado que queda igual no
    se reescribe, para no invalidar la caché de compilación de Go. Así, Go
    recompila solo los paquetes afectados.
@@ -534,7 +573,10 @@ trabajo necesario:
 5. **Si algo falla, sigue la versión anterior.** Cuando la generación o el
    build fallan, muestra el error y la versión anterior sigue atendiendo.
 6. **Apagado ordenado.** Detiene la versión anterior con SIGTERM, con el
-   apagado ordenado del servidor, antes de arrancar la nueva.
+   apagado ordenado del servidor, antes de arrancar la nueva. Si `netman dev`
+   muere sin poder detenerla (un `kill -9`, por ejemplo), la aplicación lo
+   nota y se apaga sola, sin quedarse con el socket. Un segundo Ctrl-C
+   termina `netman dev` sin esperar a que la aplicación se apague.
 
 Pasar el socket solo funciona en macOS y Linux. Mientras no compiló ninguna
 versión, las peticiones esperan en el socket.
