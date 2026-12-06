@@ -128,14 +128,15 @@ Lo puedes ver en el router que genera netman, en `netman_gen.go`:
 <TutorialCode
   step="09-middlewares"
   file="netman_gen.go"
-  collapse={['1-68', '84-303']}
-  mark={['73-76', '77-81']}
+  collapse={['1-74', '90-309']}
+  mark={['79-82', '83-87']}
 />
 
 - `newmanInstance.noStoreMiddleware()` construye `NoStoreMiddleware` **una
   sola vez**, al armar el router. Por eso un módulo middleware tiene que ser
   singleton: no puede depender de algo de la petición (NT303). Si no se
-  puede construir, `serve()` no arranca.
+  puede construir, la app no arranca: `netman.Run()` sale con 1 y
+  `netman: building the router` en el log.
 - `mw0.Wrap(tasks.AllowAnyOrigin(...))`: el del controller envuelve al de la
   ruta, que envuelve al handler.
 - `POST /tasks` solo lleva `mw0.Wrap(...)`: sus guards corren dentro del
@@ -174,7 +175,7 @@ Qué cambia en los archivos generados:
 
 El cliente de pruebas devuelve el `Out` de la ruta o el problema, pero no las
 cabeceras. Para verlas, sirve el router en un servidor de prueba, como lo
-sirve `serve()`. Agrega `TestMiddlewares` a `main_test.go`:
+sirve `netman.Run()`. Agrega `TestMiddlewares` a `main_test.go`:
 
 <TutorialDiff step="09-middlewares" file="main_test.go" context={2} />
 
@@ -220,7 +221,7 @@ por petición, y netman lo rechaza:
 ```text
 tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
 	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
-	with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why
+	with lifetime auto, it is scoped when it depends on a scoped module or on a value of the request (context.Context or *http.Request); newman -inspect shows why
 ```
 
 **Cómo se arregla:** quita el campo y lee la petición del `r` que recibe el

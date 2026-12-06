@@ -15,13 +15,13 @@ cliente tipado que genera netman llamas a cada ruta con su `In`, recibes su
 
 ## Lo que genera netman
 
-Junto a `NewmanScope`, en el paquete de `main`, netman escribe
+En el paquete de `main`, el que llama a `netman.Run()`, netman escribe
 `netman_gen_test.go`. Tiene:
 
 | Nombre | Qué es |
 |---|---|
 | `netmanClient` | un cliente con un método por ruta |
-| `newNetmanClient()` | crea el cliente, con la configuración de `serve()` |
+| `newNetmanClient()` | crea el cliente, con la configuración con la que arranca la app |
 | `c.Header` | un `http.Header` que va en cada petición del cliente |
 
 Al ser un `_test.go`, ni el cliente ni `httptest` llegan a tu binario. Y como
@@ -52,7 +52,7 @@ Así se prueba una lista con filtros en la app del tutorial:
 ### Cómo arma la petición
 
 El cliente arma la petición como la mandaría un cliente HTTP, y la sirve **en
-memoria** con el router de `serve()`, envuelto en `netman.Handler`:
+memoria** con el router que sirve `netman.Run()`, envuelto en `netman.Handler`:
 
 | Campo de `In` | Cómo va |
 |---|---|
@@ -72,7 +72,7 @@ Esta es la petición que arma
 
 <RequestPlayground step="11-pruebas" ids={['lista-del-cliente']} title="Lo que manda el cliente" />
 
-### La misma configuración que `serve()`
+### La misma configuración que la app
 
 `newNetmanClient()` llama a tu `NetmanConfig`, así que las pruebas ven los
 middlewares globales y el límite del cuerpo. Lo único que cambia es el
@@ -82,8 +82,8 @@ logger: las peticiones de las pruebas no se registran.
 
 <Aside type="caution">
   `newNetmanClient()` hace panic si `NetmanConfig` devuelve un error o si un
-  middleware no se puede construir: es el mismo caso en el que `serve()` no
-  arranca.
+  middleware no se puede construir: es el mismo caso en el que `netman.Run()`
+  no arranca y sale con 1.
 </Aside>
 
 ## Los errores: `*netman.Problem`
@@ -155,7 +155,7 @@ esto, las pruebas del tutorial pasan en cualquier orden:
 
 Para ver las cabeceras de la respuesta (las de los middlewares, por ejemplo),
 sirve la app en un servidor de prueba. `netmanHandler()` es el router, y
-`netman.Handler` le pone lo que `serve()` pone a cada petición:
+`netman.Handler` le pone lo que `netman.Run()` pone a cada petición:
 
 <Tabs>
   <TabItem label="Con la configuración de la app">
@@ -179,6 +179,64 @@ sirve la app en un servidor de prueba. `netmanHandler()` es el router, y
 Si un middleware no se puede construir, `netmanHandler()` responde a cada
 petición con un 500 y el error en el log.
 
+## El arranque: `main()` en un proceso hijo
+
+Las rutas se prueban con `newNetmanClient()` o con `netmanHandler()`. Una
+prueba que llama a `main()` no sirve: `netman.Run()` no devuelve. Si la app
+arranca, se queda sirviendo hasta el `-timeout` de `go test`; si no arranca,
+sale del proceso de pruebas.
+
+Para probar cómo arranca la aplicación (que sale con 1 si falla
+`NetmanConfig`, por ejemplo), la prueba corre el binario de pruebas en un
+proceso hijo que llama a `main()`. Con la app del
+[paso 10](/netman/tutorial/10-configuracion/), que no arranca con
+`TAREAS_MAX_BODY_BYTES=mucho`:
+
+```go
+func TestMain(m *testing.M) {
+	if os.Getenv("TAREAS_RUN_MAIN") == "1" {
+		main() // no devuelve: netman.Run() sale del proceso
+	}
+	os.Exit(m.Run())
+}
+
+// TestStart corre main() en un proceso hijo con un entorno inválido: la
+// app no arranca y sale con 1.
+func TestStart(t *testing.T) {
+	// Si la app arranca, sirve hasta que el plazo la mata.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), "TAREAS_RUN_MAIN=1", "PORT=0", "TAREAS_MAX_BODY_BYTES=mucho")
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("main no salió: %v\n%s", err, out)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !bytes.Contains(out, []byte("netman: configuring the server")) {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+```
+
+- `-test.run=^$` hace que el proceso hijo no corra ninguna prueba: llega a
+  `TestMain`, ve la variable y llama a `main()`.
+- `PORT=0` le da un puerto libre, por si la app arranca.
+- Los mensajes con los que sale `netman.Run()` están en
+  [Servidor y NetmanConfig](/netman/guias/configuracion/#el-arranque-netmanrun).
+
+<Aside type="caution" title="serve() en las pruebas">
+  Las pruebas de netman v0.4 podían llamar a `serve()`, que ahora está
+  obsoleto: es el aviso NT011, que dice qué usar. Real, con `serve()` en una
+  prueba de la app del paso 11:
+
+  ```
+  serve_test.go:6:5: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
+  	to test routes, use newNetmanClient() or netmanHandler(); to test how the application starts, run the test binary as a subprocess that calls main(), as the README of netman shows in Pruebas: netmanClient
+  	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
+  ```
+</Aside>
+
 ## Nombres reservados
 
 `serve`, `newNetmanClient` y los nombres que empiezan con `netman` son del
@@ -192,13 +250,16 @@ main_test.go:17:6: netman: netmanEditor is reserved for code generated by netman
 
 Por eso el ayudante del tutorial se llama `newEditor`.
 
+En las pruebas tampoco se usan `netman.Register` ni `netman.App`, que son del
+código generado: es el error NT014, también en las del paquete `_test`.
+
 <Quiz
   question="Quieres comprobar que `GET /tasks` responde con `Cache-Control: no-store`. ¿Cómo?"
   options={[
     'Con `c.TasksControllerList(...)`: el cliente devuelve las cabeceras',
     'Con `c.Header.Get("Cache-Control")` después de la llamada',
     'Sirviendo `netman.Handler(cfg, netmanHandler())` con `httptest.NewServer` y leyendo la respuesta',
-    'No se puede probar sin arrancar la app con `serve()`',
+    'No se puede probar sin arrancar la app con `netman.Run()`',
   ]}
   answer={2}
   explanation="El cliente devuelve `Out` o el problema, no las cabeceras, y `c.Header` es lo que **manda**. Para las cabeceras de la respuesta, sirve el router con `httptest`."
@@ -214,4 +275,5 @@ Por eso el ayudante del tutorial se llama `newEditor`.
 - [Servidor y NetmanConfig](/netman/guias/configuracion/): la configuración
   que usa el cliente.
 - [NT005](/netman/referencia/diagnosticos/#nt005) y
-  [NT206](/netman/referencia/diagnosticos/#nt206) en los diagnósticos.
+  [NT206](/netman/referencia/diagnosticos/#nt206) en los diagnósticos, y
+  NT011 y NT014 en [Diagnósticos](/netman/referencia/diagnosticos/).

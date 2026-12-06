@@ -30,7 +30,7 @@ func NewSettingsSingleton() (*Settings, error) {
 }
 
 // NetmanConfig configura el servidor. Sus parámetros son módulos de newman,
-// singletons, y serve la llama una vez, antes de la primera petición. Lo que
+// singletons, y netman.Run() la llama una vez, antes de la primera petición. Lo que
 // no pone queda con el valor por defecto de netman.Config: el puerto sale de
 // $PORT, o es :8080.
 func NetmanConfig(s *Settings) netman.Config {
