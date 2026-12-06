@@ -19,3 +19,5 @@ var netmanOpenAPISpec = 3
 type netmanRouter struct{}
 
 func serve() int { return 0 }
+
+func newNetmanClient() {}

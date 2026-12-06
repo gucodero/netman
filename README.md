@@ -384,8 +384,9 @@ package main
 | regla propia | `x-tagman-rules: [{"rule": "cuit"}]` |
 
 Una app de netman no declara `NewmanApplication` (NT004): su entrada es
-`serve()`. Los identificadores `serve` y los que empiezan con `netman` están
-reservados en el paquete de `main`.
+`serve()`. Los identificadores `serve`, `newNetmanClient` y los que empiezan
+con `netman` están reservados en el paquete de `main`, también en sus pruebas
+(NT005).
 
 ### CLI
 

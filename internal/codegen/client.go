@@ -16,15 +16,10 @@ import (
 const TestFilename = "netman_gen_test.go"
 
 // GenerateClient returns the source of netman_gen_test.go: netmanClient,
-// with a method per route that calls it in memory.
-func GenerateClient(prog *analysis.Program) ([]byte, error) {
-	g := &generator{prog: prog, names: make(map[string]string), taken: make(map[string]bool)}
-	for _, n := range append(locals, "req", "rec", "body", "path", "p", "e") {
-		g.taken[n] = true
-	}
-	for _, n := range prog.Out.Scope().Names() {
-		g.taken[n] = true
-	}
+// with a method per route that calls it in memory. reserved are the names
+// that the tests of the output package declare, as in Generate.
+func GenerateClient(prog *analysis.Program, reserved []string) ([]byte, error) {
+	g := newGenerator(prog, locals, []string{"req", "rec", "body", "path", "p", "e"}, reserved)
 	g.client()
 	for _, r := range prog.Routes {
 		g.clientMethod(r)

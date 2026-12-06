@@ -20,15 +20,11 @@ import (
 // import must not take.
 var locals = []string{"w", "r", "s", "in", "out", "err", "c", "q", "v", "vs", "x", "b", "n", "f", "errs", "mux", "code", "ck"}
 
-// Generate returns the source of netman_gen.go for prog.
-func Generate(prog *analysis.Program, spec []byte) ([]byte, error) {
-	g := &generator{prog: prog, names: make(map[string]string), taken: make(map[string]bool)}
-	for _, n := range locals {
-		g.taken[n] = true
-	}
-	for _, n := range prog.Out.Scope().Names() {
-		g.taken[n] = true
-	}
+// Generate returns the source of netman_gen.go for prog. reserved are the
+// names that the tests of the output package declare, which are compiled
+// with it: like those of the package, no import takes them.
+func Generate(prog *analysis.Program, spec []byte, reserved []string) ([]byte, error) {
+	g := newGenerator(prog, locals, reserved)
 	g.serve()
 	g.config()
 	g.router()
@@ -79,6 +75,17 @@ type generator struct {
 	usesText bool
 	names    map[string]string // path → local name
 	taken    map[string]bool
+}
+
+// newGenerator returns a generator whose imports do not take the names of
+// the variables of the generated code, of the output package or of its
+// tests.
+func newGenerator(prog *analysis.Program, lists ...[]string) *generator {
+	g := &generator{prog: prog, names: make(map[string]string), taken: make(map[string]bool)}
+	for _, n := range slices.Concat(append(lists, prog.Out.Scope().Names())...) {
+		g.taken[n] = true
+	}
+	return g
 }
 
 func (g *generator) printf(format string, args ...any) { fmt.Fprintf(&g.buf, format, args...) }
