@@ -39,8 +39,9 @@ func readmeRules(t *testing.T) string {
 }
 
 // TestREADMERules checks that the newman.yaml of the README is the one that
-// netman init writes, without its comments: a suffix added to one of them
-// goes in the other.
+// netman init writes with every rule on: init comments out the rules that
+// match no type of the new application, and the README shows them all. A
+// suffix added to one of them goes in the other.
 func TestREADMERules(t *testing.T) {
 	data, err := templates.ReadFile("template/newman.yaml.tmpl")
 	if err != nil {
@@ -48,8 +49,13 @@ func TestREADMERules(t *testing.T) {
 	}
 	var written strings.Builder
 	for line := range strings.Lines(string(data)) {
-		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+		indent := line[:len(line)-len(strings.TrimLeft(line, " "))]
+		rest, commented := strings.CutPrefix(line[len(indent):], "# ")
+		switch {
+		case !strings.HasPrefix(line[len(indent):], "#"):
 			written.WriteString(line)
+		case commented && (strings.HasPrefix(rest, "- ") || strings.HasPrefix(rest, "  ")):
+			written.WriteString(indent + rest) // a rule that is commented out
 		}
 	}
 	if got := readmeRules(t); got != written.String() {
