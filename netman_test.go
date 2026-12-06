@@ -75,9 +75,46 @@ type body struct {
 	} `json:"inner"`
 	Items []struct {
 		Sku string `json:"sku"`
+		base
 	} `json:"items"`
-	At  time.Time `json:"at"`
-	Odd int       `json:"a/b~c"`
+	At    time.Time `json:"at"`
+	Odd   int       `json:"a/b~c"`
+	Span  span      `json:"span"`
+	Doc   nested    `json:"doc"`
+	Named base      `json:"named"`
+	base
+}
+
+// base is embedded: its fields, and those of the struct it embeds, are in
+// JSON those of the struct that embeds it.
+type base struct {
+	Code int `json:"code"`
+	*Deep
+}
+
+type Deep struct {
+	Depth int `json:"depth"`
+}
+
+// span reads itself with fmt.Sscanf, whose errors for a short text are
+// io.ErrUnexpectedEOF and io.EOF.
+type span struct{ from, to int }
+
+func (s *span) UnmarshalText(text []byte) error {
+	_, err := fmt.Sscanf(string(text), "%d-%d", &s.from, &s.to)
+	return err
+}
+
+// nested is a string that holds JSON: the error of reading it is a
+// json.SyntaxError that is not about the body.
+type nested struct{ v any }
+
+func (n *nested) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(s), &n.v)
 }
 
 func TestDecodeJSON(t *testing.T) {
@@ -102,6 +139,9 @@ func TestDecodeJSON(t *testing.T) {
 		// encoding/json names the field alone, not where it is.
 		{"unknown field inside", "application/json", `{"inner":{"zzz":1}}`, 400, "the body has a field that the request does not take", "#/zzz", "is not a field of the request"},
 		{"unknown field to escape", "application/json", `{"a\"b/c~d":1}`, 400, "the body has a field that the request does not take", `#/a"b~1c~0d`, "is not a field of the request"},
+		// Its name is one key, whatever it holds.
+		{"unknown field without a name", "application/json", `{"":1}`, 400, "the body has a field that the request does not take", "#/", "is not a field of the request"},
+		{"unknown field with a dot", "application/json", `{"a.b":1}`, 400, "the body has a field that the request does not take", "#/a.b", "is not a field of the request"},
 
 		{"wrong type", "application/json", `{"inner":{"n":"x"}}`, 400, "the body has a value of the wrong type", "#/inner/n", "must be an integer"},
 		{"array at the root", "application/json", `[]`, 400, "the body has a value of the wrong type", "#", "must be an object"},
@@ -114,11 +154,20 @@ func TestDecodeJSON(t *testing.T) {
 		// encoding/json does not say which element of the array it is.
 		{"wrong type in an array", "application/json", `{"items":[{"sku":"a"},{"sku":"b"},{"sku":3}]}`, 400, "the body has a value of the wrong type", "#/items/sku", "must be a string"},
 		{"wrong type to escape", "application/json", `{"a/b~c":"x"}`, 400, "the body has a value of the wrong type", "#/a~1b~0c", "must be an integer"},
+		// An embedded struct is not in the JSON, so not in the pointer.
+		{"wrong type in an embedded struct", "application/json", `{"code":"x"}`, 400, "the body has a value of the wrong type", "#/code", "must be an integer"},
+		{"wrong type two embedded structs down", "application/json", `{"depth":"x"}`, 400, "the body has a value of the wrong type", "#/depth", "must be an integer"},
+		{"wrong type in a struct embedded in an array", "application/json", `{"items":[{"depth":"x"}]}`, 400, "the body has a value of the wrong type", "#/items/depth", "must be an integer"},
+		{"wrong type in a field of the embedded type", "application/json", `{"named":{"code":"x"}}`, 400, "the body has a value of the wrong type", "#/named/code", "must be an integer"},
 
 		{"UnmarshalJSON fails", "application/json", `{"at":"not-a-date"}`, 400, "the body has a value that cannot be read", "", ""},
 		{"UnmarshalJSON takes another type", "application/json", `{"at":5}`, 400, "the body has a value that cannot be read", "", ""},
 		// The limit of the body is reached in the read that brings the value.
 		{"UnmarshalJSON fails before the limit", "application/json", `{"at":"x"}` + strings.Repeat(" ", 100), 400, "the body has a value that cannot be read", "", ""},
+		// The JSON of these is valid and whole, whatever the error of the type.
+		{"UnmarshalText fails with io.ErrUnexpectedEOF", "application/json", `{"span":"12"}`, 400, "the body has a value that cannot be read", "", ""},
+		{"UnmarshalText fails with io.EOF", "application/json", `{"span":"12-"}`, 400, "the body has a value that cannot be read", "", ""},
+		{"UnmarshalJSON fails with a json.SyntaxError", "application/json", `{"doc":"{bad}"}`, 400, "the body has a value that cannot be read", "", ""},
 	} {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(tt.body))
 		if tt.ct != "" {
@@ -147,12 +196,47 @@ func TestDecodeJSON(t *testing.T) {
 		t.Errorf("UnmarshalJSON fails: the cause of %v is not the error of time.Time", err)
 	}
 
+	// Whatever that error is, it is not one of the body.
+	var syntax *json.SyntaxError
+	for _, tt := range []struct {
+		body  string
+		cause func(error) bool
+	}{
+		{`{"span":"12"}`, func(err error) bool { return errors.Is(err, io.ErrUnexpectedEOF) }},
+		{`{"span":"12-"}`, func(err error) bool { return errors.Is(err, io.EOF) }},
+		{`{"doc":"{bad}"}`, func(err error) bool { return errors.As(err, &syntax) }},
+	} {
+		err := DecodeJSON(httptest.NewRequest("POST", "/", strings.NewReader(tt.body)), new(body))
+		var p *Problem
+		if !errors.As(err, &p) || p.Detail != "the body has a value that cannot be read" || !tt.cause(err) {
+			t.Errorf("%s: %v, want a value that cannot be read, with the error of its type as the cause", tt.body, err)
+		}
+	}
+
+	// A field named as the embedded struct beside it is the one that the
+	// pointer shows: encoding/json does not tell them apart.
+	var both struct {
+		base
+		Field base `json:"base"`
+	}
+	for _, in := range []string{`{"base":{"code":"x"}}`, `{"code":"x"}`} {
+		err := DecodeJSON(httptest.NewRequest("POST", "/", strings.NewReader(in)), &both)
+		var p *Problem
+		if !errors.As(err, &p) || len(p.Errors) != 1 || p.Errors[0].Pointer != "#/base/code" {
+			t.Errorf("%s: %v, want the pointer #/base/code", in, err)
+		}
+	}
+
 	// An error of reading the body is not one of its JSON.
 	broken := errors.New("connection reset")
 	r = httptest.NewRequest("POST", "/", io.MultiReader(strings.NewReader(`{"name":`), errReader{broken}))
 	var p *Problem
 	if err := DecodeJSON(r, new(body)); !errors.As(err, &p) || p.Status != 400 || p.Detail != "the body could not be read" || !errors.Is(err, broken) {
 		t.Errorf("read error: %v", err)
+	}
+	r = httptest.NewRequest("POST", "/", io.MultiReader(strings.NewReader(`{"name":"A"}`), errReader{broken}))
+	if err := DecodeJSON(r, new(body)); !errors.As(err, &p) || p.Status != 400 || p.Detail != "the body could not be read" || !errors.Is(err, broken) {
+		t.Errorf("read error after the value: %v", err)
 	}
 }
 
@@ -236,9 +320,38 @@ func TestHandler(t *testing.T) {
 	if w, log = logged(t, Config{}, read, date); w.Code != 400 || !strings.Contains(log, "level=INFO") || !strings.Contains(log, "not-a-date") {
 		t.Errorf("400 of a value that cannot be read: %d\nlog: %s", w.Code, log)
 	}
+	// That error quotes what the client sent: the log takes a part of it.
+	long := httptest.NewRequest("POST", "/b", strings.NewReader(`{"at":"`+strings.Repeat("x", 200_000)+`"}`))
+	if w, log = logged(t, Config{}, read, long); w.Code != 400 || !strings.Contains(log, "bytes more)") || len(log) >= 4096 {
+		t.Errorf("400 of a long value that cannot be read: %d\nlog of %d bytes: %.300s", w.Code, len(log), log)
+	}
+	// The error of a failure of the server is whole.
+	huge := func(w http.ResponseWriter, r *http.Request) { WriteError(w, r, errors.New(strings.Repeat("y", 5000))) }
+	if w, log = logged(t, Config{}, huge, httptest.NewRequest("GET", "/e", nil)); w.Code != 500 || !strings.Contains(log, strings.Repeat("y", 5000)) {
+		t.Errorf("500 with a long error: %d\nlog of %d bytes: %.300s", w.Code, len(log), log)
+	}
 	big := httptest.NewRequest("POST", "/b", strings.NewReader(`{"name":"`+strings.Repeat("x", 64)+`"}`))
 	if w, _ := logged(t, Config{MaxBodyBytes: 32}, read, big); w.Code != 413 {
 		t.Errorf("body limit: %d %s", w.Code, w.Body)
+	}
+}
+
+// TestClip checks that the text that the log takes of an error is cut at
+// the start of a rune.
+func TestClip(t *testing.T) {
+	for _, tt := range []struct {
+		s    string
+		max  int
+		want string
+	}{
+		{"abc", 3, "abc"},
+		{"abcd", 3, "abc... (1 bytes more)"},
+		{"ñandú", 1, "... (7 bytes more)"},
+		{"ñandú", 6, "ñand... (2 bytes more)"},
+	} {
+		if got := clip(tt.s, tt.max); got != tt.want {
+			t.Errorf("clip(%q, %d) = %q, want %q", tt.s, tt.max, got, tt.want)
+		}
 	}
 }
 
@@ -321,6 +434,44 @@ type brokenWriter struct {
 func (w *brokenWriter) Header() http.Header       { return w.header }
 func (w *brokenWriter) WriteHeader(code int)      { w.codes = append(w.codes, code) }
 func (w *brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+// TestLateHandler checks, with -race, that a handler that answers after
+// http.TimeoutHandler gave up on it, from another goroutine, does not race
+// with the log of the request.
+func TestLateHandler(t *testing.T) {
+	for _, tt := range []struct {
+		desc   string
+		answer http.HandlerFunc
+	}{
+		{"response", func(w http.ResponseWriter, r *http.Request) { Respond(w, r, 200, "late") }},
+		{"cause", func(w http.ResponseWriter, r *http.Request) {
+			WriteError(w, r, Conflict("taken").WithCause(errors.New("late")))
+		}},
+		{"failure", func(w http.ResponseWriter, r *http.Request) { WriteError(w, r, errors.New("late")) }},
+	} {
+		done := make(chan struct{})
+		h := func(w http.ResponseWriter, r *http.Request) {
+			defer close(done)
+			// It waits until the timeout handler gave up, which its writer
+			// tells. A channel closed once the request is logged would
+			// order the two goroutines, and hide the race.
+			<-r.Context().Done()
+			for {
+				if _, err := w.Write(nil); err != nil {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+			tt.answer(w, r)
+		}
+		timeout := func(next http.Handler) http.Handler { return http.TimeoutHandler(next, 10*time.Millisecond, "timeout") }
+		w, log := logged(t, Config{Middlewares: []Middleware{timeout}}, h, httptest.NewRequest("GET", "/", nil))
+		if w.Code != 503 || !strings.Contains(log, "status=503") {
+			t.Errorf("%s: %d\nlog: %s", tt.desc, w.Code, log)
+		}
+		<-done
+	}
+}
 
 func TestServe(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
