@@ -326,10 +326,10 @@ func modules(p *newman.Program) map[string]newman.Module {
 }
 
 // moduleKey writes t as newman writes the Type of a module, the only name
-// that its program gives it: types.TypeString without a qualifier, and
-// with the aliases as the code writes them. So netman does not look
-// through an alias here: newman may know the module by either name, the
-// one that its constructor returns.
+// that its program gives it: types.TypeString without a qualifier, with
+// the aliases as the code writes them. So netman does not look through an
+// alias here: newman knows the module by the name that its constructor
+// returns, which may be the alias.
 func moduleKey(t types.Type) string { return types.TypeString(t, nil) }
 
 // outPackage finds the package of NewmanScope, where newman wrote
@@ -354,8 +354,9 @@ func (a *analyzer) checkProgram() {
 	if app := p.Application; app != nil {
 		a.diags.Report(diag.HasApplication, pos(app.Position), "a netman application has no NewmanApplication: generated serve() is its entry point; call it from main as os.Exit(serve())")
 	}
-	// A parameter of NewmanScope is always a module, an input, and newman
-	// writes its type without aliases: these are its words, not go/types'.
+	// A parameter of NewmanScope is always a module, an input. Its Type is
+	// a string of newman, as the keys of moduleKey are: it is compared as
+	// such.
 	var got []string
 	for _, d := range p.Scope.Params {
 		got = append(got, p.Modules[*d.Module].Type)
