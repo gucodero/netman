@@ -161,7 +161,9 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   `netman.RequestID(ctx)`), una línea de log con `slog` y recover de panics
   como 500. `Config.Middlewares` envuelve todas las rutas, dentro del log y
   del recover. Con `NETMAN_LISTENER_FD` (`netman.ListenerEnv`), que pone
-  `netman dev`, atiende en ese socket heredado en lugar de `Addr`. La app
+  `netman dev`, atiende en ese socket heredado en lugar de `Addr`. Con
+  `NETMAN_PARENT_FD` (`netman.ParentEnv`), que también pone, se apaga cuando
+  `netman dev` termina sin haberla detenido. La app
   configura el servidor con [`NetmanConfig`](#configuración-del-servidor-netmanconfig).
 
 ## Generador
@@ -494,7 +496,10 @@ trabajo necesario:
 5. **Si algo falla, sigue la versión anterior.** Cuando la generación o el
    build fallan, muestra el error y la versión anterior sigue atendiendo.
 6. **Apagado ordenado.** Detiene la versión anterior con SIGTERM, con el
-   apagado ordenado del servidor, antes de arrancar la nueva.
+   apagado ordenado del servidor, antes de arrancar la nueva. Si `netman dev`
+   muere sin poder detenerla (un `kill -9`, por ejemplo), la aplicación lo
+   nota y se apaga sola, sin quedarse con el socket. Un segundo Ctrl-C
+   termina `netman dev` sin esperar a que la aplicación se apague.
 
 Pasar el socket solo funciona en macOS y Linux. Mientras no compiló ninguna
 versión, las peticiones esperan en el socket.

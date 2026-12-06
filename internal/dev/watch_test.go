@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -68,7 +69,9 @@ func startWatch(t *testing.T, files map[string]string) *watching {
 	}
 	go func() {
 		defer close(w.stopped)
-		watch(ctx, w.dir, w.tick, cycle)
+		if err := watch(ctx, w.dir, w.tick, cycle); err != nil {
+			t.Errorf("watch: %v", err)
+		}
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -291,5 +294,15 @@ func TestWatchDone(t *testing.T) {
 	case <-w.stopped:
 	case <-time.After(watchTimeout):
 		t.Fatal("watch did not return")
+	}
+}
+
+// TestWatchPanic checks that a cycle that panics ends watch with an error,
+// so that Run stops the application and cleans up, instead of ending the
+// process at once.
+func TestWatchPanic(t *testing.T) {
+	err := watch(context.Background(), t.TempDir(), nil, func(context.Context, bool) bool { panic("a bug of a generator") })
+	if err == nil || !strings.Contains(err.Error(), "panic: a bug of a generator") || !strings.Contains(err.Error(), "watch_test.go") {
+		t.Errorf("watch returned %v, want the panic and its stack", err)
 	}
 }

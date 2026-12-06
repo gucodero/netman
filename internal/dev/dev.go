@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,7 +55,9 @@ var StopTimeout = 15 * time.Second
 // When a file changes it cancels the work in progress, generates the code
 // again unless only the bodies of functions changed, builds and restarts. A failed generation or build leaves the previous version
 // serving, and a failed generation stays owed: the next change generates
-// even if it only changes a body. Run returns when ctx is done.
+// even if it only changes a body. Run returns when ctx is done. The
+// application stops with Run, and also on its own if this process is
+// killed (see netman.ParentEnv).
 func Run(ctx context.Context, o Options) error {
 	if o.Poll == 0 {
 		o.Poll = 300 * time.Millisecond
@@ -110,8 +113,7 @@ func Run(ctx context.Context, o Options) error {
 
 	tick := time.NewTicker(o.Poll)
 	defer tick.Stop()
-	watch(ctx, root, tick.C, d.cycle)
-	return nil
+	return watch(ctx, root, tick.C, d.cycle)
 }
 
 // watch is the scheduler of Run. It runs cycle once, generating, and then
@@ -120,8 +122,9 @@ func Run(ctx context.Context, o Options) error {
 // the bodies of functions changed since the last cycle that generated.
 // cycle reports whether it generated the code: a generation that failed or
 // was cancelled stays owed to the next cycle. There is one cycle at a
-// time. watch returns when ctx is done, after the cycle in progress.
-func watch(ctx context.Context, root string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) (generated bool)) {
+// time. watch returns when ctx is done, after the cycle in progress, or
+// with an error when a cycle panics.
+func watch(ctx context.Context, root string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) (generated bool)) error {
 	files := scan(root)
 	shapes := make(map[string][32]byte)
 	for p := range files {
@@ -149,9 +152,12 @@ func watch(ctx context.Context, root string, tick <-chan time.Time, cycle func(c
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-done:
 			cur.cancel()
+			if cur.panicked != nil {
+				return cur.panicked
+			}
 			// A generation that failed is still owed: the next change may
 			// fix it without changing a declaration.
 			needGen = needGen || cur.generate && !cur.generated
@@ -191,14 +197,24 @@ type job struct {
 	// generated says, once done is closed, that the cycle wrote the
 	// generated code.
 	generated bool
+	// panicked is the panic of the cycle, if it did.
+	panicked error
 }
 
-// begin starts a cycle.
+// begin starts a cycle. A panic of the cycle, which is a bug of netman or
+// of a generator, would end the process at once, leaving the application
+// and the directory of its builds behind: it goes to the job instead, for
+// Run to return it after stopping the application.
 func begin(ctx context.Context, generate bool, cycle func(context.Context, bool) bool) *job {
 	cctx, cancel := context.WithCancel(ctx)
 	j := &job{cancel: cancel, done: make(chan struct{}), generate: generate}
 	go func() {
 		defer close(j.done)
+		defer func() {
+			if r := recover(); r != nil {
+				j.panicked = fmt.Errorf("netman dev: internal error: panic: %v\n\n%s\nplease report it at https://github.com/gucodero/netman/issues", r, debug.Stack())
+			}
+		}()
 		j.generated = cycle(cctx, generate)
 	}()
 	return j
@@ -288,9 +304,19 @@ func (d *runner) start(exe string) error {
 	cmd := exec.Command(exe, d.o.Args...)
 	cmd.Dir = d.dir
 	cmd.Stdout, cmd.Stderr = d.o.Stdout, d.o.Stderr
-	cmd.ExtraFiles = []*os.File{d.socket} // descriptor 3
-	cmd.Env = append(os.Environ(), netman.ListenerEnv+"=3")
+	// The application watches a pipe that nobody writes to. This end of it
+	// is closed when the application exits, or by the kernel when this
+	// process does, however that happens: a process that is killed cannot
+	// stop the application, which would keep the socket otherwise.
+	alive, hold, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer alive.Close()
+	cmd.ExtraFiles = []*os.File{d.socket, alive} // descriptors 3 and 4
+	cmd.Env = append(os.Environ(), netman.ListenerEnv+"=3", netman.ParentEnv+"=4")
 	if err := cmd.Start(); err != nil {
+		hold.Close()
 		return err
 	}
 	exit := make(chan struct{})
@@ -299,6 +325,7 @@ func (d *runner) start(exe string) error {
 	d.mu.Unlock()
 	go func() {
 		err := cmd.Wait()
+		hold.Close()
 		close(exit)
 		d.mu.Lock()
 		current := d.app == cmd

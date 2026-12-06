@@ -244,6 +244,42 @@ func TestListenInherited(t *testing.T) {
 	}
 }
 
+// TestWatchParent checks that the context of Serve is done when netman dev,
+// which holds the other end of the pipe of ParentEnv, exits.
+func TestWatchParent(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	ctx, stop := watchParent(context.Background(), r, slog.New(slog.DiscardHandler))
+	defer stop()
+	select {
+	case <-ctx.Done():
+		t.Fatal("done while netman dev runs")
+	case <-time.After(50 * time.Millisecond):
+	}
+	w.Close() // as the kernel does when netman dev exits
+	select {
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("not done after netman dev exited")
+	}
+
+	if ctx, stop, err := withParent(context.Background(), nil); err != nil || ctx != context.Background() {
+		t.Errorf("without the variable: %v, %v", ctx, err)
+	} else {
+		stop()
+	}
+	t.Setenv(ParentEnv, "x")
+	bad, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = Serve(bad, Config{Addr: "127.0.0.1:0"}, http.NotFoundHandler())
+	if err == nil || !strings.Contains(err.Error(), "not a file descriptor") {
+		t.Errorf("bad variable: %v", err)
+	}
+}
+
 // TestConfigMiddlewares checks that the middlewares of Config run in order,
 // inside the request ID and the recovery from panics.
 func TestConfigMiddlewares(t *testing.T) {

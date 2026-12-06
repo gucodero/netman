@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -89,6 +90,11 @@ const ListenerEnv = "NETMAN_LISTENER_FD"
 // progress.
 func Serve(ctx context.Context, cfg Config, h http.Handler) error {
 	cfg = cfg.withDefaults()
+	ctx, stop, err := withParent(ctx, cfg.Logger)
+	if err != nil {
+		return err
+	}
+	defer stop()
 	ln, err := listen(cfg.Addr)
 	if err != nil {
 		return err
@@ -113,6 +119,45 @@ func listen(addr string) (net.Listener, error) {
 		return nil, fmt.Errorf("netman: the socket of %s: %w", ListenerEnv, err)
 	}
 	return ln, nil
+}
+
+// ParentEnv names the variable with which netman dev passes the read end of
+// a pipe that it holds open and never writes to: the number of an open file
+// descriptor. The pipe is closed when netman dev exits, also when it is
+// killed and cannot stop the process it started: Serve then stops, as if
+// its context were done, instead of serving on the socket forever.
+const ParentEnv = "NETMAN_PARENT_FD"
+
+// withParent returns a context that is also done when the pipe of ParentEnv
+// is closed.
+func withParent(ctx context.Context, log *slog.Logger) (context.Context, context.CancelFunc, error) {
+	fd := os.Getenv(ParentEnv)
+	if fd == "" {
+		return ctx, func() {}, nil
+	}
+	n, err := strconv.Atoi(fd)
+	if err != nil || n < 3 {
+		return nil, nil, fmt.Errorf("netman: %s=%q is not a file descriptor", ParentEnv, fd)
+	}
+	_ = os.Unsetenv(ParentEnv) // not for the processes it starts
+	ctx, stop := watchParent(ctx, os.NewFile(uintptr(n), "netman-parent"), log)
+	return ctx, stop, nil
+}
+
+// watchParent returns a context that is also done when pipe, which nobody
+// writes to, is closed at its other end. It closes pipe.
+func watchParent(ctx context.Context, pipe *os.File, log *slog.Logger) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		defer pipe.Close()
+		if _, err := pipe.Read(make([]byte, 1)); err != nil && !errors.Is(err, io.EOF) {
+			log.Warn("netman: cannot tell when netman dev exits", "err", err)
+			return
+		}
+		log.Warn("netman: netman dev exited; stopping")
+		cancel()
+	}()
+	return ctx, cancel
 }
 
 func serve(ctx context.Context, cfg Config, ln net.Listener, h http.Handler) error {

@@ -30,7 +30,7 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signalContext()
 	defer stop()
 	if err := project.Init(ctx, project.Options{Dir: *dir, Module: fs.Arg(0), Log: stderr}); err != nil {
 		fmt.Fprintln(stderr, "netman:", strings.TrimPrefix(err.Error(), "netman: "))
@@ -70,7 +70,7 @@ func runDev(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "netman:", err)
 		return 1
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signalContext()
 	defer stop()
 	o := dev.Options{Dir: cwd, Patterns: fs.Args(), Addr: *addr, Args: appArgs, Log: stderr, Stdout: os.Stdout, Stderr: os.Stderr}
 	for t := range strings.SplitSeq(*tags, ",") {
@@ -83,4 +83,14 @@ func runDev(args []string, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// signalContext returns a context that is done on the first SIGINT or
+// SIGTERM. After it the signals do what they do by default: a second
+// Ctrl-C ends netman at once instead of waiting for what the first one
+// started, such as the application of netman dev taking its time to stop.
+func signalContext() (context.Context, context.CancelFunc) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	return ctx, stop
 }
