@@ -13,11 +13,8 @@ logs, diagnósticos) se obtuvo ejecutándolo.
   además, `replace github.com/gucodero/netman => ../../..`: la guía usa el
   netman de este repositorio, así que siempre muestra el actual. **En la
   prosa no aparece el `replace`**: la app del lector requiere el netman
-  publicado, como la deja `netman init`. Los pasos usan `netman.Run()`, que
-  todavía no está publicado: su `go.mod` sigue requiriendo v0.4.1 (la última
-  publicada, que el `replace` cambia por este repositorio), y hasta que salga
-  la versión que lo trae, `netman init` con `@latest` escribe el `main.go` de
-  v0.4.1 (`NewmanScope` y `os.Exit(serve())`). La línea `go` es `1.26.0` (la
+  publicado, como la deja `netman init`. Los pasos requieren netman v0.5.0,
+  la primera versión publicada con `netman.Run()`. La línea `go` es `1.26.0` (la
   de netman); `netman init` escribe la versión del Go del lector (por ejemplo
   `go 1.26.4`).
 - **Archivos generados incluidos** y al día: `tagman_gen.go`, `newman_gen.go`,
@@ -114,12 +111,9 @@ con `netman dev` y hacer la primera petición.
 ./cmd/netman` desde la raíz), en un directorio temporal con un `go.mod` que ya
 tenía `module example.com/tareas`, `go 1.26.0` y el `replace` al repositorio,
 `netman init example.com/tareas`; los archivos se copiaron al paso, con el
-`go.mod` del paso (`require github.com/gucodero/netman v0.4.1` y el `replace`
+`go.mod` del paso (`require github.com/gucodero/netman v0.5.0` y el `replace`
 a `../../..`), y se corrió `go generate ./...`. `go.sum` es el mismo que
-escribe init. Sin el `replace`, en un directorio vacío, init requiere netman
-`@latest`, que todavía es v0.4.1 (sin `netman.Run`), y falla al generar con
-`main.go:8:22: tagman: undefined: netman.Run (TM001)`, deshaciendo lo que
-escribió: por eso el `go.mod` previo.
+escribe init.
 
 **Comandos del lector:**
 
@@ -130,12 +124,11 @@ go run github.com/gucodero/netman/cmd/netman dev
 curl localhost:8080/hello/world
 ```
 
-**Salida real de `netman init`** (el netman de este repositorio, en el
-directorio de la app):
+**Salida real de `netman init` con v0.5.0** en un directorio vacío:
 
 ```
 netman: written go.mod of example.com/tareas
-netman: required github.com/gucodero/netman@latest github.com/gucodero/newman@v0.7.0 github.com/gucodero/tagman@v0.3.0
+netman: required github.com/gucodero/netman@v0.5.0 github.com/gucodero/newman@v0.7.0 github.com/gucodero/tagman@v0.3.0
 netman: declared the tool github.com/gucodero/netman/cmd/netman
 netman: written AGENTS.md
 netman: written hello/hello.go
@@ -151,13 +144,6 @@ Ready. Serve it with
 
 and try curl localhost:8080/hello/world
 ```
-
-La primera línea sale del intento en un directorio vacío (con el `go.mod`
-previo no se escribe); las demás, de la corrida que terminó. Con un netman
-publicado, la segunda línea lleva la versión de ese netman en lugar de
-`@latest` (con v0.4.1 era `github.com/gucodero/netman@v0.4.1`): init pide
-`@latest` solo cuando el netman que corre se compiló en su repositorio sin
-una versión que `go get` encuentre.
 
 **Estructura generada:**
 

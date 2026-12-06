@@ -116,13 +116,14 @@ dependencias del generador no llegan a tu binario.
 ### Si ya requieres netman
 
 Si `go.mod` ya requiere netman pero le falta la línea `tool`, declárala con la
-versión que ya requiere:
+versión que ya requiere. Por ejemplo, si requiere v0.5.0:
 
-<Terminal commands="go get -tool github.com/gucodero/netman/cmd/netman@v0.4.1" />
+<Terminal commands="go get -tool github.com/gucodero/netman/cmd/netman@v0.5.0" />
 
 Sin `@versión`, `go get` además sube netman a la última versión, y hay que
 volver a generar con `go generate ./...`. Una aplicación creada con
-`netman init` de v0.3.0 o anterior se arregla con el mismo comando.
+`netman init` de v0.3.0 o anterior se arregla con el mismo comando, usando la
+versión de su `go.mod`.
 
 <Aside type="caution" title="netman, newman y tagman van juntos">
   netman fija en su `go.mod` el newman y el tagman con los que se probó, y
@@ -185,12 +186,11 @@ otro paquete, es el error NT013. Lo que dicen está en
 ### Un main de netman v0.4
 
 Si el módulo ya tenía una app de netman v0.4, su `main.go` declara
-`NewmanScope` y llama a `os.Exit(serve())`. Con esta versión sigue generando,
+`NewmanScope` y llama a `os.Exit(serve())`. Con netman v0.5.0 sigue generando,
 con dos avisos que dicen qué cambiar, y reescribe `netman_gen.go` (con el
 `init` que registra la app) y `netman_gen_test.go`. También escribe
-`netman_scope_gen.go`. Salida de
-`go generate ./...` en la app que escribía `netman init` v0.4.1 y el netman
-que trae `netman.Run()`:
+`netman_scope_gen.go`. Esta es la salida de `go generate ./...` con netman
+v0.5.0 en la app que escribía `netman init` v0.4.1:
 
 ```
 main.go:14:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)

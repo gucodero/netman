@@ -388,7 +388,7 @@ después se genera:
 ### Desde netman v0.4: de `serve()` a `netman.Run()`
 
 Una app de netman v0.4 declara `NewmanScope` en `main.go` y llama a
-`os.Exit(serve())`. Con la versión que trae `netman.Run()` sigue generando,
+`os.Exit(serve())`. Con netman v0.5.0 sigue generando,
 con dos avisos (NT010 y NT011, como en
 [el paso 1](/netman/tutorial/01-instalacion/#escribir-main-como-en-netman-v04)),
 y `netman -check ./...` falla hasta que generas, porque cambian

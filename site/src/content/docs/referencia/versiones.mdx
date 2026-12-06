@@ -56,6 +56,7 @@ netman fija en su `go.mod` el newman y el tagman con los que se probó:
 
 | netman | newman | tagman | Go |
 |---|---|---|---|
+| v0.5.0 | v0.7.0 | v0.3.0 | 1.26 |
 | v0.4.1 | v0.7.0 | v0.3.0 | 1.26 |
 | v0.4.0 | v0.6.0 | v0.2.0 | 1.26 |
 | v0.3.0 | v0.6.0 | v0.2.0 | 1.26 |
@@ -120,7 +121,7 @@ netman: netman_gen_test.go is out-of-date; run go generate
 
 ### De `serve()` a `netman.Run()`
 
-Desde la versión que trae `netman.Run()` (después de v0.4.1),
+Desde netman v0.5.0,
 `netman_gen.go` registra la aplicación en un `init`, `main` la corre con
 `netman.Run()`, y netman declara `NewmanScope` en `netman_scope_gen.go`:
 
@@ -163,13 +164,13 @@ comentario. Cuando borres el de la aplicación y vuelvas a generar,
 `netman_scope_gen.go` declarará la función.
 
 Una versión posterior convierte NT010 y NT011 en errores y deja de generar
-`serve()`. Para pasar a `netman.Run()`:
+`serve()`. Para actualizar de netman v0.4.x a v0.5.0 y pasar a `netman.Run()`:
 
 <Steps>
 
-1. Sube netman:
+1. Sube netman a v0.5.0:
 
-   <Terminal commands="go get github.com/gucodero/netman@latest" />
+   <Terminal commands="go get github.com/gucodero/netman@v0.5.0" />
 
 2. En `main.go`, borra `NewmanScope` y su comentario, cambia
    `os.Exit(serve())` por `netman.Run()` y ajusta los imports (`goimports`
@@ -219,9 +220,9 @@ importa, y `go run github.com/gucodero/netman/cmd/netman` falla con
 
 Una aplicación creada con `netman init` de v0.3.0 o anterior no tiene esa
 línea. Se arregla declarando la herramienta, con la versión de netman que
-`go.mod` ya requiere:
+`go.mod` ya requiere. Por ejemplo, si requiere v0.5.0:
 
-<Terminal commands="go get -tool github.com/gucodero/netman/cmd/netman@v0.4.1" />
+<Terminal commands="go get -tool github.com/gucodero/netman/cmd/netman@v0.5.0" />
 
 <Aside type="caution">
 Sin `@versión`, `go get` además sube netman a la última versión, y hay que
