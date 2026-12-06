@@ -435,7 +435,7 @@ func (a *analyzer) config() *ServerConfig {
 		a.diags.Report(diag.BadConfig, at, "NetmanConfig cannot be generic or variadic; declare %s", want)
 		return nil
 	case !(res.Len() == 1 && isConfig(res.At(0).Type())) && !(res.Len() == 2 && isConfig(res.At(0).Type()) && isError(res.At(1).Type())):
-		a.diags.Report(diag.BadConfig, at, "NetmanConfig returns %s; declare %s", types.TypeString(res, a.short), want)
+		a.diags.Report(diag.BadConfig, at, "NetmanConfig returns %s; declare %s", a.typ(res), want)
 		return nil
 	}
 	c := &ServerConfig{Pos: at, Err: res.Len() == 2}
@@ -446,11 +446,11 @@ func (a *analyzer) config() *ServerConfig {
 		m, found := a.modules[t]
 		switch {
 		case !found:
-			a.diags.Report(diag.BadConfig, a.fset.Position(p.Pos()), "parameter %s of NetmanConfig: %s is not a module of newman", p.Name(), types.TypeString(p.Type(), a.short)).
+			a.diags.Report(diag.BadConfig, a.fset.Position(p.Pos()), "parameter %s of NetmanConfig: %s is not a module of newman", p.Name(), a.typ(p.Type())).
 				Details = []string{"its parameters are modules of newman, as a constructor's are: declare a constructor such as NewSettingsSingleton, or a rule in newman.yaml"}
 			ok = false
 		case m.InScope:
-			a.diags.Report(diag.BadConfig, a.fset.Position(p.Pos()), "parameter %s of NetmanConfig: %s is scoped, but the server is configured once, before the first request", p.Name(), types.TypeString(p.Type(), a.short))
+			a.diags.Report(diag.BadConfig, a.fset.Position(p.Pos()), "parameter %s of NetmanConfig: %s is scoped, but the server is configured once, before the first request", p.Name(), a.typ(p.Type()))
 			ok = false
 		default:
 			c.Params = append(c.Params, Access{Method: m.Method})
@@ -463,13 +463,15 @@ func (a *analyzer) config() *ServerConfig {
 	return c
 }
 
-// short names the packages by their names, and the output package not at
-// all, for messages.
-func (a *analyzer) short(p *types.Package) string {
-	if p == a.out.Types {
-		return ""
-	}
-	return p.Name()
+// typ writes a type in a message, always in the same way: the packages by
+// their names, as the code does, and the output package not at all.
+func (a *analyzer) typ(t types.Type) string {
+	return types.TypeString(t, func(p *types.Package) string {
+		if p == a.out.Types {
+			return ""
+		}
+		return p.Name()
+	})
 }
 
 // packageDoc reads the doc comment of a package: in the package of main,

@@ -197,7 +197,7 @@ func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bo
 		return bad("handler %s must take (ctx context.Context, in In)", fn.Name())
 	}
 	if _, isStruct := params.At(1).Type().Underlying().(*types.Struct); !isStruct || sig.Variadic() {
-		return bad("the request of %s must be a struct, not %s", fn.Name(), types.TypeString(params.At(1).Type(), types.RelativeTo(pkg.Types)))
+		return bad("the request of %s must be a struct, not %s", fn.Name(), a.typ(params.At(1).Type()))
 	}
 	if results.Len() != 2 || !isError(results.At(1).Type()) {
 		return bad("handler %s must return (Out, error)", fn.Name())
@@ -216,7 +216,7 @@ func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bo
 	}
 	m, found := a.modules[moduleKey(sig.Recv().Type())]
 	if !found {
-		a.diags.Report(diag.NotModule, r.Pos, "controller %s is not a module of newman", types.TypeString(sig.Recv().Type(), types.RelativeTo(a.out.Types))).
+		a.diags.Report(diag.NotModule, r.Pos, "controller %s is not a module of newman", a.typ(sig.Recv().Type())).
 			Details = []string{`add a rule to newman.yaml, such as: structs: "*Controller", lifetime: auto`}
 		ok = false
 	} else {
@@ -337,11 +337,11 @@ func (a *analyzer) request(r *Route) bool {
 		}
 		p := Param{Field: field, In: in[0], Key: key}
 		if !classify(&p, in[0] == "query" || in[0] == "header") {
-			d := a.diags.Report(diag.BadParamType, at, "netman cannot read field %s, of type %s, from the %s", f.Name(), types.TypeString(f.Type(), types.RelativeTo(f.Pkg())), in[0])
+			d := a.diags.Report(diag.BadParamType, at, "netman cannot read field %s, of type %s, from the %s", f.Name(), a.typ(f.Type()), in[0])
 			d.Details = []string{"a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them"}
 			if sig, _ := unmarshalText(p.Elem); sig != nil {
 				d.Details = []string{fmt.Sprintf("the UnmarshalText of %s is %s; netman reads a parameter with UnmarshalText(text []byte) error",
-					types.TypeString(p.Elem, types.RelativeTo(f.Pkg())), types.TypeString(sig, types.RelativeTo(f.Pkg())))}
+					a.typ(p.Elem), a.typ(sig))}
 			}
 			ok = false
 			continue
@@ -349,7 +349,7 @@ func (a *analyzer) request(r *Route) bool {
 		if p.Kind == Text && MarshalMethod(p.Elem, "MarshalText") == "" {
 			if key := (textField{f.Pos(), types.TypeString(p.Elem, nil)}); !a.noMarshal[key] {
 				a.noMarshal[key] = true
-				a.diags.Report(diag.NoMarshalText, at, "field %s: type %s reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read", f.Name(), types.TypeString(p.Elem, types.RelativeTo(f.Pkg()))).
+				a.diags.Report(diag.NoMarshalText, at, "field %s: type %s reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read", f.Name(), a.typ(p.Elem)).
 					Details = []string{"declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads"}
 			}
 		}
@@ -358,7 +358,7 @@ func (a *analyzer) request(r *Route) bool {
 	want := wildcards(r.Pattern)
 	for _, w := range want {
 		if !path[w] {
-			a.diags.Report(diag.PathMismatch, r.Pos, "route %s %s has {%s}, and no field of %s has path:%q", r.Method, r.Pattern, w, types.TypeString(r.In, types.RelativeTo(a.out.Types)), w)
+			a.diags.Report(diag.PathMismatch, r.Pos, "route %s %s has {%s}, and no field of %s has path:%q", r.Method, r.Pattern, w, a.typ(r.In), w)
 			ok = false
 		}
 	}
@@ -592,7 +592,7 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 	switch obj := obj.(type) {
 	case *types.Func, *types.Var, *types.Const:
 		if !wraps(obj.Type()) {
-			a.diags.Report(diag.NotGuard, at, "%s is a %s of type %s; a middleware has type func(http.Handler) http.Handler", name, kindName(obj), obj.Type())
+			a.diags.Report(diag.NotGuard, at, "%s is a %s of type %s; a middleware has type func(http.Handler) http.Handler", name, kindName(obj), a.typ(obj.Type()))
 			return nil, nil, false
 		}
 		if !obj.Exported() && obj.Pkg() != a.out.Types {

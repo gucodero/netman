@@ -3,8 +3,8 @@ main.go:20:1: netman: middleware ScopedMiddleware is scoped, but netman builds i
 	with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why
 main.go:30:1: netman: //netman:get goes in the doc comment of a method of a controller, not of a type (NT101)
 main.go:52:1: netman: BothMiddleware has both Allow and Wrap: a type is a guard or a middleware, not both (NT302)
-main.go:52:1: netman: notMiddleware is a function of type func(h net/http.Handler); a middleware has type func(http.Handler) http.Handler (NT302)
+main.go:52:1: netman: notMiddleware is a function of type func(h http.Handler); a middleware has type func(http.Handler) http.Handler (NT302)
 main.go:52:1: netman: count is a variable of type int; a middleware has type func(http.Handler) http.Handler (NT302)
 main.go:56:1: netman: the generated code cannot name mw.unexported, which is not exported (NT205)
-main.go:66:1: netman: generic is a function of type func[T any](next net/http.Handler) net/http.Handler; a middleware has type func(http.Handler) http.Handler (NT302)
+main.go:66:1: netman: generic is a function of type func[T any](next http.Handler) http.Handler; a middleware has type func(http.Handler) http.Handler (NT302)
 main.go:66:1: netman: limit is a constant of type untyped int; a middleware has type func(http.Handler) http.Handler (NT302)
