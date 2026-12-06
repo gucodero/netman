@@ -155,9 +155,11 @@ type LevelsOut struct {
 }
 
 type ListIn struct {
-	Cursor string `query:"cursor" validate:"required"`
-	Limit  int32  `query:"limit" validate:"min=1,max=50"`
-	Trace  string `header:"X-Trace" validate:"uuid"`
+	Cursor string      `query:"cursor" validate:"required"`
+	Limit  int32       `query:"limit" validate:"min=1,max=50"`
+	Trace  string      `header:"X-Trace" validate:"uuid"`
+	Since  time.Time   `query:"since"`
+	Days   []time.Time `query:"day"`
 }
 
 type PutIn struct {

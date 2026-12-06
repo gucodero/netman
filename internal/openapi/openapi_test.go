@@ -2,7 +2,10 @@ package openapi
 
 import (
 	"go/types"
+	"strings"
 	"testing"
+
+	"github.com/gucodero/netman/internal/analysis"
 )
 
 func TestFirstSentence(t *testing.T) {
@@ -172,6 +175,34 @@ func TestNullable(t *testing.T) {
 		notNull(s)
 		if got := asJSONText(s); got != c.back {
 			t.Errorf("notNull: got %s, want %s", got, c.back)
+		}
+	}
+}
+
+// TestParamSchema checks the schema of a parameter by how netman reads it:
+// a type with UnmarshalText is a string, with the format of the types that
+// have one, and the others are their basic type.
+func TestParamSchema(t *testing.T) {
+	named := func(pkg, name string, under types.Type) *types.Named {
+		return types.NewNamed(types.NewTypeName(0, types.NewPackage(pkg, pkg[strings.LastIndexByte(pkg, '/')+1:]), name, nil), under, nil)
+	}
+	instant := named("time", "Time", types.NewStruct(nil, nil))
+	alias := types.NewAlias(types.NewTypeName(0, nil, "Instant", nil), instant)
+	level := named("example.com/api", "Level", types.Typ[types.Int])
+	for _, c := range []struct {
+		name  string
+		param analysis.Param
+		want  string
+	}{
+		{"time.Time", analysis.Param{Elem: instant, Kind: analysis.Text}, `{"format":"date-time","type":"string"}`},
+		{"[]time.Time", analysis.Param{Elem: instant, Kind: analysis.Text, Slice: true}, `{"items":{"format":"date-time","type":"string"},"type":"array"}`},
+		{"an alias of time.Time", analysis.Param{Elem: alias, Kind: analysis.Text}, `{"format":"date-time","type":"string"}`},
+		{"an integer with UnmarshalText", analysis.Param{Elem: level, Kind: analysis.Text}, `{"type":"string"}`},
+		{"an integer", analysis.Param{Elem: level, Kind: analysis.Int}, `{"format":"int64","type":"integer"}`},
+		{"[]string", analysis.Param{Elem: types.Typ[types.String], Kind: analysis.String, Slice: true}, `{"items":{"type":"string"},"type":"array"}`},
+	} {
+		if got := asJSONText(paramSchema(c.param)); got != c.want {
+			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
 		}
 	}
 }
