@@ -237,7 +237,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	}
 	a.checkTypeUses()
 	if len(a.routes) == 0 && !diags.HasErrors() {
-		diags.Report(diag.NoRoutes, token.Position{}, "no method has a //netman:get, post, put, patch or delete directive; serve() answers 404 to every request")
+		diags.Report(diag.NoRoutes, token.Position{}, "no method has a //netman:%s directive; serve() answers 404 to every request", routeNames())
 	}
 	a.checkConflicts()
 	a.nameFuncs()
@@ -391,7 +391,7 @@ func (a *analyzer) scan(pkg *packages.Package) {
 				continue
 			}
 			for _, d := range directives(a.fset, cg) {
-				a.diags.Report(diag.BadDirective, d.pos, "//netman:%s must be in the doc comment of a method of a controller (or //netman:use, of a controller)", d.name)
+				a.misplaced(d, "")
 			}
 		}
 	}
@@ -462,7 +462,7 @@ func (a *analyzer) packageDoc(pkg *packages.Package, doc *ast.CommentGroup) {
 	dirs := directives(a.fset, doc)
 	if pkg.Types != a.out.Types {
 		for _, d := range dirs {
-			a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above a package, except //netman:title, version and openapi above the package of main", d.name)
+			a.misplaced(d, "package "+pkg.Types.Name())
 		}
 		return
 	}
@@ -470,6 +470,10 @@ func (a *analyzer) packageDoc(pkg *packages.Package, doc *ast.CommentGroup) {
 		a.api.Description = text
 	}
 	for _, d := range dirs {
+		if !goes(d.name, onMain) {
+			a.misplaced(d, "the package of main")
+			continue
+		}
 		arg := strings.Join(d.args, " ")
 		if a.seen[d.name] {
 			a.diags.Report(diag.BadDirective, d.pos, "the package of main has two //netman:%s", d.name)
@@ -493,7 +497,7 @@ func (a *analyzer) packageDoc(pkg *packages.Package, doc *ast.CommentGroup) {
 			}
 			a.api.OpenAPI, a.api.OpenAPIPos, a.seen[d.name] = arg, d.pos, true
 		default:
-			a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above the package of main; there go //netman:title, version and openapi", d.name)
+			a.unread(d, "the package of main")
 		}
 	}
 }
@@ -527,8 +531,12 @@ func (a *analyzer) scanTypes(pkg *packages.Package) {
 				tn, _ := pkg.TypesInfo.Defs[ts.Name].(*types.TypeName)
 				u := &typeUse{pkg: pkg, file: file, pos: dirs[0].pos}
 				for _, d := range dirs {
-					switch {
-					case d.name == "prefix":
+					if !goes(d.name, onType) {
+						a.misplaced(d, "a type")
+						continue
+					}
+					switch d.name {
+					case "prefix":
 						switch p := strings.Join(d.args, " "); {
 						case u.prefix != "":
 							a.diags.Report(diag.BadDirective, d.pos, "%s has two //netman:prefix", ts.Name.Name)
@@ -537,12 +545,12 @@ func (a *analyzer) scanTypes(pkg *packages.Package) {
 						default:
 							u.prefix = p
 						}
-					case d.name != "use":
-						a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above a type; above a controller, only //netman:use and //netman:prefix", d.name)
-					case len(d.args) == 0:
-						a.diags.Report(diag.BadDirective, d.pos, "//netman:use takes the guards and middlewares of the routes, as in //netman:use AuthGuard")
+					case "use":
+						if a.useArgs(d) {
+							u.dirs = append(u.dirs, d)
+						}
 					default:
-						u.dirs = append(u.dirs, d)
+						a.unread(d, "a type")
 					}
 				}
 				if tn != nil && (len(u.dirs) > 0 || u.prefix != "") {
@@ -569,27 +577,3 @@ func (a *analyzer) checkTypeUses() {
 		a.diags.Report(diag.BadDirective, a.typeUses[tn].pos, "//netman directives above %s, which has no routes", tn.Name())
 	}
 }
-
-type directive struct {
-	name string
-	args []string
-	pos  token.Position
-}
-
-func directives(fset *token.FileSet, cg *ast.CommentGroup) []directive {
-	var out []directive
-	for _, c := range cg.List {
-		text, ok := strings.CutPrefix(c.Text, "//netman:")
-		if !ok {
-			continue
-		}
-		f := strings.Fields(text)
-		if len(f) == 0 {
-			f = []string{""}
-		}
-		out = append(out, directive{name: f[0], args: f[1:], pos: fset.Position(c.Pos())})
-	}
-	return out
-}
-
-var verbs = map[string]string{"get": "GET", "post": "POST", "put": "PUT", "patch": "PATCH", "delete": "DELETE"}

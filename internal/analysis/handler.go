@@ -24,8 +24,13 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 	var uses []directive
 	ok := true
 	for _, d := range dirs {
-		switch verb, isVerb := verbs[d.name]; {
-		case isVerb:
+		if !goes(d.name, onMethod) {
+			a.misplaced(d, "a method")
+			ok = false
+			continue
+		}
+		switch method := httpMethod(d.name); {
+		case method != "":
 			if r.Method != "" {
 				a.diags.Report(diag.BadDirective, d.pos, "%s has two routes; a handler serves one route", fd.Name.Name)
 				ok = false
@@ -36,7 +41,7 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 				ok = false
 				continue
 			}
-			r.Method, r.Pattern = verb, d.args[0]
+			r.Method, r.Pattern = method, d.args[0]
 		case d.name == "status":
 			n, err := strconv.Atoi(strings.Join(d.args, " "))
 			if err != nil || statusSet || n < 200 || n > 299 {
@@ -47,14 +52,13 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 			}
 			r.Status, statusSet = n, true
 		case d.name == "use":
-			if len(d.args) == 0 {
-				a.diags.Report(diag.BadDirective, d.pos, "//netman:use takes the guards and middlewares of the route, as in //netman:use AuthGuard AdminGuard")
+			if !a.useArgs(d) {
 				ok = false
 				continue
 			}
 			uses = append(uses, d)
 		default:
-			a.diags.Report(diag.BadDirective, d.pos, "unknown directive //netman:%s; netman has get, post, put, patch, delete, status and use", d.name)
+			a.unread(d, "a method")
 			ok = false
 		}
 	}
