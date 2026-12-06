@@ -157,15 +157,9 @@ En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
 
 ## 5. OpenAPI desde las reglas
 
-| Regla de tagman | JSON Schema |
-|---|---|
-| `required` | en `required` del objeto; strings con `minLength: 1`, slices con `minItems: 1` |
-| `min`, `max`, `len` | `minimum`/`maximum`, `minLength`/`maxLength` o `minItems`/`maxItems` según el tipo |
-| `gt`, `lt`, `gte`, `lte` | `exclusiveMinimum`, `exclusiveMaximum`, `minimum`, `maximum` |
-| `oneof` | `enum` |
-| `email`, `url`, `uuid`, `ip` | `format`: `email`, `uri`, `uuid`, `ipv4`/`ipv6` (`ip` → `anyOf`) |
-| `alpha`, `alphanum`, `numeric`, `lowercase`… | `pattern` |
-| regla propia | `x-tagman-rules: [{"rule": "cuit"}]` |
+Cada regla de tagman pasa a JSON Schema (`required`, cotas, `enum`, `format`,
+`pattern`), y una regla propia queda en `x-tagman-rules`. La tabla vigente,
+regla por regla, está en el [README](../README.md#openapi).
 
 ## 6. Orden de trabajo
 

@@ -268,7 +268,9 @@ del paquete. Para registrar los middlewares como módulos, la regla de
 - Un parámetro es `string`, `bool`, un entero, un float, un tipo con esos
   tipos de base o uno con `UnmarshalText([]byte) error`; en query y header,
   también un slice de ellos (`?tag=a&tag=b`). Un valor que no se puede leer es
-  un 400 con el nombre del parámetro.
+  un 400 con el nombre del parámetro. Un tipo con `UnmarshalText` lleva también
+  `MarshalText`, con el que lo escribe el cliente de pruebas; si falta, netman
+  avisa (NT206).
 - Cada `{nombre}` de la ruta tiene su campo `path:"nombre"`, y al revés.
 - Los tags `validate` los convierte tagman en `Validate()`, que netman llama
   antes del handler: un error es el 422 de arriba, con cada campo en su lugar.
@@ -368,10 +370,16 @@ package main
 - Cada ruta es una operación: `operationId` es `ControllerMétodo`, el tag es el
   controller sin `Controller`, y el comentario del handler da `summary` (su
   primera oración) y `description`.
-- Los parámetros, el cuerpo y la respuesta llevan el esquema de su tipo Go como
-  lo escribe `encoding/json`: nombres de los tags `json`, campos embebidos
-  promovidos, punteros que admiten `null`, `time.Time` como `date-time`,
-  `[]byte` en base64. Cada struct con nombre es un componente. Cada
+- Un parámetro lleva el esquema de cómo lo lee netman: el de su tipo de base,
+  o `string` si tiene `UnmarshalText`, y entonces sus reglas solo dicen si es
+  obligatorio.
+- El cuerpo y la respuesta llevan el esquema de su tipo Go como
+  lo escribe `encoding/json`: nombres de los tags `json`, un campo con la
+  opción `string` como `string`, campos embebidos promovidos (entre dos con
+  el mismo nombre queda el menos profundo), punteros que admiten `null`,
+  `time.Time` como `date-time`, `[]byte` en base64. Un slice o un map `nil`
+  se escribe como `null`, y el esquema no lo dice: es `array` u `object`.
+  Cada struct con nombre es un componente. Cada
   instancia de un tipo genérico es un componente distinto, con el nombre de
   sus argumentos: `Page[User]` es `Page_User`, `Page[[]User]` es
   `Page_UserList`, `Page[*User]` es `Page_NullableUser` y
@@ -384,15 +392,21 @@ package main
 
 | Regla de tagman | JSON Schema |
 |---|---|
-| `required` | en `required` del objeto; strings con `minLength: 1`, slices con `minItems: 1` |
+| `required` | en `required` del objeto; strings con `minLength: 1`, slices con `minItems: 1`, maps con `minProperties: 1`, números con `not: {const: 0}`, `bool` con `const: true`; un puntero deja de admitir `null` |
 | `min`, `max`, `len` | `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`/`maxItems` o `minProperties`/`maxProperties` según el tipo |
 | `gt`, `gte`, `lt`, `lte` | `exclusiveMinimum`, `minimum`, `exclusiveMaximum`, `maximum` |
 | `eq`, `ne`, `oneof` | `const`, `not: {const}`, `enum` |
 | `email`, `url`, `uuid`, `ip` | `format`: `email`, `uri`, `uuid`, `ipv4`/`ipv6` |
 | `alpha`, `alphanum`, `numeric`, `lowercase`, `uppercase`, `contains`, `startswith`, `endswith` | `pattern` |
 | `dive` | las reglas siguientes van en `items` o `additionalProperties` |
-| `omitempty` | `anyOf` entre el valor vacío y las reglas |
-| regla propia | `x-tagman-rules: [{"rule": "cuit"}]` |
+| `omitempty` | `anyOf` entre el valor vacío y las reglas; el valor vacío de un puntero es `null` |
+| regla propia | `x-tagman-rules: [{"rule": "cuit"}]`, con `params` si los lleva |
+
+Las reglas de un campo valen todas a la vez: de dos cotas queda la más
+estricta (`min=3,required` es `minLength: 3`), y dos reglas con la misma
+palabra clave van en `allOf`. Las reglas de lo que apunta un puntero (todas
+menos `required`) no rechazan `null`. Una regla de un tagman más nuevo, que
+netman todavía no conoce, sale en `x-tagman-rules` como una propia.
 
 Una app de netman no declara `NewmanApplication` (NT004): su entrada es
 `serve()`. Los identificadores `serve` y los que empiezan con `netman` están
@@ -469,6 +483,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT203 | Tipo de parámetro que netman no sabe leer |
 | NT204 | Body en un método que no lleva cuerpo |
 | NT205 | El código generado no puede nombrar el tipo o el campo |
+| NT206 | Un parámetro con UnmarshalText no tiene MarshalText: el cliente de pruebas no sabe escribirlo |
 | NT301 | Nombre desconocido en //netman:use |
 | NT302 | Lo de //netman:use no es un guard ni un middleware |
 | NT303 | Un middleware se construye con el router: no puede ser scoped |

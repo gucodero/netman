@@ -86,6 +86,9 @@ type generator struct {
 	// names are the names of the components, by the identity of the type.
 	names typeutil.Map
 	taken map[string]bool
+	// open are the named types whose schema is being written: a type that
+	// refers to itself is cut where it comes back.
+	open typeutil.Map
 	// rules are the checks of tagman by struct (package path and name) and
 	// field.
 	rules map[string]map[string]tagman.Check
@@ -108,18 +111,26 @@ func openapiPath(pattern string) string {
 func (g *generator) operation(r *analysis.Route) object {
 	op := object{"operationId": r.Func, "tags": []string{tag(r.Type.Obj().Name())}}
 	if r.Doc != "" {
-		summary, _, _ := strings.Cut(r.Doc, "\n\n")
-		op["summary"] = strings.Join(strings.Fields(firstSentence(summary)), " ")
+		op["summary"] = firstSentence(r.Doc)
 		op["description"] = r.Doc
 	}
 	checks := g.checksOf(r.In)
 	var params []any
 	for _, p := range r.Params {
-		schema := g.schema(p.Type)
-		check, hasCheck := checks[p.Name]
+		schema := paramSchema(p)
 		required := p.In == "path"
-		if hasCheck {
-			required = g.applyCheck(schema, check, p.Type) || required
+		if check, ok := checks[p.Name]; ok {
+			// The rules are about the value that netman reads: one of a
+			// basic type, or what UnmarshalText makes of a text, and
+			// then they say nothing about the text.
+			target, read := schema, p.Elem.Underlying()
+			if p.Kind == analysis.Text {
+				target, read = object{}, p.Elem
+			}
+			if p.Slice {
+				read = types.NewSlice(read)
+			}
+			required = g.applyCheck(target, check, read) || required
 		}
 		param := object{"name": p.Key, "in": p.In, "schema": schema}
 		if required {
@@ -163,6 +174,20 @@ func (g *generator) operation(r *analysis.Route) object {
 	return op
 }
 
+// paramSchema is the schema of a parameter, by how netman reads it and not
+// by how encoding/json writes its type: a type with UnmarshalText reads
+// itself from any text, and the others are read by their basic type.
+func paramSchema(p analysis.Param) object {
+	s := object{"type": "string"}
+	if b, ok := p.Elem.Underlying().(*types.Basic); ok && p.Kind != analysis.Text {
+		s = basic(b)
+	}
+	if p.Slice {
+		return object{"type": "array", "items": s}
+	}
+	return s
+}
+
 // tag is the tag of the operations of a controller: its name without
 // Controller.
 func tag(controller string) string {
@@ -172,7 +197,11 @@ func tag(controller string) string {
 	return controller
 }
 
-func firstSentence(s string) string {
+// firstSentence is the first sentence of the first paragraph of a comment,
+// in one line: a sentence may end where its line ends.
+func firstSentence(doc string) string {
+	first, _, _ := strings.Cut(doc, "\n\n")
+	s := strings.Join(strings.Fields(first), " ")
 	if i := strings.Index(s, ". "); i >= 0 {
 		return s[:i+1]
 	}
@@ -204,6 +233,13 @@ func (g *generator) schema(t types.Type) object {
 		if _, isStruct := t.Underlying().(*types.Struct); isStruct {
 			return ref(g.component(t))
 		}
+		if g.open.At(t) != nil {
+			// type Tree map[string]Tree: only a struct is a component, so
+			// where the type holds itself it is any value.
+			return object{}
+		}
+		g.open.Set(t, true)
+		defer g.open.Delete(t)
 		return g.schema(t.Underlying())
 	case *types.Basic:
 		return basic(t)
@@ -217,7 +253,7 @@ func (g *generator) schema(t types.Type) object {
 	case *types.Map:
 		return object{"type": "object", "additionalProperties": g.schema(t.Elem())}
 	case *types.Struct:
-		return g.object(t, nil)
+		return g.object(t)
 	}
 	return object{} // interfaces and what JSON cannot hold: any value
 }
@@ -232,20 +268,16 @@ func special(t types.Type) object {
 			return object{}
 		}
 	}
+	if _, isPtr := t.(*types.Pointer); isPtr {
+		return nil // what it points to says
+	}
 	switch {
-	case hasMethod(t, "MarshalJSON"):
+	case analysis.MarshalMethod(t, "MarshalJSON") != "":
 		return object{}
-	case hasMethod(t, "MarshalText"):
+	case analysis.MarshalMethod(t, "MarshalText") != "":
 		return object{"type": "string"}
 	}
 	return nil
-}
-
-func hasMethod(t types.Type, name string) bool {
-	if _, isPtr := t.(*types.Pointer); isPtr {
-		return false
-	}
-	return types.NewMethodSet(t).Lookup(nil, name) != nil || types.NewMethodSet(types.NewPointer(t)).Lookup(nil, name) != nil
 }
 
 func nullable(s object) object {
@@ -295,7 +327,7 @@ func (g *generator) component(n *types.Named) string {
 	name := g.name(n)
 	if _, done := g.schemas[name]; !done {
 		g.schemas[name] = object{} // a recursive type refers to it while it is built
-		g.schemas[name] = g.object(n.Underlying().(*types.Struct), g.checksOf(n))
+		g.schemas[name] = g.object(n)
 	}
 	return name
 }
@@ -362,50 +394,27 @@ func upper(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// object is the schema of a struct, with the fields that encoding/json
-// writes; embedded structs without a JSON name are promoted.
-func (g *generator) object(st *types.Struct, checks map[string]tagman.Check) object {
+// object is the schema of a struct type, with the fields that
+// encoding/json writes.
+func (g *generator) object(t types.Type) object {
 	props := object{}
 	var required []string
-	g.fields(st, checks, props, &required)
+	for _, f := range g.fields(t) {
+		schema := g.schema(f.typ)
+		if f.check != nil && g.applyCheck(schema, *f.check, f.typ) {
+			required = append(required, f.name)
+		}
+		if f.quoted {
+			schema = quoted(schema)
+		}
+		props[f.name] = schema
+	}
 	s := object{"type": "object", "properties": props}
 	if len(required) > 0 {
 		slices.Sort(required)
 		s["required"] = required
 	}
 	return s
-}
-
-func (g *generator) fields(st *types.Struct, checks map[string]tagman.Check, props object, required *[]string) {
-	for i := range st.NumFields() {
-		f := st.Field(i)
-		tagv, _ := lookupTag(st.Tag(i), "json")
-		name, opts, _ := strings.Cut(tagv, ",")
-		if name == "-" && opts == "" {
-			continue
-		}
-		if f.Embedded() && name == "" {
-			t := types.Unalias(f.Type())
-			if p, ok := t.(*types.Pointer); ok {
-				t = types.Unalias(p.Elem())
-			}
-			if es, ok := t.Underlying().(*types.Struct); ok {
-				g.fields(es, g.checksOf(t), props, required)
-				continue
-			}
-		}
-		if !f.Exported() {
-			continue
-		}
-		if name == "" || name == "-" {
-			name = f.Name()
-		}
-		schema := g.schema(f.Type())
-		if check, ok := checks[f.Name()]; ok && g.applyCheck(schema, check, f.Type()) {
-			*required = append(*required, name)
-		}
-		props[name] = schema
-	}
 }
 
 func lookupTag(tag, key string) (string, bool) {

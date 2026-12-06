@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/gucodero/netman/gen/testdata/openapi/other"
@@ -16,6 +17,39 @@ func Even(v int) error {
 		return errors.New("must be even")
 	}
 	return nil
+}
+
+//tagman:rule multiple
+func Multiple(v, of int) error {
+	if v%of != 0 {
+		return errors.New("is not a multiple")
+	}
+	return nil
+}
+
+// Rules has the rules of tagman that Item does not have, the rules that
+// give the same keyword, and required and omitempty on each kind of value.
+type Rules struct {
+	Ratio    float64           `json:"ratio" validate:"gte=0.5,lt=10"`
+	Answer   int               `json:"answer" validate:"eq=42"`
+	Site     string            `json:"site" validate:"url,startswith=https://,endswith=/"`
+	Email    string            `json:"email" validate:"email,contains=@example."`
+	Letters  string            `json:"letters" validate:"alpha"`
+	Amount   string            `json:"amount" validate:"numeric"`
+	Short    string            `json:"short" validate:"min=3,required"`
+	Level    int               `json:"level" validate:"required,ne=5,multiple=5"`
+	Accepted bool              `json:"accepted" validate:"required"`
+	Sizes    []int             `json:"sizes" validate:"required,dive,oneof=1 2 3"`
+	Labels   map[string]string `json:"labels" validate:"required,max=3"`
+	Origin   Base              `json:"origin" validate:"required"`
+	Nick     *string           `json:"nick" validate:"required,min=2"`
+	Owner    *Node             `json:"owner" validate:"required"`
+	Mode     *string           `json:"mode" validate:"oneof=on off"`
+	Retries  int               `json:"retries" validate:"omitempty,min=2"`
+	Exact    bool              `json:"exact" validate:"omitempty,eq=true"`
+	Aliases  []string          `json:"aliases" validate:"omitempty,min=2"`
+	Extra    map[string]int    `json:"extra" validate:"omitempty,min=2"`
+	Alt      *string           `json:"alt" validate:"omitempty,min=3"`
 }
 
 type Base struct {
@@ -48,9 +82,76 @@ type Node struct {
 	Children []*Node `json:"children"`
 }
 
+// Tree refers to itself, and is not a struct.
+type Tree map[string]Tree
+
+// Forest refers to itself through a slice.
+type Forest []Forest
+
+// Chain embeds itself: its fields are written once.
+type Chain struct {
+	*Chain
+	Name string `json:"name"`
+}
+
+type Recursive struct {
+	Tree   Tree   `json:"tree"`
+	Forest Forest `json:"forest"`
+	Chain  Chain  `json:"chain"`
+}
+
+type Named struct {
+	Name string `json:"name" validate:"required,max=3"`
+	Slug string `json:"slug" validate:"required"`
+}
+
+// Order has fields that encoding/json writes in its own way.
+type Order struct {
+	Name string `json:"name" validate:"required,min=3"` // hides the name of Named
+	Named
+	ID    int64  `json:"id,string" validate:"required,min=1"` // inside a string
+	Count *int   `json:",string"`
+	Dash  string `json:"-,"` // the key is "-"
+}
+
 type Page[T any] struct {
 	Items []T `json:"items"`
 	Next  *string
+}
+
+// Level reads itself from text, as "low" or "high": in a parameter it is
+// a string. It has no MarshalText, which is a warning.
+type Level int
+
+func (l *Level) UnmarshalText(b []byte) error {
+	switch string(b) {
+	case "low":
+		*l = 1
+	case "high":
+		*l = 2
+	default:
+		return errors.New("must be low or high")
+	}
+	return nil
+}
+
+// Stamp writes itself as text in JSON; a parameter is read as the integer
+// that it is.
+type Stamp int64
+
+func (s Stamp) MarshalText() ([]byte, error) {
+	return []byte("t" + strconv.FormatInt(int64(s), 10)), nil
+}
+
+type LevelsIn struct {
+	Level  Level   `path:"level" validate:"oneof=1 2"`
+	Levels []Level `query:"l" validate:"required"`
+	Since  Stamp   `query:"since" validate:"min=1"`
+}
+
+type LevelsOut struct {
+	Level Level `json:"level"`
+	Since Stamp `json:"since"`
 }
 
 type ListIn struct {
@@ -101,6 +202,30 @@ func (c *ItemsController) Aliases(ctx context.Context, in struct{}) (Page[ItemAl
 //netman:get /pages/maps
 func (c *ItemsController) Maps(ctx context.Context, in struct{}) (Page[map[string]Page[Item]], error) {
 	return Page[map[string]Page[Item]]{}, nil
+}
+
+//netman:get /recursive
+func (c *ItemsController) Recursive(ctx context.Context, in struct{}) (Recursive, error) {
+	return Recursive{}, nil
+}
+
+//netman:post /orders
+func (c *ItemsController) Order(ctx context.Context, in struct{ Body Order }) (Order, error) {
+	return in.Body, nil
+}
+
+//netman:post /rules
+//netman:status 204
+func (c *ItemsController) Rules(ctx context.Context, in struct{ Body Rules }) (struct{}, error) {
+	return struct{}{}, nil
+}
+
+// Levels reads a level from its text.
+// The first sentence ends with its line.
+//
+//netman:get /levels/{level}
+func (c *ItemsController) Levels(ctx context.Context, in LevelsIn) (LevelsOut, error) {
+	return LevelsOut{}, nil
 }
 
 //netman:put /items/{id}
