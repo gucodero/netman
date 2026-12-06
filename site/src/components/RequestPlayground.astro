@@ -1,0 +1,549 @@
+---
+/**
+ * <RequestPlayground step="05-validacion" ids={['crear', 'crear-invalida']} />
+ *
+ * Peticiones a la app del paso con sus respuestas reales, grabadas con
+ * `npm run record` en src/data/recordings/<step>.json. El lector elige una,
+ * pulsa "Enviar" y ve la petición y la respuesta grabada (status, cabeceras y
+ * cuerpo JSON formateado), más el equivalente curl para probar en local. No
+ * hay servidor en vivo. Si falta la grabación o un id, el build falla.
+ *
+ * Props:
+ * - step: string        paso cuya grabación se muestra.
+ * - ids?: string[]      solo estas peticiones, en este orden (por defecto, todas).
+ * - title?: string      título (por defecto, "Pruébalo").
+ */
+import { readRecording, type RecordedRequest } from '../lib/tutorial';
+import { escapeHtml, highlightJson, isJson } from '../lib/json-highlight';
+import { toCurl } from '../lib/curl';
+
+interface Props {
+	step: string;
+	ids?: string[];
+	title?: string;
+}
+
+const { step, ids, title = 'Pruébalo' } = Astro.props;
+const recording = readRecording(step);
+
+let requests: RecordedRequest[] = recording.requests;
+if (ids && ids.length) {
+	requests = ids.map((id) => {
+		const r = recording.requests.find((q) => q.id === id);
+		if (!r) {
+			throw new Error(
+				`[RequestPlayground] La grabación ${step}.json no tiene la petición "${id}" ` +
+					`(tiene: ${recording.requests.map((q) => q.id).join(', ')}).`,
+			);
+		}
+		return r;
+	});
+}
+if (requests.length === 0) {
+	throw new Error(`[RequestPlayground] La grabación ${step}.json no tiene peticiones.`);
+}
+
+const uid = `pg-${step}-${Math.random().toString(36).slice(2, 8)}`;
+
+function statusFamily(status: number) {
+	return `s${Math.floor(status / 100)}`;
+}
+
+function splitPath(path: string) {
+	const i = path.indexOf('?');
+	return i === -1 ? { pathname: path, query: '' } : { pathname: path.slice(0, i), query: path.slice(i) };
+}
+
+function bodyHtml(body: string | undefined) {
+	if (body === undefined || body === '') return '';
+	return highlightJson(body);
+}
+
+const items = requests.map((r, i) => ({
+	...r,
+	method: r.method.toUpperCase(),
+	key: `${uid}-${i}`,
+	split: splitPath(r.path),
+	reqBody: bodyHtml(r.body),
+	resBody: bodyHtml(r.response.body),
+	resIsJson: r.response.body !== '' && isJson(r.response.body),
+	curl: toCurl(r),
+	family: statusFamily(r.response.status),
+}));
+---
+
+<section class="nm-playground nm-card not-content nm-ui" data-nm-playground aria-label={`${title}: peticiones grabadas del paso ${step}`}>
+	<header class="nm-pg-head">
+		<div class="nm-pg-title">
+			<span class="nm-pg-dot" aria-hidden="true"></span>
+			<strong>{title}</strong>
+		</div>
+		<p class="nm-pg-note">
+			Respuestas <strong>reales</strong>, grabadas de la app del paso <code>{step}</code> con
+			<code>npm run record</code>. Aquí no corre ningún servidor: para probar en vivo, arranca la
+			app con <code>netman dev</code> y usa el <code>curl</code>.
+		</p>
+	</header>
+
+	<fieldset class="nm-pg-list">
+		<legend class="nm-visually-hidden">Elige una petición</legend>
+		{
+			items.map((r, i) => (
+				<label class="nm-pg-item">
+					<input type="radio" name={uid} value={r.key} checked={i === 0} />
+					<span class={`nm-method m-${r.method.toLowerCase()}`}>{r.method}</span>
+					<span class="nm-pg-item-text">
+						<span class="nm-pg-item-label">{r.label}</span>
+						<span class="nm-pg-item-path">{r.path}</span>
+					</span>
+				</label>
+			))
+		}
+	</fieldset>
+
+	{
+		items.map((r, i) => (
+			<div class="nm-pg-panel" data-panel={r.key} hidden={i !== 0}>
+				<div class="nm-pg-block">
+					<div class="nm-pg-block-head">
+						<span class="nm-pg-kicker">Petición</span>
+					</div>
+					<div class="nm-pg-line">
+						<span class={`nm-method m-${r.method.toLowerCase()}`}>{r.method}</span>
+						<code class="nm-pg-path">{r.split.pathname}{r.split.query && <span class="nm-pg-query">{r.split.query}</span>}</code>
+					</div>
+					{r.description && <p class="nm-pg-desc">{r.description}</p>}
+					{Object.keys(r.headers ?? {}).length > 0 && (
+						<dl class="nm-pg-headers">
+							{Object.entries(r.headers).map(([k, v]) => (
+								<div>
+									<dt>{k}:</dt>
+									<dd>{v}</dd>
+								</div>
+							))}
+						</dl>
+					)}
+					{r.reqBody && <pre class="nm-pg-json" tabindex="0"><code set:html={r.reqBody} /></pre>}
+				</div>
+
+				<div class="nm-pg-actions">
+					<button type="button" class="nm-btn nm-btn-primary" data-send>
+						<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16">
+							<path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z" />
+						</svg>
+						<span data-send-label>Enviar</span>
+					</button>
+					<div class="nm-pg-wire" aria-hidden="true">
+						<span class="nm-pg-packet" />
+					</div>
+				</div>
+
+				<div class="nm-pg-block nm-pg-response" data-response hidden>
+					<div class="nm-pg-block-head">
+						<span class="nm-pg-kicker">Respuesta grabada</span>
+					</div>
+					<div class="nm-pg-line">
+						<span class={`nm-status ${r.family}`}>
+							{r.response.status} {r.response.statusText}
+						</span>
+					</div>
+					{Object.keys(r.response.headers ?? {}).length > 0 && (
+						<dl class="nm-pg-headers">
+							{Object.entries(r.response.headers).map(([k, v]) => (
+								<div>
+									<dt>{k}:</dt>
+									<dd>{v}</dd>
+								</div>
+							))}
+						</dl>
+					)}
+					{r.resBody ? (
+						<pre class:list={['nm-pg-json', { 'nm-pg-text': !r.resIsJson }]} tabindex="0"><code set:html={r.resBody} /></pre>
+					) : (
+						<p class="nm-pg-empty">Sin cuerpo.</p>
+					)}
+				</div>
+				<p class="nm-pg-placeholder" data-placeholder>
+					Pulsa <strong>Enviar</strong> para ver la respuesta.
+				</p>
+
+				<details class="nm-pg-curl">
+					<summary>Equivalente con curl</summary>
+					<div class="nm-pg-curl-box">
+						<pre id={`${r.key}-curl`} set:html={escapeHtml(r.curl)} />
+						<button type="button" class="nm-btn nm-btn-small" data-nm-copy={r.curl}>
+							<span data-nm-copy-label>Copiar</span>
+						</button>
+					</div>
+				</details>
+			</div>
+		))
+	}
+	<p class="nm-visually-hidden" aria-live="polite" data-live></p>
+</section>
+
+<script>
+	import { installCopyButtons } from '../scripts/copy';
+
+	installCopyButtons();
+
+	const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	document.querySelectorAll<HTMLElement>('[data-nm-playground]').forEach((root) => {
+		const live = root.querySelector<HTMLElement>('[data-live]')!;
+		const panels = [...root.querySelectorAll<HTMLElement>('[data-panel]')];
+
+		root.querySelectorAll<HTMLInputElement>('.nm-pg-list input').forEach((input) => {
+			input.addEventListener('change', () => {
+				panels.forEach((p) => (p.hidden = p.dataset.panel !== input.value));
+			});
+		});
+
+		panels.forEach((panel) => {
+			const send = panel.querySelector<HTMLButtonElement>('[data-send]')!;
+			const label = panel.querySelector<HTMLElement>('[data-send-label]')!;
+			const response = panel.querySelector<HTMLElement>('[data-response]')!;
+			const placeholder = panel.querySelector<HTMLElement>('[data-placeholder]')!;
+			send.addEventListener('click', () => {
+				response.hidden = true;
+				response.classList.remove('nm-pg-in');
+				placeholder.hidden = false;
+				placeholder.textContent = 'Enviando…';
+				panel.dataset.sending = '';
+				send.disabled = true;
+				label.textContent = 'Enviando…';
+				window.setTimeout(
+					() => {
+						delete panel.dataset.sending;
+						send.disabled = false;
+						label.textContent = 'Enviar de nuevo';
+						placeholder.hidden = true;
+						response.hidden = false;
+						response.classList.add('nm-pg-in');
+						const status = response.querySelector('.nm-status')?.textContent?.trim() ?? '';
+						live.textContent = `Respuesta: ${status}`;
+					},
+					reduce ? 0 : 750,
+				);
+			});
+		});
+	});
+</script>
+
+<style>
+	.nm-playground {
+		margin: 1.75rem 0;
+		padding: 1.1rem 1.25rem 1.25rem;
+		font-size: var(--sl-text-sm);
+	}
+	.nm-pg-head {
+		margin-bottom: 0.9rem;
+	}
+	.nm-pg-title {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: var(--sl-text-base);
+		color: var(--sl-color-white);
+	}
+	.nm-pg-dot {
+		inline-size: 0.6rem;
+		block-size: 0.6rem;
+		border-radius: 50%;
+		background: var(--nm-gradient-strong);
+		box-shadow: 0 0 0 4px color-mix(in srgb, var(--nm-violet) 22%, transparent);
+	}
+	.nm-pg-note {
+		margin: 0.35rem 0 0;
+		color: var(--nm-text-muted);
+		font-size: var(--sl-text-xs);
+		line-height: 1.55;
+	}
+	.nm-pg-note strong {
+		color: var(--sl-color-gray-1);
+	}
+	.nm-pg-list {
+		border: 0;
+		margin: 0 0 1rem;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+		gap: 0.4rem;
+	}
+	.nm-pg-item {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		padding: 0.5rem 0.7rem;
+		border-radius: var(--nm-radius-sm);
+		border: 1px solid var(--nm-border);
+		background: var(--nm-surface-2);
+		cursor: pointer;
+		transition: border-color 0.15s ease, background-color 0.15s ease;
+	}
+	.nm-pg-item:hover {
+		border-color: color-mix(in srgb, var(--sl-color-accent) 60%, var(--nm-border));
+	}
+	.nm-pg-item:has(input:checked) {
+		border-color: var(--sl-color-accent);
+		background: color-mix(in srgb, var(--sl-color-accent) 12%, var(--nm-surface-2));
+	}
+	.nm-pg-item:has(input:focus-visible) {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 2px;
+	}
+	.nm-pg-item input {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+	}
+	.nm-pg-item-text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.nm-pg-item-label {
+		color: var(--sl-color-white);
+		font-weight: 550;
+	}
+	.nm-pg-item-path {
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-2xs);
+		color: var(--nm-text-muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	:global(.nm-method) {
+		flex: none;
+		min-width: 3.9rem;
+		text-align: center;
+		font-family: var(--__sl-font-mono);
+		font-size: 0.7rem;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		padding: 0.2rem 0.45rem;
+		border-radius: 0.4rem;
+		color: var(--m);
+		background: color-mix(in srgb, var(--m) 14%, transparent);
+		border: 1px solid color-mix(in srgb, var(--m) 40%, transparent);
+	}
+	:global(.m-get) {
+		--m: var(--nm-get);
+	}
+	:global(.m-post) {
+		--m: var(--nm-post);
+	}
+	:global(.m-put) {
+		--m: var(--nm-put);
+	}
+	:global(.m-patch) {
+		--m: var(--nm-patch);
+	}
+	:global(.m-delete) {
+		--m: var(--nm-delete);
+	}
+	:global(.m-head),
+	:global(.m-options) {
+		--m: var(--nm-text-muted);
+	}
+	.nm-pg-block {
+		border: 1px solid var(--nm-border);
+		border-radius: var(--nm-radius-sm);
+		background: color-mix(in srgb, var(--sl-color-black) 55%, var(--nm-surface));
+		padding: 0.75rem 0.9rem;
+	}
+	.nm-pg-block-head {
+		margin-bottom: 0.45rem;
+	}
+	.nm-pg-kicker {
+		font-size: 0.68rem;
+		font-weight: 700;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--nm-text-muted);
+	}
+	.nm-pg-line {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		flex-wrap: wrap;
+	}
+	.nm-pg-path {
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-white);
+		word-break: break-all;
+		background: none !important;
+		padding: 0 !important;
+	}
+	.nm-pg-query {
+		color: var(--nm-json-string);
+	}
+	.nm-pg-desc {
+		margin: 0.5rem 0 0;
+		color: var(--sl-color-gray-2);
+	}
+	.nm-pg-headers {
+		margin: 0.55rem 0 0;
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-xs);
+	}
+	.nm-pg-headers div {
+		display: flex;
+		gap: 0.4rem;
+		flex-wrap: wrap;
+	}
+	.nm-pg-headers dt {
+		color: var(--nm-json-key);
+	}
+	.nm-pg-headers dd {
+		margin: 0;
+		color: var(--sl-color-gray-1);
+		word-break: break-all;
+	}
+	.nm-pg-json {
+		margin: 0.6rem 0 0;
+		padding: 0.7rem 0.85rem;
+		border-radius: 0.5rem;
+		background: var(--nm-code-bg, color-mix(in srgb, var(--sl-color-black) 70%, transparent));
+		border: 1px solid var(--nm-border);
+		overflow: auto;
+		max-height: 22rem;
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-xs);
+		line-height: 1.6;
+		color: var(--sl-color-gray-1);
+		white-space: pre;
+	}
+	.nm-pg-json code {
+		all: unset;
+		white-space: pre;
+	}
+	.nm-pg-text {
+		white-space: pre-wrap;
+		word-break: break-word;
+	}
+	.nm-pg-json :global(.j-key) {
+		color: var(--nm-json-key);
+	}
+	.nm-pg-json :global(.j-str) {
+		color: var(--nm-json-string);
+	}
+	.nm-pg-json :global(.j-num) {
+		color: var(--nm-json-number);
+	}
+	.nm-pg-json :global(.j-lit) {
+		color: var(--nm-json-literal);
+	}
+	.nm-pg-json :global(.j-punct) {
+		color: var(--nm-json-punct);
+	}
+	.nm-pg-actions {
+		display: flex;
+		align-items: center;
+		gap: 0.9rem;
+		margin: 0.9rem 0;
+	}
+	.nm-pg-wire {
+		position: relative;
+		flex: 1;
+		height: 2px;
+		border-radius: 2px;
+		background: var(--nm-border);
+		overflow: hidden;
+	}
+	.nm-pg-packet {
+		position: absolute;
+		top: 0;
+		left: -30%;
+		width: 30%;
+		height: 100%;
+		background: var(--nm-gradient-strong);
+		opacity: 0;
+	}
+	[data-sending] .nm-pg-packet {
+		opacity: 1;
+		animation: nm-packet 0.75s ease-in-out forwards;
+	}
+	@keyframes nm-packet {
+		to {
+			left: 100%;
+		}
+	}
+	.nm-status {
+		font-family: var(--__sl-font-mono);
+		font-weight: 700;
+		font-size: var(--sl-text-sm);
+		padding: 0.2rem 0.6rem;
+		border-radius: 0.4rem;
+		color: var(--s);
+		background: color-mix(in srgb, var(--s) 14%, transparent);
+		border: 1px solid color-mix(in srgb, var(--s) 40%, transparent);
+	}
+	.s2 {
+		--s: var(--nm-s2);
+	}
+	.s3 {
+		--s: var(--nm-s3);
+	}
+	.s4 {
+		--s: var(--nm-s4);
+	}
+	.s5,
+	.s1 {
+		--s: var(--nm-s5);
+	}
+	.nm-pg-in {
+		animation: nm-fade-in 0.35s ease-out;
+	}
+	@keyframes nm-fade-in {
+		from {
+			opacity: 0;
+			transform: translateY(6px);
+		}
+	}
+	.nm-pg-placeholder {
+		margin: 0;
+		padding: 0.9rem;
+		border: 1px dashed var(--nm-border);
+		border-radius: var(--nm-radius-sm);
+		text-align: center;
+		color: var(--nm-text-muted);
+	}
+	.nm-pg-empty {
+		margin: 0.5rem 0 0;
+		color: var(--nm-text-muted);
+		font-style: italic;
+	}
+	.nm-pg-curl {
+		margin-top: 0.9rem;
+	}
+	.nm-pg-curl summary {
+		cursor: pointer;
+		color: var(--sl-color-text-accent);
+		font-weight: 550;
+		font-size: var(--sl-text-xs);
+	}
+	.nm-pg-curl-box {
+		position: relative;
+		margin-top: 0.5rem;
+	}
+	.nm-pg-curl-box pre {
+		margin: 0;
+		padding: 0.75rem 6rem 0.75rem 0.9rem;
+		border-radius: 0.5rem;
+		border: 1px solid var(--nm-border);
+		background: color-mix(in srgb, var(--sl-color-black) 70%, transparent);
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-1);
+		overflow: auto;
+		white-space: pre;
+	}
+	.nm-pg-curl-box button {
+		position: absolute;
+		top: 0.5rem;
+		right: 0.5rem;
+	}
+</style>

@@ -1,0 +1,243 @@
+---
+title: 'OpenAPI'
+description: 'Describe tu API en openapi.json desde tus tipos, tus comentarios y tus reglas de validación, sírvelo desde la app y mantenlo al día con -check.'
+sidebar:
+  label: '12. OpenAPI'
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import StepFiles from '../../../components/StepFiles.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import StepProgress from '../../../components/StepProgress.astro';
+import Quiz from '../../../components/Quiz.astro';
+import Terminal from '../../../components/Terminal.astro';
+import Checkpoint from '../../../components/Checkpoint.astro';
+import NextStep from '../../../components/NextStep.astro';
+
+Tu app tiene un `openapi.json` desde el paso 1: netman lo escribe cada vez
+que genera. Hasta ahora lo has ignorado. En este paso lo conviertes en una
+buena documentación de la API, sin escribir una línea de YAML.
+
+En este paso vas a:
+
+- dar **título, versión y descripción** a la API desde el paquete de `main`;
+- escribir comentarios de handlers que sirven de **documentación**;
+- ver cómo tus tipos y tus reglas `validate` pasan a **JSON Schema**;
+- **servir** `openapi.json` desde la app y mantenerlo al día con `-check`.
+
+## De dónde sale openapi.json
+
+`openapi.json` describe la API en OpenAPI 3.1. netman lo arma con lo que ya
+escribiste:
+
+| Lo que escribes | Lo que sale en openapi.json |
+|---|---|
+| comentario del paquete de `main` y sus directivas | `info`: descripción, título y versión |
+| cada handler con su directiva de ruta | una operación, con `operationId` `ControllerMétodo` y el tag del controller |
+| el comentario del handler | `summary` (su primera oración) y `description` |
+| los campos de `In` con `path`, `query`, `header` o `cookie` | `parameters`, con el esquema de su tipo |
+| `Body` y `Out` | el cuerpo y la respuesta, con el esquema de su tipo Go |
+| los tags `validate` | reglas de JSON Schema: `minLength`, `enum`, `required`… |
+| los errores de netman | respuestas 400, 413, 415, 422 y `default` con el esquema `Problem` |
+
+El archivo se **versiona en el repositorio**, y es de netman: lo dice su
+marca, `"x-generator": "netman"`, en la raíz. No lo edites a mano: cambia el
+código y genera. La guía de [OpenAPI](/netman/guias/openapi/) tiene todas las
+reglas.
+
+<StepFiles step="12-openapi" />
+
+## Documenta la API
+
+<Steps>
+
+1. **Describe la API en el comentario del paquete, en `main.go`.**
+
+   <TutorialDiff step="12-openapi" file="main.go" />
+
+   - El texto del comentario del paquete es la descripción de la API
+     (`info.description`). El de `netman init` estaba en inglés; aquí lo
+     cambias por uno que explica la API.
+   - `//netman:title Tareas API` es el título. Sin él, el título es el último
+     elemento de la ruta del paquete de `main`: hasta ahora era `tareas`.
+   - `//netman:version 1.0.0` es la versión de la API. Sin ella, `0.0.0`.
+   - `//netman:openapi /openapi.json` hace que la app sirva el archivo en
+     `GET /openapi.json`. Es opcional.
+   - La línea `//go:generate` no cambia.
+
+2. **Reescribe los comentarios de los handlers en `tasks/tasks.go`.**
+
+   <TutorialDiff step="12-openapi" file="tasks/tasks.go" context={2} />
+
+   - La **primera oración** de cada comentario es el `summary` de la
+     operación: corta, para una lista de rutas.
+   - El **comentario entero** es la `description`: aquí van los detalles,
+     como qué hacen `?done`, `?tag` y `X-Limit`.
+   - netman no quita el nombre del método del comentario: el `summary` de
+     `List` es «List devuelve las tareas pendientes, ordenadas por id.».
+     Escribe la oración para que se lea bien así.
+   - Las directivas no entran en la descripción.
+
+3. **Comprueba en `main_test.go` que la app sirve el archivo.**
+
+   <TutorialDiff step="12-openapi" file="main_test.go" context={1} />
+
+   `TestOpenAPI` pide `GET /openapi.json` y lo compara con el archivo del
+   repositorio: son el mismo.
+
+</Steps>
+
+## Genera y mira el resultado
+
+<Terminal commands={['go generate ./...', 'go test ./...']} />
+
+Cambian dos archivos generados:
+
+- `openapi.json`, con la información nueva y las descripciones.
+- `netman_gen.go`, que ahora tiene el documento como una constante y una ruta
+  `GET /openapi.json` que lo responde.
+
+Así queda `openapi.json`. Despliega las partes plegadas para ver el resto:
+
+<TutorialCode
+  step="12-openapi"
+  file="openapi.json"
+  collapse={['45-185', '226-270', '276-568']}
+  mark={['9-20', '27-28', 31, '35-36', '40-42', '186-190', '195-196', '219-220', '271-274']}
+/>
+
+Lo que tienes que ver en él:
+
+- **`info`** (líneas 186 a 190) sale de `main.go`.
+- **`CreateTaskBody`** es un componente, como cada struct con nombre (`Task`,
+  `UpdateTaskBody` y `Problem` también). Sus reglas de tagman pasan a JSON
+  Schema:
+  - `title` con `required,max=100`: está en `required` del objeto, con
+    `minLength: 1` y `maxLength: 100`.
+  - `priority` con `omitempty,oneof=low normal high`: `omitempty` es un
+    `anyOf` entre el valor vacío (`""`) y las reglas; `oneof` es un `enum`.
+  - `tags` con `max=5,dive,required,max=20`: `maxItems: 5` en el array, y lo
+    que va después de `dive` en `items`.
+- **`GET /tasks`** es la operación `TasksControllerList`, con el tag `Tasks`
+  (el controller sin `Controller`). El parámetro `X-Limit` lleva
+  `minimum: 0` y `maximum: 50`, de su `validate:"min=0,max=50"`.
+- Las respuestas de error usan el esquema `Problem`, el de
+  `application/problem+json`.
+
+<Aside type="note" title="El archivo servido pasa por los middlewares globales">
+  `GET /openapi.json` pasa por los middlewares de `NetmanConfig`, que pueden
+  protegerlo. Los de un controller no lo envuelven: no es una ruta de ningún
+  controller.
+</Aside>
+
+## Mantenlo al día con -check
+
+Como `openapi.json` está en el repositorio, puede quedar desactualizado: basta
+cambiar un handler y no generar. `netman -check` no escribe nada, y termina
+con 1 si un archivo generado no es el que genera el código. Por ejemplo, con
+el comentario de `Get` cambiado y sin generar:
+
+<Terminal
+  commands="go run github.com/gucodero/netman/cmd/netman -check ./..."
+  output={`netman: netman_gen.go is out-of-date; run go generate
+netman: openapi.json is out-of-date; run go generate
+exit status 1`}
+/>
+
+Cambian los dos porque la app sirve el documento desde `netman_gen.go`. Con
+todo al día, `-check` no imprime nada y termina con 0. En el próximo paso lo
+pones en CI.
+
+## Pruébalo
+
+<RequestPlayground step="12-openapi" />
+
+- **Pedir openapi.json** devuelve el documento entero, el mismo del repositorio.
+  Trae las cabeceras del middleware global, pero no `cache-control`, que es
+  del controller.
+- **Listar las tareas** es la operación `TasksControllerList`. Su `summary` es
+  la primera oración del comentario de `List`.
+- **Crear una tarea sin título** es el 422 de un título vacío: la regla que
+  `openapi.json` describe con `required` y `minLength: 1`.
+
+<Checkpoint command="go test ./...">
+- `curl localhost:8080/openapi.json` devuelve la API con el título
+  `Tareas API` y la versión `1.0.0`.
+- Cada operación tiene su `summary` y su `description`.
+- `go run github.com/gucodero/netman/cmd/netman -check ./...` no imprime nada.
+</Checkpoint>
+
+## Errores frecuentes
+
+### Servir el archivo en una ruta que ya existe
+
+La ruta de `//netman:openapi` no puede coincidir con otra. Con
+`//netman:openapi /tasks`:
+
+```text
+main.go:7:1: netman: //netman:openapi /tasks conflicts with a route: GET /tasks matches the same requests as GET /tasks (NT103)
+	openapi.json is served at GET /tasks; choose another path
+```
+
+**Cómo se arregla:** elige otra ruta, como `/openapi.json`. Más en
+[NT103](/netman/referencia/diagnosticos/#nt103).
+
+### Editar openapi.json a mano
+
+El archivo es de netman: lo que cambies a mano se pierde en la siguiente
+generación. Y si donde va el suyo, junto a `NewmanScope`, hay un
+`openapi.json` que netman no generó, como uno escrito por ti, no genera nada
+y lo informa con
+[NT009](/netman/referencia/diagnosticos/#nt009). **Cómo se arregla:** cambia
+el código, no el archivo. Si editaste uno que generó netman, bórralo y genera:
+netman lo vuelve a escribir.
+
+### Cambiar un handler sin generar
+
+`openapi.json` queda viejo, y la app sigue sirviendo el anterior. **Cómo se
+arregla:** `go generate ./...` (o `netman dev`, que genera solo). En CI,
+`-check` lo detecta, como viste arriba.
+
+## Comprueba lo que aprendiste
+
+<Quiz
+  question="El comentario de `List` es «List devuelve las tareas pendientes, ordenadas por id.» seguido de un párrafo. ¿Qué es el `summary` de la operación?"
+  options={[
+    'El párrafo',
+    '«List devuelve las tareas pendientes, ordenadas por id.»',
+    '«devuelve las tareas pendientes, ordenadas por id»',
+    'El nombre `TasksControllerList`',
+  ]}
+  answer={1}
+  explanation="El `summary` es la **primera oración** del comentario, tal cual: netman no quita el nombre del método. El comentario entero, con el párrafo, es la `description`, y `TasksControllerList` es el `operationId`."
+/>
+
+<Quiz
+  question={'`Title` tiene `validate:"required,max=100"`. ¿Cómo lo describe `openapi.json`?'}
+  options={[
+    'No lo describe: las reglas solo existen en Go',
+    'Con `x-tagman-rules`',
+    'En `required` del objeto, con `minLength: 1` y `maxLength: 100`',
+    'Con `pattern`',
+  ]}
+  answer={2}
+  explanation="Las reglas de tagman pasan a JSON Schema: `required` en un string es `required` del objeto y `minLength: 1`, y `max=100` es `maxLength: 100`. `x-tagman-rules` es para las reglas propias."
+/>
+
+## Resumen
+
+- `openapi.json` (OpenAPI 3.1) sale de tus tipos, comentarios y reglas; se
+  versiona en el repositorio y no se edita a mano.
+- El comentario del paquete de `main` es la descripción;
+  `//netman:title` y `//netman:version`, el título y la versión.
+- La primera oración del comentario de un handler es el `summary`, y el
+  comentario entero, la `description`.
+- Las reglas `validate` pasan a JSON Schema, y los errores usan `Problem`.
+- `//netman:openapi /openapi.json` sirve el archivo; `netman -check` falla si
+  quedó desactualizado.
+
+<StepProgress />
+
+<NextStep />

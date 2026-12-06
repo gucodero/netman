@@ -1,0 +1,99 @@
+{
+  "step": "09-middlewares",
+  "requests": [
+    {
+      "id": "listar",
+      "label": "Listar las tareas",
+      "description": "Pasa por NoStoreMiddleware, del controller, y por AllowAnyOrigin, de la ruta: la respuesta trae las dos cabeceras.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {},
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "cache-control": "no-store",
+          "content-type": "application/json"
+        },
+        "body": "[{\"id\":2,\"title\":\"Escribir el primer controller\",\"done\":false,\"priority\":\"normal\",\"tags\":[\"netman\",\"go\"]},{\"id\":3,\"title\":\"Comprar café\",\"done\":false,\"priority\":\"low\",\"tags\":[\"casa\"]}]\n"
+      }
+    },
+    {
+      "id": "una-tarea",
+      "label": "Obtener una tarea",
+      "method": "GET",
+      "path": "/tasks/1",
+      "headers": {},
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "cache-control": "no-store",
+          "content-type": "application/json"
+        },
+        "body": "{\"id\":1,\"title\":\"Instalar netman\",\"done\":true,\"priority\":\"high\",\"tags\":[\"netman\"]}\n"
+      }
+    },
+    {
+      "id": "crear-sin-token",
+      "label": "Crear sin token",
+      "description": "Un middleware envuelve la petición entera, antes de los guards: el 401 también lleva Cache-Control.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"title\":\"Agregar middlewares\"}",
+      "response": {
+        "status": 401,
+        "statusText": "Unauthorized",
+        "headers": {
+          "cache-control": "no-store",
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"send a valid token in the Authorization header\"}\n"
+      }
+    },
+    {
+      "id": "crear",
+      "label": "Crear con token",
+      "description": "POST no usa AllowAnyOrigin: solo trae la cabecera del middleware del controller.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer ana-token"
+      },
+      "body": "{\"title\":\"Agregar middlewares\"}",
+      "response": {
+        "status": 201,
+        "statusText": "Created",
+        "headers": {
+          "cache-control": "no-store",
+          "content-type": "application/json"
+        },
+        "body": "{\"id\":4,\"title\":\"Agregar middlewares\",\"done\":false,\"priority\":\"normal\"}\n"
+      }
+    },
+    {
+      "id": "sin-ruta",
+      "label": "Una ruta que no existe",
+      "description": "Los middlewares de un controller solo envuelven sus rutas.",
+      "method": "GET",
+      "path": "/projects",
+      "headers": {},
+      "response": {
+        "status": 404,
+        "statusText": "Not Found",
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "404 page not found\n"
+      }
+    }
+  ]
+}

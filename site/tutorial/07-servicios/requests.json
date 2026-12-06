@@ -1,0 +1,45 @@
+{
+  "requests": [
+    {
+      "id": "listar",
+      "label": "Listar las pendientes",
+      "description": "Las mismas respuestas que antes: cambió cómo está organizado el código, no la API.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {}
+    },
+    {
+      "id": "crear",
+      "label": "Crear una tarea",
+      "description": "El controller llama a TasksService.Create, que llama a TasksRepository.Insert.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"title\":\"Separar en capas\",\"tags\":[\"netman\"]}"
+    },
+    {
+      "id": "duplicada",
+      "label": "Crearla otra vez",
+      "description": "El repositorio devuelve errTitleTaken, como un índice único; el service lo convierte en un 409.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"title\":\"Separar en capas\"}"
+    },
+    {
+      "id": "borrar-pendiente",
+      "label": "Borrar una tarea pendiente",
+      "description": "La regla ahora vive en TasksService.Delete.",
+      "method": "DELETE",
+      "path": "/tasks/4",
+      "headers": {}
+    },
+    {
+      "id": "una-tarea",
+      "label": "Obtener la tarea nueva",
+      "method": "GET",
+      "path": "/tasks/4",
+      "headers": {}
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "requests": [
+    {
+      "id": "listar",
+      "label": "Listar las tareas",
+      "description": "Con //netman:prefix /tasks, //netman:get / es GET /tasks: las rutas no cambian. El middleware de NetmanConfig agrega sus cabeceras a todas.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {}
+    },
+    {
+      "id": "una-tarea",
+      "label": "Obtener una tarea",
+      "description": "//netman:get /{id} bajo el prefijo es GET /tasks/{id}.",
+      "method": "GET",
+      "path": "/tasks/2",
+      "headers": {}
+    },
+    {
+      "id": "cuerpo-grande",
+      "label": "Un cuerpo de más de 1 KiB",
+      "description": "MaxBodyBytes, de Settings, limita el cuerpo: netman responde 413 antes de validar.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer ana-token"
+      },
+      "body": "{\"title\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}"
+    },
+    {
+      "id": "crear",
+      "label": "Crear una tarea",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer ana-token"
+      },
+      "body": "{\"title\":\"Configurar el servidor\",\"tags\":[\"netman\"]}"
+    },
+    {
+      "id": "sin-ruta",
+      "label": "Una ruta que no existe",
+      "description": "Los middlewares de NetmanConfig envuelven el router entero, también sus 404.",
+      "method": "GET",
+      "path": "/projects",
+      "headers": {}
+    }
+  ]
+}

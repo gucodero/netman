@@ -1,0 +1,138 @@
+{
+  "step": "05-validacion",
+  "requests": [
+    {
+      "id": "crear",
+      "label": "Crear una tarea válida",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"title\":\"Validar con tagman\",\"priority\":\"high\",\"tags\":[\"netman\"]}",
+      "response": {
+        "status": 201,
+        "statusText": "Created",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"id\":4,\"title\":\"Validar con tagman\",\"done\":false,\"priority\":\"high\",\"tags\":[\"netman\"]}\n"
+      }
+    },
+    {
+      "id": "crear-invalida",
+      "label": "Sin título y con una prioridad que no existe",
+      "description": "tagman revisa todos los campos: el 422 trae un error por cada uno, con su JSON Pointer, la regla y sus parámetros.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"title\":\"\",\"priority\":\"urgent\"}",
+      "response": {
+        "status": 422,
+        "statusText": "Unprocessable Entity",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"the request has invalid values\",\"errors\":[{\"in\":\"body\",\"pointer\":\"#/title\",\"rule\":\"required\",\"detail\":\"is required\"},{\"in\":\"body\",\"pointer\":\"#/priority\",\"rule\":\"oneof\",\"params\":[\"low\",\"normal\",\"high\"],\"detail\":\"must be one of: low, normal, high\"}]}\n"
+      }
+    },
+    {
+      "id": "etiqueta-vacia",
+      "label": "Una etiqueta vacía",
+      "description": "Con dive, las reglas que siguen valen para cada elemento: el pointer dice cuál falló.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"title\":\"Ordenar la casa\",\"tags\":[\"casa\",\"\"]}",
+      "response": {
+        "status": 422,
+        "statusText": "Unprocessable Entity",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"the request has invalid values\",\"errors\":[{\"in\":\"body\",\"pointer\":\"#/tags/1\",\"rule\":\"required\",\"detail\":\"is required\"}]}\n"
+      }
+    },
+    {
+      "id": "actualizar-invalida",
+      "label": "Cambiar a una prioridad que no existe",
+      "description": "En un puntero, la regla vale para el valor cuando viene.",
+      "method": "PATCH",
+      "path": "/tasks/2",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"priority\":\"urgent\"}",
+      "response": {
+        "status": 422,
+        "statusText": "Unprocessable Entity",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"the request has invalid values\",\"errors\":[{\"in\":\"body\",\"pointer\":\"#/priority\",\"rule\":\"oneof\",\"params\":[\"low\",\"normal\",\"high\"],\"detail\":\"must be one of: low, normal, high\"}]}\n"
+      }
+    },
+    {
+      "id": "actualizar-valida",
+      "label": "Completar sin tocar lo demás",
+      "description": "Sin title ni priority, sus punteros quedan en nil y sus reglas no se revisan.",
+      "method": "PATCH",
+      "path": "/tasks/2",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"done\":true}",
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"id\":2,\"title\":\"Escribir el primer controller\",\"done\":true,\"priority\":\"normal\",\"tags\":[\"netman\",\"go\"]}\n"
+      }
+    },
+    {
+      "id": "id-cero",
+      "label": "El id 0",
+      "description": "\"0\" sí se puede leer como int64 (no es un 400), pero no pasa min=1: es un 422 del parámetro del path.",
+      "method": "GET",
+      "path": "/tasks/0",
+      "headers": {},
+      "response": {
+        "status": 422,
+        "statusText": "Unprocessable Entity",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"the request has invalid values\",\"errors\":[{\"in\":\"path\",\"name\":\"id\",\"rule\":\"min\",\"params\":[\"1\"],\"detail\":\"must be at least 1\"}]}\n"
+      }
+    },
+    {
+      "id": "limite-alto",
+      "label": "Un límite de más",
+      "description": "Las cabeceras también se validan: el error dice que está en el header X-Limit.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {
+        "X-Limit": "500"
+      },
+      "response": {
+        "status": 422,
+        "statusText": "Unprocessable Entity",
+        "headers": {
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"the request has invalid values\",\"errors\":[{\"in\":\"header\",\"name\":\"X-Limit\",\"rule\":\"max\",\"params\":[\"50\"],\"detail\":\"must be at most 50\"}]}\n"
+      }
+    }
+  ]
+}

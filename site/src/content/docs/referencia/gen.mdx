@@ -1,0 +1,213 @@
+---
+title: 'gen como librería'
+description: 'Correr el generador de netman desde otro programa: gen.Run, gen.Config y el Result con sus diagnósticos y archivos.'
+---
+
+import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+El paquete `github.com/gucodero/netman/gen` hace lo mismo que el comando
+`netman`, desde otro programa: una herramienta propia, un servidor de
+desarrollo, un linter. Tiene la forma de los `gen` de tagman y newman.
+
+```go
+import "github.com/gucodero/netman/gen"
+```
+
+## En corto
+
+```go
+res, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}})
+if err != nil { ... }  // no se pudo correr: falta go, se canceló ctx
+if !res.OK() { ... }   // problemas en el código: res.Diagnostics
+err = res.Write()      // o res.Apply(), o res.Check(), como -check
+```
+
+`gen.Run` corre en memoria tagman (los `Validate`), newman (el contenedor) y
+netman (`serve` y las rutas). Cada uno ve lo que generaron los anteriores; los
+paquetes se compilan una vez con todo, y nada se escribe hasta que llamas a
+`Write` o a `Apply`.
+
+## Un programa completo
+
+Genera el código de una app, como `go generate`, e imprime lo que cambió:
+
+```go
+// Command regen genera el código de una app de netman, como go generate.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/gucodero/netman/gen"
+)
+
+func main() {
+	dir, err := filepath.Abs(os.Args[1]) // el directorio del paquete de main
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	res, err := gen.Run(context.Background(), gen.Config{Dir: dir, Patterns: []string{"./..."}})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err) // no pudo correr
+		os.Exit(1)
+	}
+	if len(res.Diagnostics) > 0 {
+		fmt.Fprintln(os.Stderr, res.Diagnostics.Format(dir)) // errores y avisos
+	}
+	if !res.OK() {
+		os.Exit(1)
+	}
+	statuses, err := res.Apply()
+	for _, s := range statuses {
+		if s.Status != gen.UpToDate {
+			fmt.Println(s.Status, s.Path)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+```
+
+## `Run`
+
+```go
+func Run(ctx context.Context, cfg Config) (*Result, error)
+```
+
+| Devuelve | Cuándo |
+|---|---|
+| `nil`, un error | no pudo correr: falta el comando `go`, no se pudieron cargar los paquetes, se canceló `ctx` (entonces el error es `ctx.Err()`) |
+| un `*Result`, `nil` | corrió; los problemas del código están en `Result.Diagnostics` |
+
+## `Config`
+
+| Campo | Tipo | Vacío | Qué es |
+|---|---|---|---|
+| `Dir` | `string` | el directorio actual | el directorio de trabajo, donde corre `//go:generate`: el del paquete de `main` |
+| `Patterns` | `[]string` | `"."`: solo el paquete de `Dir` | los paquetes, como `"./..."` |
+| `Tags` | `[]string` | ninguno | build tags, que se suman a los de `GOFLAGS` |
+| `Overlay` | `map[string][]byte` | ninguno | archivos que todavía no están escritos, por ruta absoluta |
+| `NoVerify` | `bool` | `false` | no compila los paquetes con el código generado |
+
+Un paquete del módulo con directivas `//netman`, que los analizados importan o
+que está bajo `Dir`, no se sirve si no está entre los `Patterns`
+([NT008](/netman/referencia/diagnosticos/#nt008)).
+
+## `Result`
+
+```go
+type Result struct {
+	Files       []File
+	Diagnostics Diagnostics
+	Program     *Program
+}
+```
+
+| Campo | Qué trae |
+|---|---|
+| `Files` | los archivos de tagman, newman y netman (`netman_gen.go`, `openapi.json` y `netman_gen_test.go`), en ese orden; uno que hay que borrar, con `Source` en `nil`, va entre los de su generador |
+| `Diagnostics` | los de los tres generadores, errores y avisos, ordenados por posición |
+| `Program` | las rutas y los programas de newman y tagman: lo que imprime `netman -inspect` |
+
+Cuando hay errores, solo trae `Diagnostics`.
+
+| Método | Qué hace |
+|---|---|
+| `OK() bool` | `true` si no hay errores, y los archivos se pueden escribir |
+| `Write() error` | escribe los archivos y borra los que ya no se generan; un archivo que ya tiene su contenido no se toca, y así se conserva la caché de compilación de su paquete |
+| `Apply() ([]FileStatus, error)` | escribe como `Write` y devuelve qué hizo con cada archivo, en el orden de `Files`: `Written`, `Removed` o `UpToDate`; un archivo que ya no se genera y ya no existía no se lista; si falla, devuelve lo que hizo antes del error, con el error |
+| `Check() ([]FileStatus, error)` | compara los archivos con los del disco, sin escribir; lista todos, en el orden de `Files`; uno que ya no se genera y ya no existe es `UpToDate` |
+| `Overlay() map[string][]byte` | los archivos para un paso posterior: las fuentes nuevas, y los que hay que borrar como archivos Go con solo su cláusula `package` |
+
+## Tipos
+
+### `File` y `FileStatus`
+
+| Tipo | Campos |
+|---|---|
+| `File` | `Path string` (absoluta); `Source []byte`, `nil` para un archivo que ya no se genera, que `Write` borra |
+| `FileStatus` | `Path string`; `Status Status` |
+
+### `Status`
+
+| Constante | Valor | De |
+|---|---|---|
+| `UpToDate` | `"up-to-date"` | `Check` y `Apply`: el archivo ya tiene su contenido |
+| `OutOfDate` | `"out-of-date"` | `Check`: no coincide |
+| `Missing` | `"missing"` | `Check`: falta |
+| `Stale` | `"stale"` | `Check`: ya no se genera, y sigue ahí |
+| `Written` | `"written"` | `Apply`: lo escribió |
+| `Removed` | `"removed"` | `Apply`: lo borró |
+
+Son los mismos valores que `status` en la [salida JSON](/netman/referencia/json/#files).
+
+### `Diagnostic` y `Diagnostics`
+
+```go
+type Diagnostic struct {
+	File     string   `json:"file,omitempty"`
+	Line     int      `json:"line,omitempty"`
+	Column   int      `json:"column,omitempty"`
+	Severity string   `json:"severity"` // "error" o "warning"
+	Code     string   `json:"code"`
+	Message  string   `json:"message"`
+	Details  []string `json:"details,omitempty"`
+	Doc      string   `json:"doc"`
+}
+```
+
+Un problema del código, de netman (`NTxxx`), tagman (`TMxxx`) o newman
+(`NMxxx`). `File` es absoluta; `File`, `Line` y `Column` están vacíos cuando el
+problema no tiene posición. `Doc` es la dirección de la documentación de
+`Code`. Su forma JSON es la de `newman -json` y `tagman -json`.
+
+| Método | Qué hace |
+|---|---|
+| `(Diagnostic) IsError() bool` | si detiene la generación |
+| `(Diagnostic) String() string` | el formato del compilador, con la herramienta y el código al final de la primera línea |
+| `(Diagnostics) HasErrors() bool` | si alguno detiene la generación |
+| `(Diagnostics) Format(dir string) string` | uno por línea, con las rutas bajo `dir` relativas a él |
+
+### `Program`, `Route`, `Param`, `API` y `Server`
+
+Son los tipos que `netman -inspect` imprime en `program`; sus campos y sus
+nombres JSON están en [Salida JSON](/netman/referencia/json/#program).
+
+| Tipo | Qué es |
+|---|---|
+| `Program` | `Package`, `Routes []Route`, `API API`, `Server *Server`, `Newman *newman.Program`, `Tagman *tagman.Program` |
+| `Route` | una ruta y su handler: `Method`, `Pattern`, `Handler`, `File`, `Line`, `Column`, `Doc`, `In`, `Out`, `Status`, `Params`, `Body`, `Validate`, `Guards`, `Middlewares`, `Client` |
+| `Param` | un campo de `In` que se lee de la petición: `Field`, `In`, `Name`, `Type` |
+| `API` | lo que va en `info` de `openapi.json`: `Title`, `Version`, `Description`, `OpenAPI` (la ruta que lo sirve) |
+| `Server` | `NetmanConfig`: `File`, `Line`, `Column`, `Params` (los tipos de los módulos que recibe) |
+
+## El comando, en términos de `gen`
+
+| Comando | Con `gen` |
+|---|---|
+| `netman ./...` | `Run`, y si `OK()`, `Write` |
+| `netman -check ./...` | `Run`, y si `OK()`, `Check`: falla si algún `Status` no es `UpToDate` |
+| `netman -dry-run ./...` | `Run`, y los `Source` de `Files` |
+| `netman -inspect -check ./...` | `Run`, `Check` y `Program` |
+
+<Aside type="note">
+`gen` es API de netman: un cambio incompatible se anota en el
+[CHANGELOG](https://github.com/gucodero/netman/blob/main/CHANGELOG.md). Ver
+[Versiones](/netman/referencia/versiones/). La forma de `Program.Newman` y
+`Program.Tagman` sigue las versiones de newman y tagman.
+</Aside>
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="CLI" description="El comando netman, que usa gen." href="/netman/referencia/cli/" />
+  <LinkCard title="Salida JSON" description="Los mismos datos, como JSON." href="/netman/referencia/json/" />
+  <LinkCard title="Cómo funciona el generador" description="Qué hace cada generador y en qué orden." href="/netman/guias/generador/" />
+  <LinkCard title="Diagnósticos" description="Los códigos de Diagnostic.Code." href="/netman/referencia/diagnosticos/" />
+</CardGrid>

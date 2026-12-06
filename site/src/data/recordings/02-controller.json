@@ -1,0 +1,56 @@
+{
+  "step": "02-controller",
+  "requests": [
+    {
+      "id": "listar",
+      "label": "Listar las tareas",
+      "description": "TasksController.List responde las tres tareas de ejemplo que deja Init.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {},
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "[{\"id\":1,\"title\":\"Instalar netman\",\"done\":true,\"priority\":\"high\",\"tags\":[\"netman\"]},{\"id\":2,\"title\":\"Escribir el primer controller\",\"done\":false,\"priority\":\"normal\",\"tags\":[\"netman\",\"go\"]},{\"id\":3,\"title\":\"Comprar café\",\"done\":false,\"priority\":\"low\",\"tags\":[\"casa\"]}]\n"
+      }
+    },
+    {
+      "id": "metodo-no-permitido",
+      "label": "Un método que la ruta no tiene",
+      "description": "Solo hay GET /tasks: el router de net/http responde 405 y dice qué métodos acepta.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {},
+      "response": {
+        "status": 405,
+        "statusText": "Method Not Allowed",
+        "headers": {
+          "allow": "GET, HEAD",
+          "content-type": "text/plain; charset=utf-8",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "Method Not Allowed\n"
+      }
+    },
+    {
+      "id": "hello-ya-no-existe",
+      "label": "La ruta de hello ya no está",
+      "description": "Borramos el paquete hello que escribió netman init.",
+      "method": "GET",
+      "path": "/hello/world",
+      "headers": {},
+      "response": {
+        "status": 404,
+        "statusText": "Not Found",
+        "headers": {
+          "content-type": "text/plain; charset=utf-8",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "404 page not found\n"
+      }
+    }
+  ]
+}

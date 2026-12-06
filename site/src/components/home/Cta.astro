@@ -1,0 +1,64 @@
+---
+/**
+ * La invitación final de la portada al tutorial.
+ */
+import { LinkButton } from '@astrojs/starlight/components';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<div class="nm-cta not-content">
+	<p class="nm-cta-title">Construye una API de tareas en 13 pasos</p>
+	<p class="nm-cta-text">
+		De <code>netman init</code> a producción: controllers, parámetros, validación, errores,
+		inyección, guards, middlewares, pruebas y OpenAPI. Cada paso trae su código completo y las
+		respuestas reales de la app.
+	</p>
+	<div class="nm-cta-actions">
+		<LinkButton href={`${base}/tutorial/`} icon="right-arrow">Empezar el tutorial</LinkButton>
+		<LinkButton href={`${base}/referencia/cli/`} variant="secondary">Ver la referencia</LinkButton>
+	</div>
+</div>
+
+<style>
+	.nm-cta {
+		position: relative;
+		margin: 5rem 0 2rem;
+		padding: clamp(2rem, 5vw, 3.5rem) clamp(1.25rem, 4vw, 3rem);
+		border-radius: 1.5rem;
+		text-align: center;
+		overflow: hidden;
+		border: 1px solid transparent;
+		background:
+			radial-gradient(40rem 14rem at 50% 0%, rgb(123 97 255 / 0.28), transparent 70%) padding-box,
+			linear-gradient(var(--nm-surface), var(--nm-surface)) padding-box,
+			var(--nm-gradient-border) border-box;
+	}
+	.nm-cta-title {
+		margin: 0;
+		font-size: clamp(1.6rem, 1rem + 2vw, 2.4rem);
+		font-weight: 800;
+		letter-spacing: -0.03em;
+		line-height: 1.15;
+		color: var(--sl-color-white);
+	}
+	.nm-cta-text {
+		max-width: 38rem;
+		margin: 0.9rem auto 0;
+		color: var(--sl-color-gray-2);
+	}
+	.nm-cta-text code {
+		font-family: var(--__sl-font-mono);
+		font-size: 0.85em;
+		padding: 0.08em 0.35em;
+		border-radius: 0.3rem;
+		background: var(--sl-color-bg-inline-code);
+	}
+	.nm-cta-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.75rem 1rem;
+		margin-top: 1.5rem;
+	}
+</style>

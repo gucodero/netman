@@ -1,0 +1,45 @@
+{
+  "requests": [
+    {
+      "id": "listar",
+      "label": "Listar las tareas",
+      "description": "Pasa por NoStoreMiddleware, del controller, y por AllowAnyOrigin, de la ruta: la respuesta trae las dos cabeceras.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {}
+    },
+    {
+      "id": "una-tarea",
+      "label": "Obtener una tarea",
+      "method": "GET",
+      "path": "/tasks/1",
+      "headers": {}
+    },
+    {
+      "id": "crear-sin-token",
+      "label": "Crear sin token",
+      "description": "Un middleware envuelve la petición entera, antes de los guards: el 401 también lleva Cache-Control.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json" },
+      "body": "{\"title\":\"Agregar middlewares\"}"
+    },
+    {
+      "id": "crear",
+      "label": "Crear con token",
+      "description": "POST no usa AllowAnyOrigin: solo trae la cabecera del middleware del controller.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json", "Authorization": "Bearer ana-token" },
+      "body": "{\"title\":\"Agregar middlewares\"}"
+    },
+    {
+      "id": "sin-ruta",
+      "label": "Una ruta que no existe",
+      "description": "Los middlewares de un controller solo envuelven sus rutas.",
+      "method": "GET",
+      "path": "/projects",
+      "headers": {}
+    }
+  ]
+}

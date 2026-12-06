@@ -1,0 +1,29 @@
+{
+  "requests": [
+    {
+      "id": "lista-del-cliente",
+      "label": "Lo que manda el cliente para List",
+      "description": "c.TasksControllerList(tasks.ListTasksIn{Tags: []string{\"netman\", \"go\"}, Limit: 1}) arma esta petición: Tags en la query y Limit en la cabecera.",
+      "method": "GET",
+      "path": "/tasks?tag=netman&tag=go",
+      "headers": { "X-Limit": "1" }
+    },
+    {
+      "id": "crear-invalida",
+      "label": "Lo que TestCreate espera de una tarea inválida",
+      "description": "El cliente devuelve este 422 como un *netman.Problem: la prueba lee sus Errors y compara los Pointer.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json", "Authorization": "Bearer ana-token" },
+      "body": "{\"title\":\"\",\"priority\":\"urgent\",\"tags\":[\"casa\",\"\"]}"
+    },
+    {
+      "id": "borrar-pendiente",
+      "label": "Lo que TestUpdateDelete espera al borrar una pendiente",
+      "description": "El Type del problema llega al campo Type del *netman.Problem.",
+      "method": "DELETE",
+      "path": "/tasks/3",
+      "headers": { "Authorization": "Bearer ana-token" }
+    }
+  ]
+}

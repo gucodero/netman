@@ -1,0 +1,27 @@
+---
+/*
+ * Reemplaza el ThemeProvider de Starlight: la guía es oscura por defecto. La
+ * primera visita guarda "dark" como preferencia, así el selector de tema lo
+ * muestra; quien elige "Automático" (que Starlight guarda como "") sigue al
+ * sistema operativo.
+ */
+---
+
+{/* En línea para que no parpadee al cargar. */}
+<script is:inline>
+	(() => {
+		let stored = null;
+		try {
+			stored = localStorage.getItem('starlight-theme');
+			if (stored === null) {
+				stored = 'dark';
+				localStorage.setItem('starlight-theme', 'dark');
+			}
+		} catch {
+			stored = 'dark';
+		}
+		const theme =
+			stored || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script>

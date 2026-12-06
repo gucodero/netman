@@ -1,0 +1,97 @@
+---
+/**
+ * <TutorialCode step="05-validacion" file="tasks/tasks.go" />
+ *
+ * Muestra un archivo del código del paso (site/tutorial/<step>/<file>) con el
+ * componente Code de Starlight. Si el archivo no existe, el build falla.
+ *
+ * Props:
+ * - step: string            directorio del paso, p. ej. "05-validacion".
+ * - file: string            ruta dentro del paso, p. ej. "tasks/tasks.go".
+ * - title?: string          título del marco (por defecto, file).
+ * - ins?, mark?, del?       líneas o texto a marcar: "{3-5,9}", "3-5,9", 7,
+ *                           o un arreglo de números, rangos y textos ("validate:").
+ * - lang?: string           lenguaje (por defecto, según la extensión).
+ * - lineNumbers?: boolean   números de línea (por defecto, true).
+ * - collapse?: string | string[]  rangos que se muestran plegados, p. ej. "1-12".
+ * - source?: boolean        enlace al archivo en GitHub debajo (por defecto, true).
+ */
+import { Code } from '@astrojs/starlight/components';
+import {
+	githubUrl,
+	langFor,
+	readFile,
+	toMarkers,
+	trimFinalNewline,
+	type MarkerInput,
+} from '../lib/tutorial';
+
+interface Props {
+	step: string;
+	file: string;
+	title?: string;
+	ins?: MarkerInput;
+	mark?: MarkerInput;
+	del?: MarkerInput;
+	lang?: string;
+	lineNumbers?: boolean;
+	collapse?: string | string[];
+	source?: boolean;
+}
+
+const {
+	step,
+	file,
+	title,
+	ins,
+	mark,
+	del,
+	lang,
+	lineNumbers = true,
+	collapse,
+	source = true,
+} = Astro.props;
+
+const code = trimFinalNewline(readFile(step, file, 'TutorialCode'));
+---
+
+<div class="nm-tutorial-code">
+	<Code
+		code={code}
+		lang={lang ?? langFor(file)}
+		title={title ?? file}
+		ins={toMarkers(ins)}
+		mark={toMarkers(mark)}
+		del={toMarkers(del)}
+		showLineNumbers={lineNumbers}
+		collapse={collapse}
+	/>
+	{
+		source && (
+			<a class="nm-source nm-plain-link" href={githubUrl(step, file)}>
+				site/tutorial/{step}/{file}
+			</a>
+		)
+	}
+</div>
+
+<style>
+	.nm-tutorial-code {
+		margin-block: 1.5rem;
+	}
+	.nm-tutorial-code :global(.expressive-code) {
+		margin: 0;
+	}
+	.nm-source {
+		display: inline-block;
+		margin-top: 0.4rem;
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-2xs);
+		color: var(--nm-text-muted);
+		text-decoration: none;
+	}
+	.nm-source:hover {
+		color: var(--sl-color-text-accent);
+		text-decoration: underline;
+	}
+</style>

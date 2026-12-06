@@ -1,0 +1,135 @@
+---
+title: 'Versiones y actualización'
+description: 'Qué es API en netman, cómo se versiona en 0.x y cómo actualizar netman, newman y tagman juntos.'
+---
+
+import { Aside, Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import Terminal from '../../../components/Terminal.astro';
+import TutorialCode from '../../../components/TutorialCode.astro';
+
+Esta página te dice qué puede cambiar entre versiones de netman, dónde se
+anota y cómo actualizar tu app sin sorpresas.
+
+## Versionado semántico en 0.x
+
+netman sigue el [versionado semántico](https://semver.org/lang/es/). Mientras
+la versión sea 0.x, **una versión menor (de 0.3 a 0.4) puede traer cambios
+incompatibles**.
+
+Lo que cambia en cada versión está en
+[CHANGELOG.md](https://github.com/gucodero/netman/blob/main/CHANGELOG.md), con
+los cambios incompatibles marcados con **Incompatible**.
+
+## Qué es API
+
+**Es API**, y un cambio incompatible en ella se anota:
+
+- el runtime (el paquete [`netman`](/netman/referencia/runtime/)) y el
+  paquete [`gen`](/netman/referencia/gen/);
+- las directivas `//netman:` y los nombres del código generado que usa una
+  aplicación: `serve`, `netmanHandler` y `newNetmanClient`;
+- la salida de `-json` e `-inspect`, que lleva
+  [su propia versión](/netman/referencia/json/#compatibilidad);
+- los códigos de los [diagnósticos](/netman/referencia/diagnosticos/): un
+  código no cambia de significado ni se reutiliza. El texto de sus mensajes
+  sí puede cambiar.
+
+**No es API**, y puede cambiar con cualquier versión:
+
+- el contenido de los archivos generados: `netman_gen.go`,
+  `netman_gen_test.go` y `openapi.json`;
+- lo que reciben o hacen `Param`, `Invalid`, `BadParam`, `DecodeJSON`,
+  `Respond` y `Main`: están exportados en el runtime porque los llama
+  `netman_gen.go`, no para las aplicaciones, y cambian junto con el código
+  que los llama.
+
+Los archivos generados se vuelven a generar al actualizar: por eso su
+contenido no es API.
+
+## Versiones publicadas
+
+netman fija en su `go.mod` el newman y el tagman con los que se probó:
+
+| netman | newman | tagman | Go |
+|---|---|---|---|
+| v0.4.1 | v0.7.0 | v0.3.0 | 1.26 |
+| v0.4.0 | v0.6.0 | v0.2.0 | 1.26 |
+| v0.3.0 | v0.6.0 | v0.2.0 | 1.26 |
+| v0.2.0 | v0.6.0 | v0.2.0 | 1.26 |
+| v0.1.0 | v0.6.0 | v0.2.0 | 1.26 |
+
+## Actualizar
+
+El generador y el runtime son el mismo módulo y van en la misma versión: el
+código que genera una versión es para el runtime de esa versión. netman fija
+además el newman y el tagman con los que se probó, y corre sus generadores con
+las versiones del `go.mod` de tu aplicación. Por eso los tres suben juntos, y
+después se genera.
+
+<Steps>
+
+1. Lee en el [CHANGELOG](https://github.com/gucodero/netman/blob/main/CHANGELOG.md)
+   lo que cambió desde tu versión, sobre todo lo marcado **Incompatible**.
+
+2. Sube netman. `go get` sube newman y tagman a los que requiere:
+
+   <Terminal commands="go get github.com/gucodero/netman@latest" />
+
+3. Vuelve a generar y prueba:
+
+   <Terminal commands={['go generate ./...', 'go test ./...']} />
+
+4. Haz commit de `go.mod`, `go.sum` y los archivos generados que cambiaron,
+   juntos.
+
+</Steps>
+
+- **No subas newman ni tagman por su cuenta:** netman lee lo que generan, y
+  solo se prueba con las versiones de su `go.mod`.
+- **Los archivos generados que cambien van en el mismo commit que `go.mod`.**
+  `netman -check ./...` en CI falla si quedó alguno sin regenerar.
+- Después de cambiar la versión de netman en `go.mod`, siempre se vuelve a
+  generar: `-check` falla si `netman_gen.go` no es el que genera esa versión.
+
+### `-check` en CI
+
+El CI de la app del tutorial corre `netman -check ./...` junto a `gofmt`,
+`go vet` y las pruebas:
+
+<TutorialCode step="13-produccion" file=".github/workflows/ci.yml" mark="{22-26}" />
+
+Con un archivo sin regenerar, termina con 1 (salida real):
+
+```
+netman: netman_gen.go is out-of-date; run go generate
+netman: openapi.json is out-of-date; run go generate
+netman: netman_gen_test.go is out-of-date; run go generate
+```
+
+## La herramienta del módulo
+
+`netman init` declara el generador como herramienta del módulo (la línea
+`tool` de `go.mod`). Sin esa línea, `go mod tidy` quita de `go.sum` las
+dependencias del generador, porque ningún paquete de la aplicación las
+importa, y `go run github.com/gucodero/netman/cmd/netman` falla con
+`missing go.sum entry`.
+
+Una aplicación creada con `netman init` de v0.3.0 o anterior no tiene esa
+línea. Se arregla declarando la herramienta, con la versión de netman que
+`go.mod` ya requiere:
+
+<Terminal commands="go get -tool github.com/gucodero/netman/cmd/netman@v0.4.1" />
+
+<Aside type="caution">
+Sin `@versión`, `go get` además sube netman a la última versión, y hay que
+volver a generar con `go generate ./...`.
+</Aside>
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Tutorial: a producción" description="CI con -check y cómo actualizar, en la app de tareas." href="/netman/tutorial/13-produccion/" />
+  <LinkCard title="En un módulo que ya existe" description="netman en un módulo que ya tiene código." href="/netman/guias/proyecto-existente/" />
+  <LinkCard title="Salida JSON" description="La versión propia de -json e -inspect." href="/netman/referencia/json/" />
+  <LinkCard title="CHANGELOG" description="Lo que cambió en cada versión." href="https://github.com/gucodero/netman/blob/main/CHANGELOG.md" />
+</CardGrid>

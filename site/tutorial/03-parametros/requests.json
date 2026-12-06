@@ -1,0 +1,68 @@
+{
+  "requests": [
+    {
+      "id": "pendientes",
+      "label": "Listar las pendientes",
+      "description": "Sin ?done, Done es false: List responde las tareas pendientes.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {}
+    },
+    {
+      "id": "completadas",
+      "label": "Listar las completadas",
+      "description": "query:\"done\" lee ?done=true como un bool.",
+      "method": "GET",
+      "path": "/tasks?done=true",
+      "headers": {}
+    },
+    {
+      "id": "por-etiquetas",
+      "label": "Filtrar por varias etiquetas",
+      "description": "Un slice en la query junta los valores repetidos: ?tag=netman&tag=go.",
+      "method": "GET",
+      "path": "/tasks?tag=netman&tag=go",
+      "headers": {}
+    },
+    {
+      "id": "limite",
+      "label": "Limitar con una cabecera",
+      "description": "header:\"X-Limit\" lee la cabecera como un int.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": { "X-Limit": "1" }
+    },
+    {
+      "id": "una-tarea",
+      "label": "Obtener la tarea 3",
+      "description": "El {id} de la ruta llega al campo con path:\"id\".",
+      "method": "GET",
+      "path": "/tasks/3",
+      "headers": {}
+    },
+    {
+      "id": "no-existe",
+      "label": "Una tarea que no existe",
+      "description": "Get devuelve netman.NotFound: un 404 en application/problem+json.",
+      "method": "GET",
+      "path": "/tasks/42",
+      "headers": {}
+    },
+    {
+      "id": "id-no-entero",
+      "label": "Un id que no es un número",
+      "description": "netman no puede leer \"abc\" como int64: responde 400 con el parámetro, sin llamar al handler.",
+      "method": "GET",
+      "path": "/tasks/abc",
+      "headers": {}
+    },
+    {
+      "id": "limite-invalido",
+      "label": "Una cabecera que no se puede leer",
+      "description": "Lo mismo vale para la query y las cabeceras.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": { "X-Limit": "muchas" }
+    }
+  ]
+}

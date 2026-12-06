@@ -59,6 +59,13 @@ stub).
   `internal/dev`.
 - `examples/basic`: el ejemplo del README, con sus archivos generados en el
   repo.
+- `site/`: la guía interactiva (Astro + Starlight), publicada en
+  https://gucodero.github.io/netman/ por `.github/workflows/pages.yml`. Cada
+  paso del tutorial es un módulo de Go en `site/tutorial/<paso>/` con
+  `replace` a este repo: un cambio del runtime o del generador puede pedir
+  regenerarlos (`go generate ./...` en cada paso y `npm run record` en
+  `site/`); `bash site/scripts/verify-tutorial.sh` los comprueba. Ver
+  `site/README.md`.
 - `doc/diseno-generadores.md`: el plan original, como registro histórico, y
   lo que cambió al implementarlo. El plan no se actualiza; lo que se aparta
   de él se anota en «Cambios al implementar».

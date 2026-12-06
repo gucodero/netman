@@ -1,0 +1,325 @@
+---
+/**
+ * <DiagnosticsExplorer />
+ *
+ * Los códigos de diagnóstico de netman (NTxxx) con un buscador (por código o
+ * texto) y filtros por severidad (error o aviso) y por etapa. Cada código
+ * tiene su ancla (#nt201), a la que se puede enlazar desde otras páginas:
+ * /netman/referencia/diagnosticos/#nt201.
+ *
+ * Los datos son src/data/diagnostics.json, que genera `npm run diagnostics`
+ * desde `netman -explain`.
+ *
+ * Sin props.
+ */
+import data from '../data/diagnostics.json';
+import { inline } from '../lib/inline';
+
+const codes = data.codes;
+const groups = [...new Set(codes.map((c) => c.group))];
+const warnings = codes.filter((c) => c.severity === 'warning').length;
+
+// Los títulos citan firmas y nombres de Go: se muestran como código.
+const goNames = [
+	'func (c *T) M(ctx context.Context, in In) (Out, error)',
+	'func NetmanConfig(módulos...) (netman.Config, error)',
+	'NewmanScope(ctx context.Context, r *http.Request)',
+	'NewmanApplication',
+	'UnmarshalText',
+	'MarshalText',
+	'//netman:use',
+	'//netman',
+	'openapi.json',
+	'NetmanConfig',
+	'{name...}',
+	'serve()',
+	'{$}',
+].sort((a, b) => b.length - a.length);
+const goNamesRe = new RegExp(
+	goNames.map((n) => n.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|'),
+	'g',
+);
+function title(t: string) {
+	return inline(t.replace(goNamesRe, (m) => `\`${m}\``));
+}
+---
+
+<section class="nm-diag not-content nm-ui" data-nm-diag aria-label="Códigos de diagnóstico">
+	<div class="nd-controls nm-card">
+		<label class="nd-search">
+			<span class="nm-visually-hidden">Buscar por código o texto</span>
+			<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
+				<path
+					fill="currentColor"
+					d="M10.5 3a7.5 7.5 0 0 1 5.9 12.1l4.8 4.8-1.4 1.4-4.8-4.8A7.5 7.5 0 1 1 10.5 3Zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z"
+				></path>
+			</svg>
+			<input
+				type="search"
+				placeholder="Buscar: NT201, middleware, OpenAPI…"
+				autocomplete="off"
+				spellcheck="false"
+				data-q
+			/>
+		</label>
+		<div class="nd-filters">
+			<fieldset class="nd-seg">
+				<legend class="nm-visually-hidden">Severidad</legend>
+				<label><input type="radio" name="nd-sev" value="" checked /><span>Todos</span></label>
+				<label><input type="radio" name="nd-sev" value="error" /><span>Errores</span></label>
+				<label><input type="radio" name="nd-sev" value="warning" /><span>Avisos</span></label>
+			</fieldset>
+			<label class="nd-group">
+				<span class="nm-visually-hidden">Etapa</span>
+				<select data-group>
+					<option value="">Todas las etapas</option>
+					{groups.map((g) => <option value={g}>{g}</option>)}
+				</select>
+			</label>
+		</div>
+		<p class="nd-count" aria-live="polite" data-count>
+			{codes.length} códigos: {codes.length - warnings} errores y {warnings} avisos.
+		</p>
+	</div>
+
+	<ul class="nd-list">
+		{
+			codes.map((c) => (
+				<li
+					id={c.code.toLowerCase()}
+					class="nd-item"
+					data-code={c.code}
+					data-severity={c.severity}
+					data-group={c.group}
+					data-text={`${c.code} ${c.title} ${c.group}`.toLowerCase()}
+				>
+					<a class="nd-code nm-plain-link" href={`#${c.code.toLowerCase()}`}>
+						{c.code}
+					</a>
+					<span class:list={['nd-sev', `nd-${c.severity}`]}>
+						{c.severity === 'warning' ? 'aviso' : 'error'}
+					</span>
+					<span class="nd-title" set:html={title(c.title)} />
+					<span class="nd-group-label">{c.group}</span>
+				</li>
+			))
+		}
+	</ul>
+	<p class="nd-empty" hidden data-empty>
+		Ningún código coincide. Los de tagman (TMxxx) y newman (NMxxx) se consultan con
+		<code>tagman -explain</code> y <code>newman -explain</code>.
+	</p>
+</section>
+
+<script>
+	document.querySelectorAll<HTMLElement>('[data-nm-diag]').forEach((root) => {
+		const q = root.querySelector<HTMLInputElement>('[data-q]')!;
+		const group = root.querySelector<HTMLSelectElement>('[data-group]')!;
+		const items = [...root.querySelectorAll<HTMLElement>('.nd-item')];
+		const count = root.querySelector<HTMLElement>('[data-count]')!;
+		const empty = root.querySelector<HTMLElement>('[data-empty]')!;
+		const initial = count.textContent;
+
+		function apply() {
+			const text = q.value.trim().toLowerCase();
+			const sev = root.querySelector<HTMLInputElement>('input[name="nd-sev"]:checked')?.value ?? '';
+			const g = group.value;
+			let shown = 0;
+			for (const item of items) {
+				const ok =
+					(!text || item.dataset.text!.includes(text)) &&
+					(!sev || item.dataset.severity === sev) &&
+					(!g || item.dataset.group === g);
+				item.hidden = !ok;
+				if (ok) shown++;
+			}
+			empty.hidden = shown !== 0;
+			count.textContent =
+				!text && !sev && !g
+					? initial
+					: `${shown} de ${items.length} códigos.`;
+		}
+
+		q.addEventListener('input', apply);
+		group.addEventListener('change', apply);
+		root.querySelectorAll('input[name="nd-sev"]').forEach((r) => r.addEventListener('change', apply));
+
+		// Un ancla (#nt201) que apunta a un código oculto por el filtro: se limpia.
+		function reveal() {
+			const id = decodeURIComponent(location.hash.slice(1));
+			const target = id && items.find((i) => i.id === id);
+			if (target && target.hidden) {
+				q.value = '';
+				group.value = '';
+				root.querySelector<HTMLInputElement>('input[name="nd-sev"][value=""]')!.checked = true;
+				apply();
+				target.scrollIntoView();
+			}
+		}
+		window.addEventListener('hashchange', reveal);
+	});
+</script>
+
+<style>
+	.nm-diag {
+		margin: 1.5rem 0;
+	}
+	.nd-controls {
+		padding: 0.9rem 1rem;
+		position: sticky;
+		top: calc(var(--sl-nav-height) + 0.5rem);
+		z-index: 2;
+		box-shadow: 0 12px 24px -18px rgb(0 0 0 / 0.6);
+	}
+	.nd-search {
+		display: flex;
+		align-items: center;
+		gap: 0.55rem;
+		padding: 0.15rem 0.75rem;
+		border-radius: 999px;
+		border: 1px solid var(--nm-border);
+		background: var(--nm-surface-2);
+		color: var(--nm-text-muted);
+	}
+	.nd-search:focus-within {
+		border-color: var(--sl-color-accent);
+		outline: 2px solid color-mix(in srgb, var(--sl-color-accent) 40%, transparent);
+	}
+	.nd-search input {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		font-size: var(--sl-text-sm);
+		padding: 0.5rem 0;
+		color: var(--sl-color-white);
+		outline: none;
+	}
+	.nd-filters {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.6rem;
+		align-items: center;
+		margin-top: 0.7rem;
+	}
+	.nd-seg {
+		display: inline-flex;
+		border: 1px solid var(--nm-border);
+		border-radius: 999px;
+		padding: 0.15rem;
+		margin: 0;
+		background: var(--nm-surface-2);
+	}
+	.nd-seg label {
+		position: relative;
+	}
+	.nd-seg input {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+	}
+	.nd-seg span {
+		display: block;
+		padding: 0.3rem 0.8rem;
+		border-radius: 999px;
+		font-size: var(--sl-text-xs);
+		font-weight: 600;
+		color: var(--sl-color-gray-2);
+		cursor: pointer;
+	}
+	.nd-seg input:checked + span {
+		background: var(--nm-gradient-button);
+		color: #fff;
+	}
+	.nd-seg input:focus-visible + span {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 1px;
+	}
+	.nd-group select {
+		font: inherit;
+		font-size: var(--sl-text-xs);
+		font-weight: 600;
+		padding: 0.4rem 0.8rem;
+		border-radius: 999px;
+		border: 1px solid var(--nm-border);
+		background: var(--nm-surface-2);
+		color: var(--sl-color-white);
+	}
+	.nd-count {
+		margin: 0.6rem 0 0;
+		font-size: var(--sl-text-xs);
+		color: var(--nm-text-muted);
+	}
+	.nd-list {
+		list-style: none;
+		margin: 1rem 0 0;
+		padding: 0;
+		display: grid;
+		gap: 0.4rem;
+	}
+	.nd-item {
+		display: grid;
+		grid-template-columns: 4.6rem 4rem minmax(0, 1fr);
+		grid-template-areas: 'code sev title' '. . group';
+		gap: 0.1rem 0.75rem;
+		align-items: baseline;
+		padding: 0.65rem 0.9rem;
+		border-radius: var(--nm-radius-sm);
+		border: 1px solid var(--nm-border);
+		background: var(--nm-surface);
+		scroll-margin-top: calc(var(--sl-nav-height) + 11rem);
+	}
+	.nd-item:target {
+		border-color: var(--sl-color-accent);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--sl-color-accent) 30%, transparent);
+	}
+	.nd-code {
+		grid-area: code;
+		font-family: var(--__sl-font-mono);
+		font-weight: 700;
+		font-size: var(--sl-text-sm);
+		text-decoration: none;
+	}
+	.nd-code:hover {
+		text-decoration: underline;
+	}
+	.nd-sev {
+		grid-area: sev;
+		justify-self: start;
+		font-size: 0.68rem;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		padding: 0.1rem 0.45rem;
+		border-radius: 999px;
+	}
+	.nd-error {
+		color: var(--nm-bad);
+		background: var(--nm-bad-bg);
+	}
+	.nd-warning {
+		color: var(--nm-warn);
+		background: var(--nm-warn-bg);
+	}
+	.nd-title {
+		grid-area: title;
+		color: var(--sl-color-gray-1);
+		font-size: var(--sl-text-sm);
+	}
+	.nd-group-label {
+		grid-area: group;
+		font-size: var(--sl-text-2xs);
+		color: var(--nm-text-muted);
+	}
+	.nd-empty {
+		margin-top: 1rem;
+		color: var(--nm-text-muted);
+	}
+	@media (max-width: 36rem) {
+		.nd-item {
+			grid-template-columns: auto 1fr;
+			grid-template-areas: 'code sev' 'title title' 'group group';
+		}
+	}
+</style>

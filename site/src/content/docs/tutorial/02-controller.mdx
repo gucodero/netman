@@ -1,0 +1,233 @@
+---
+title: 'Tu primer controller'
+description: 'Escribe un TasksController con su primera ruta, GET /tasks, y guarda las tareas en memoria.'
+sidebar:
+  label: '2. Tu primer controller'
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import StepFiles from '../../../components/StepFiles.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import StepProgress from '../../../components/StepProgress.astro';
+import NextStep from '../../../components/NextStep.astro';
+import Checkpoint from '../../../components/Checkpoint.astro';
+import Quiz from '../../../components/Quiz.astro';
+import Terminal from '../../../components/Terminal.astro';
+
+Al terminar este paso, tu app responde `GET /tasks` con una lista de tareas
+que sale de tu propio controller.
+
+**En este paso vas a:**
+
+- reemplazar el ejemplo `hello` por un paquete `tasks`;
+- escribir un controller con su primera ruta;
+- guardar las tareas en memoria, en un controller singleton;
+- probar la ruta con el cliente generado.
+
+## Qué es un controller
+
+En netman, un **controller** es un struct cuyo nombre termina en
+`Controller`. La regla `*Controller` de `newman.yaml` lo registra como
+**módulo** de newman: newman le escribe un constructor y decide cuántas
+instancias crear. Cada campo del struct es una dependencia que newman le
+inyecta, salvo los que marcas con `newman:"-"`.
+
+Una **ruta** es un método del controller con una directiva en su comentario,
+como `//netman:get /tasks`. No hay un archivo de rutas ni un `@Module`: el
+paquete es el módulo, y la ruta va junto a su handler. Más en
+[Módulos](/netman/guias/modulos/) y [Directivas](/netman/guias/directivas/).
+
+## Escribe el controller
+
+<StepFiles step="02-controller" />
+
+<Steps>
+
+1. **Borra el paquete `hello`.** Era el ejemplo de `netman init`. Bórralo
+   entero, con sus archivos generados:
+
+   <Terminal commands="rm -r hello" />
+
+   `main_test.go` todavía importa `hello`: lo reescribes en el subpaso 3.
+
+2. **Crea `tasks/tasks.go`.** Es un archivo nuevo, en un directorio nuevo,
+   `tasks/`:
+
+   <TutorialCode step="02-controller" file="tasks/tasks.go" mark={[12, 23, 31, 47, 48]} ins={['newman:"-"']} />
+
+   Recórrelo por partes:
+
+   - **`Task` (línea 12)** es el recurso de la API. Sus tags `json` dan los
+     nombres de los campos en la respuesta; con `omitempty`, una tarea sin
+     etiquetas no lleva `tags`.
+   - **`TasksController` (línea 23)** es un módulo por su sufijo. No tiene
+     dependencias todavía: sus tres campos llevan `newman:"-"`, que le dice a
+     newman que no son dependencias y que no los toque.
+   - **Es singleton.** Con `lifetime: auto` y sin nada que dependa de la
+     petición, newman crea un solo `TasksController` para toda la app. Por eso
+     el mapa `tasks` vive entre peticiones, y por eso lo protege un mutex:
+     varias peticiones pueden llegar a la vez.
+   - **`Init` (línea 31)** corre una vez, después de que newman crea el
+     controller. Aquí deja las tres tareas de ejemplo, con los ids 1, 2 y 3.
+   - **`//netman:get /tasks` (línea 47)** es la ruta: el verbo y un patrón de
+     `net/http`. Va en el comentario del método, en su propia línea, sin nada
+     detrás.
+   - **`List` (línea 48)** es el handler. Todo handler es un método exportado
+     con receptor puntero y la firma `(ctx context.Context, in In) (Out, error)`.
+   - **`in struct{}`**: `In` es lo que la ruta lee de la petición. Esta no lee
+     nada, así que es `struct{}`.
+   - **`[]Task`** es `Out`, la respuesta, que netman escribe como JSON con
+     status 200.
+   - **`out := []Task{}`** y no `var out []Task`: un slice `nil` se escribe
+     como `null` en JSON, y una lista vacía debe ser `[]`.
+
+3. **Reescribe `main_test.go`.** La prueba de `hello` deja paso a una de las
+   tareas:
+
+   <TutorialDiff step="02-controller" file="main_test.go" />
+
+   El cliente generado tiene un método por ruta, con el nombre del controller
+   y el del método: `TasksControllerList`. Recibe el `In` de la ruta (aquí,
+   `struct{}{}`) y devuelve su `Out`, un `[]Task`.
+
+</Steps>
+
+## Genera y prueba
+
+La ruta no existe hasta que generas. Desde la raíz del proyecto:
+
+<Terminal
+  commands="go generate ./..."
+  output={`netman: written newman_gen.go
+netman: written tasks/newman_structs_gen.go
+netman: written netman_gen.go
+netman: written openapi.json
+netman: written netman_gen_test.go`}
+/>
+
+Si tienes `netman dev` corriendo, no hace falta: genera y reinicia solo al
+ver el cambio.
+
+newman escribió el constructor del controller en
+`tasks/newman_structs_gen.go`. Fíjate en que llama a `Init`:
+
+<TutorialCode step="02-controller" file="tasks/newman_structs_gen.go" mark={[9]} />
+
+Y netman registró la ruta en `netman_gen.go`, con su función:
+
+<TutorialCode step="02-controller" file="netman_gen.go" collapse="1-66" mark={[71, 88, 89, 93]} />
+
+- **Línea 71**: `GET /tasks` en el router de `net/http`.
+- **Línea 88**: el `In` de la ruta, que aquí no se llena con nada.
+- **Línea 89**: pide el controller a newman. Como es singleton, siempre es el
+  mismo.
+- **Línea 93**: llama a tu `List`.
+
+Ordena `go.mod` y corre las pruebas:
+
+<Terminal
+  commands={['go mod tidy', 'go test ./...']}
+  output={`ok  \texample.com/tareas\t0.252s
+?   \texample.com/tareas/tasks\t[no test files]`}
+/>
+
+`go mod tidy` pasa tagman a `// indirect`: ya no hay tags `validate` en tu
+código, así que solo lo usa netman. Vuelve a ser directo en el
+[paso 5](/netman/tutorial/05-validacion/), cuando agregues validación.
+
+## Pruébalo
+
+<RequestPlayground step="02-controller" />
+
+- **Listar las tareas**: las tres que dejó `Init`, ordenadas por id.
+- **Un método que la ruta no tiene**: solo hay `GET /tasks`, así que un
+  `POST /tasks` es un 405. Lo responde el router de `net/http`, con la
+  cabecera `Allow: GET, HEAD`: un patrón `GET` también atiende `HEAD`.
+- **La ruta de hello ya no está**: borraste el paquete, y con él su ruta.
+  `GET /hello/world` es el 404 en texto plano del router.
+
+<Checkpoint command="go test ./...">
+- El directorio `hello/` ya no existe y tienes `tasks/tasks.go`.
+- `go generate ./...` termina sin errores.
+- `curl localhost:8080/tasks` responde las tres tareas de ejemplo.
+</Checkpoint>
+
+## Errores frecuentes
+
+### Un campo sin `newman:"-"`
+
+Cada campo de un módulo es una dependencia, salvo los que llevan
+`newman:"-"`. Si olvidas el tag en `mu`, newman busca quién le dé un
+`sync.Mutex`, y no lo encuentra:
+
+```txt
+tasks/tasks.go:24:2: newman: no provider for sync.Mutex, required by parameter mu of tasks.NewTasksController (NM401)
+	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns sync.Mutex, or make it a module with a rule of newman.yaml
+```
+
+Ponle `newman:"-"` a los campos que el controller maneja él mismo. Las
+dependencias de verdad (un service, un repository) las verás en el
+[paso 7](/netman/tutorial/07-servicios/).
+
+### Un handler con otra firma
+
+netman acepta una sola forma de handler. Con
+`List(ctx context.Context) ([]Task, error)`, sin `In`:
+
+```txt
+tasks/tasks.go:48:27: netman: handler List must take (ctx context.Context, in In) (NT104)
+	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
+```
+
+Aunque la ruta no lea nada, recibe un `In`: `in struct{}`. Ver
+[NT104](/netman/referencia/diagnosticos/#nt104).
+
+### La ruta nueva da 404
+
+Si agregas o cambias una ruta y no generas, `netman_gen.go` no la tiene, y el
+router responde 404. Corre `go generate ./...`, o deja que lo haga
+`netman dev`.
+
+## Comprueba lo que aprendiste
+
+<Quiz
+  question="¿Por qué `TasksController` protege el mapa con un mutex?"
+  options={[
+    'Porque newman crea un controller nuevo por petición',
+    'Porque es singleton: todas las peticiones, que pueden llegar a la vez, usan el mismo mapa',
+    'Porque netman lo exige en todo controller',
+    'Porque `Init` corre en otra goroutine',
+  ]}
+  answer={1}
+  explanation="Con `lifetime: auto` y sin dependencias de la petición, el controller es **singleton**. Las peticiones se atienden en paralelo y comparten el mismo mapa, así que el acceso va con `sync.Mutex`."
+/>
+
+<Quiz
+  question={'¿Qué le dice `newman:"-"` a newman?'}
+  options={[
+    'Que el campo es opcional',
+    'Que el campo no es una dependencia: newman no lo inyecta',
+    'Que el campo no se escribe en el JSON',
+    'Que el campo se crea uno por petición',
+  ]}
+  answer={1}
+  explanation={'Cada campo de un módulo es una dependencia que newman inyecta en su constructor. `newman:"-"` lo deja fuera: el controller lo maneja él mismo, como el mapa y el mutex.'}
+/>
+
+## Resumen
+
+- Un controller es un struct con sufijo `Controller`; la regla de
+  `newman.yaml` lo hace un módulo de newman.
+- Sus campos son dependencias, salvo los marcados con `newman:"-"`. `Init`
+  corre una vez al crearlo.
+- Sin dependencias de la petición es **singleton**: su estado vive entre
+  peticiones.
+- Una ruta es un método con `//netman:get` (o `post`, `put`, `patch`,
+  `delete`) en su comentario y la firma `(ctx, In) (Out, error)`.
+- Después de agregar una ruta, `go generate ./...`.
+
+<StepProgress />
+
+<NextStep />
