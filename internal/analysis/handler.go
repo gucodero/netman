@@ -675,20 +675,41 @@ func allows(t types.Type) bool {
 		isPtr && isNamed(req.Elem(), "net/http", "Request") && isError(sig.Results().At(0).Type())
 }
 
-// nameFuncs gives each route a unique name for its generated functions.
+// derived are the prefixes of what codegen declares for a route besides
+// netman<Func>: netmanCall<Func> and netmanParams<Func>. TestGeneratedNames
+// ties the list to the generated code.
+var derived = []string{"Call", "Params"}
+
+// nameFuncs gives each route a unique name for its generated functions:
+// the controller and the handler, with the package before when two
+// controllers share both, and a number after when that is not enough. A
+// name is taken also when the two would share a derived name, as the
+// controllers Users and CallUsers do: the netmanCall<Func> of one is the
+// netman<Func> of the other.
 func (a *analyzer) nameFuncs() {
 	count := make(map[string]int)
 	for _, r := range a.routes {
 		count[r.Type.Obj().Name()+r.Handler]++
 	}
 	used := make(map[string]bool)
+	taken := func(name string) bool {
+		if used[name] {
+			return true
+		}
+		for _, prefix := range derived {
+			if rest, ok := strings.CutPrefix(name, prefix); used[prefix+name] || ok && used[rest] {
+				return true
+			}
+		}
+		return false
+	}
 	for _, r := range a.routes {
 		name := upper(r.Type.Obj().Name()) + r.Handler
 		if count[r.Type.Obj().Name()+r.Handler] > 1 {
 			name = upper(r.Type.Obj().Pkg().Name()) + name
 		}
 		base := name
-		for i := 2; used[name]; i++ {
+		for i := 2; taken(name); i++ {
 			name = base + strconv.Itoa(i)
 		}
 		used[name] = true

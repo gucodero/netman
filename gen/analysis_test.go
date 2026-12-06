@@ -8,8 +8,9 @@ import (
 )
 
 // TestNames runs a fixture with three controllers of the same name, two of
-// them in packages of the same name, and a //netman:use that names a
-// package by the alias of its import.
+// them in packages of the same name, three more whose names are one
+// another's with the prefixes of the generated code, and a //netman:use
+// that names a package by the alias of its import.
 func TestNames(t *testing.T) { runFixture(t, "names") }
 
 // TestBodyValidate runs a fixture whose request struct has no Validate, and
