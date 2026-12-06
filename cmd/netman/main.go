@@ -48,7 +48,8 @@ netman, or netman generate, runs tagman, newman and the generator of netman
 on the packages, or on the one of the current directory, and writes their
 files only if all of them succeed and the result compiles. -json and
 -inspect change what it prints, not what it does: it writes the files
-unless -dry-run or -check is given.
+unless -check is given. -dry-run does not go with -check, -json or
+-inspect.
 
 netman init writes a new application, and netman dev serves it and restarts
 it on every change: netman init -h and netman dev -h describe them.
@@ -160,7 +161,7 @@ func run(cwd string, args []string, stdout, stderr io.Writer) int {
 	}
 	cfg := gen.Config{Dir: cwd, Patterns: fs.Args(), Tags: splitTags(*tags)}
 
-	out := jsonOutcome{Version: jsonVersion, Diagnostics: gen.Diagnostics{}}
+	out := jsonOutcome{Version: jsonVersion}
 	status := 0
 	res, err := gen.Run(context.Background(), cfg)
 	switch {
@@ -220,6 +221,11 @@ func run(cwd string, args []string, stdout, stderr io.Writer) int {
 	out.OK = status == 0
 	if *inspect && res != nil {
 		out.Program = res.Program
+	}
+	if out.Diagnostics == nil {
+		// A run without diagnostics leaves a nil slice, and the JSON has
+		// [], never null: whoever reads it ranges over the list.
+		out.Diagnostics = gen.Diagnostics{}
 	}
 	if *asJSON {
 		enc := json.NewEncoder(stdout)

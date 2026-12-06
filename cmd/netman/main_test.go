@@ -184,6 +184,7 @@ func TestGenerate(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 6 || len(res.Diagnostics) != 0 {
 		t.Fatalf("%v: %s", err, out)
 	}
+	checkJSONShape(t, out)
 	for _, f := range res.Files {
 		if f.Status != "up-to-date" {
 			t.Errorf("%s is %s after generating", f.File, f.Status)
@@ -212,23 +213,37 @@ func TestGenerate(t *testing.T) {
 
 // TestHelp checks the help of each command: -h prints it and is not an
 // error, the one of netman names the other commands and says that -inspect
-// writes, and the README documents every flag that the help lists.
+// writes and that -dry-run does not go with it, and the README documents
+// every flag that the help lists. It does where it documents the command,
+// not wherever it names the flag: those of generate have each a line in the
+// block of "CLI", and those of init and dev are in the usage line of the
+// command.
 func TestHelp(t *testing.T) {
 	readme, err := os.ReadFile(repo(t, "README.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	flagLine := regexp.MustCompile(`(?m)^  -([a-z-]+)`)
-	generate := []string{"usage: netman [generate] [flags] [packages]", "netman init [-dir d]", "netman dev [-addr a]", "-inspect change what it prints, not what it does", "add -check to only look"}
+	generate := []string{"usage: netman [generate] [flags] [packages]", "netman init [-dir d]", "netman dev [-addr a]", "-inspect change what it prints, not what it does", "-dry-run does not go with -check, -json or", "add -check to only look"}
+	// The block of "CLI" has a line for each flag of generate, which starts
+	// with two spaces and the flag.
+	cli := regexp.MustCompile("(?s)\n### CLI\n\n```\n(.*?)\n```\n").FindSubmatch(readme)
+	if cli == nil {
+		t.Fatal("the README has no block of code under the title CLI")
+	}
 	for _, c := range []struct {
 		args  []string
 		flags int
 		want  []string
+		// doc is where the README documents the flags of the command, and
+		// before is what it has there before the name of each one.
+		doc    []byte
+		before string
 	}{
-		{[]string{"-h"}, 6, generate},
-		{[]string{"generate", "-help"}, 6, generate},
-		{[]string{"init", "-h"}, 1, []string{"usage: netman init [-dir d] [module path]", "it can be run again"}},
-		{[]string{"dev", "-h"}, 2, []string{"usage: netman dev [-addr a] [-tags t]", "kills it if it has not stopped 15s later", "not on Windows"}},
+		{[]string{"-h"}, 6, generate, cli[1], `(?m)^  -`},
+		{[]string{"generate", "-help"}, 6, generate, cli[1], `(?m)^  -`},
+		{[]string{"init", "-h"}, 1, []string{"usage: netman init [-dir d] [module path]", "it can be run again"}, readme, `netman init [^\n]*\[-`},
+		{[]string{"dev", "-h"}, 2, []string{"usage: netman dev [-addr a] [-tags t]", "kills it if it has not stopped 15s later", "not on Windows"}, readme, `netman dev [^\n]*\[-`},
 	} {
 		name := "netman " + strings.Join(c.args, " ")
 		code, stdout, stderr := netman(t.TempDir(), c.args...)
@@ -245,8 +260,8 @@ func TestHelp(t *testing.T) {
 			t.Errorf("%s lists %d flags, want %d:\n%s", name, len(flags), c.flags, stderr)
 		}
 		for _, f := range flags {
-			if !regexp.MustCompile("[ `\\[]-" + f[1] + `\b`).Match(readme) {
-				t.Errorf("the README does not document -%s of %s", f[1], name)
+			if !regexp.MustCompile(c.before + f[1] + `\b`).Match(c.doc) {
+				t.Errorf("the README does not document -%s of %s where it documents the command", f[1], name)
 			}
 		}
 	}
@@ -266,6 +281,7 @@ func TestErrorPrefix(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &out); err != nil || code != 1 || stderr != "" || !strings.HasPrefix(out.Error, "loading packages: ") {
 		t.Errorf("an error of gen with -json: %v, exit %d, stderr %q: %s", err, code, stderr, stdout)
 	}
+	checkJSONShape(t, stdout)
 	t.Setenv("GOFLAGS", "")
 	code, _, stderr = netman(t.TempDir(), "init")
 	if code != 1 || stderr != "netman: there is no go.mod: give the module path, as netman init example.com/app\n" {

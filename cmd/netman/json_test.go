@@ -178,7 +178,8 @@ func indirect(t reflect.Type) reflect.Type {
 
 // checkJSONShape checks that out, which netman printed, has only fields of
 // the shape, with their types: that the shape of the Go types is the one
-// of the output.
+// of the output. And that diagnostics is an array also when there are none:
+// a null breaks whoever ranges over it.
 func checkJSONShape(t *testing.T, out string) {
 	t.Helper()
 	shape := map[string]string{"": "object"}
@@ -186,6 +187,11 @@ func checkJSONShape(t *testing.T, out string) {
 	var v any
 	if err := json.Unmarshal([]byte(out), &v); err != nil {
 		t.Fatalf("%v: %s", err, out)
+	}
+	if top, _ := v.(map[string]any); top != nil {
+		if _, ok := top["diagnostics"].([]any); !ok {
+			t.Errorf("diagnostics is not an array in the output: %s", out)
+		}
 	}
 	var check func(path string, v any)
 	check = func(path string, v any) {
