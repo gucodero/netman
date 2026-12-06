@@ -37,6 +37,17 @@ func Generate(prog *analysis.Program) ([]byte, error) {
 	var src bytes.Buffer
 	src.WriteString(analysis.Header + "\n\n")
 	fmt.Fprintf(&src, "package %s\n\n", prog.Out.Name())
+	g.writeImports(&src)
+	src.Write(g.buf.Bytes())
+	out, err := format.Source(src.Bytes())
+	if err != nil {
+		return src.Bytes(), fmt.Errorf("netman: formatting generated code: %w", err)
+	}
+	return out, nil
+}
+
+// writeImports writes the import declaration of the packages that g used.
+func (g *generator) writeImports(src *bytes.Buffer) {
 	if len(g.imports) > 0 {
 		src.WriteString("import (\n")
 		std := true
@@ -47,27 +58,23 @@ func Generate(prog *analysis.Program) ([]byte, error) {
 			}
 			name := g.names[path]
 			if name == pathBase(path) {
-				fmt.Fprintf(&src, "\t%q\n", path)
+				fmt.Fprintf(src, "\t%q\n", path)
 			} else {
-				fmt.Fprintf(&src, "\t%s %q\n", name, path)
+				fmt.Fprintf(src, "\t%s %q\n", name, path)
 			}
 		}
 		src.WriteString(")\n\n")
 	}
-	src.Write(g.buf.Bytes())
-	out, err := format.Source(src.Bytes())
-	if err != nil {
-		return src.Bytes(), fmt.Errorf("netman: formatting generated code: %w", err)
-	}
-	return out, nil
 }
 
 type generator struct {
 	prog    *analysis.Program
 	buf     bytes.Buffer
-	imports []string          // paths, in order of use
-	names   map[string]string // path → local name
-	taken   map[string]bool
+	imports []string // paths, in order of use
+	// usesText says that the client needs netmanText.
+	usesText bool
+	names    map[string]string // path → local name
+	taken    map[string]bool
 }
 
 func (g *generator) printf(format string, args ...any) { fmt.Fprintf(&g.buf, format, args...) }

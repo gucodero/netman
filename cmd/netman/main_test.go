@@ -30,7 +30,7 @@ func TestCheckJSON(t *testing.T) {
 		t.Fatalf("exit %d: %s%s", code, stdout.String(), stderr.String())
 	}
 	var out jsonOutcome
-	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || !out.OK || out.Version != 1 || len(out.Files) != 5 {
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || !out.OK || out.Version != 1 || len(out.Files) != 6 {
 		t.Errorf("%v: %s", err, stdout.String())
 	}
 
@@ -40,6 +40,20 @@ func TestCheckJSON(t *testing.T) {
 		t.Fatalf("exit %d, want 1", code)
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || out.OK || !strings.Contains(stdout.String(), `"code": "NT301"`) {
+		t.Errorf("%v: %s", err, stdout.String())
+	}
+}
+
+// TestInspect checks that -inspect describes the routes.
+func TestInspect(t *testing.T) {
+	chdir(t, filepath.Join("..", "..", "examples", "basic"))
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-inspect", "-check", "./..."}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	var out jsonOutcome
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || out.Program == nil || len(out.Program.Routes) != 4 ||
+		out.Program.Routes[0].Client != "netmanClient.UsersControllerGet" || out.Program.Newman == nil || out.Program.Tagman == nil {
 		t.Errorf("%v: %s", err, stdout.String())
 	}
 }
