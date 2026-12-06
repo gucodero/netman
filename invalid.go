@@ -9,7 +9,8 @@ import (
 
 // Param says where a field of a request struct comes from: the field named
 // Field in the paths of tagman (its JSON name, or its Go name without one),
-// read In the body, path, query, headers or cookies as Name.
+// read In the body, path, query, headers or cookies as Name. Generated code
+// declares the params of each route, for Invalid.
 type Param struct {
 	Field string
 	In    string

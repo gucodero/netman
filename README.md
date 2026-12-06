@@ -194,7 +194,8 @@ El paquete `netman` es lo que usan los handlers y el código generado:
              {"in":"body","pointer":"#/items/2/sku","rule":"required","detail":"is required"}]}
   ```
 
-- **Cuerpo JSON estricto:** `Content-Type` JSON (415 si no), un solo valor, sin
+- **Cuerpo JSON estricto:** `Content-Type` JSON (415 si es otro; sin la
+  cabecera, el cuerpo se lee como JSON), un solo valor, sin
   campos desconocidos y con tipos correctos (400 con el campo), y límite de
   tamaño (413).
 - **Guards y middlewares:** un guard es un struct con `Allow(ctx, r) error`
@@ -204,15 +205,30 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   [Guards y middlewares](#guards-y-middlewares).
 - **Servidor:** `netman.Config` con defaults: `:8080` o `$PORT`, body de 1 MiB,
   timeouts (5 s de cabeceras, 30 s de lectura y escritura, 2 min ocioso) y
-  apagado ordenado de 10 s al recibir SIGINT o SIGTERM. Cada petición lleva un
+  apagado ordenado de 10 s al recibir SIGINT o SIGTERM. En el límite y en los
+  timeouts, 0 es el valor por defecto y un negativo es ninguno: body sin
+  límite, sin timeout, o un apagado que espera sin plazo a las peticiones en
+  curso. Cada petición lleva un
   `X-Request-ID` (el del cliente si es seguro, o uno nuevo;
-  `netman.RequestID(ctx)`), una línea de log con `slog` y recover de panics
-  como 500. `Config.Middlewares` envuelve todas las rutas, dentro del log y
-  del recover. Con `NETMAN_LISTENER_FD` (`netman.ListenerEnv`), que pone
+  `netman.RequestID(ctx)`, que es `""` fuera de `netman.Handler`), una línea
+  de log con `slog` y recover de panics
+  como 500; si el panic llega con la respuesta ya empezada, queda en el log
+  y la conexión se corta, para que el cliente no tome por completa una
+  respuesta a medias. `Config.Middlewares` envuelve todas las rutas, dentro
+  del log y del recover. Con `NETMAN_LISTENER_FD` (`netman.ListenerEnv`), que pone
   `netman dev`, atiende en ese socket heredado en lugar de `Addr`. Con
   `NETMAN_PARENT_FD` (`netman.ParentEnv`), que también pone, se apaga cuando
   `netman dev` termina sin haberla detenido. La app
   configura el servidor con [`NetmanConfig`](#configuración-del-servidor-netmanconfig).
+- **API del código generado:** `Param`, `Invalid`, `BadParam`, `DecodeJSON`,
+  `Respond` y `Main` están exportados porque los llama `netman_gen.go`, no
+  para las aplicaciones. El código generado y el runtime son de la misma
+  versión del módulo: lo que reciben o hacen puede cambiar de una versión a
+  otra junto con el código que los llama. Después de cambiar la versión de
+  netman en `go.mod` se vuelve a generar (`go generate ./...`); `-check`
+  falla si `netman_gen.go` no es el que genera esa versión. `WriteError`,
+  que el código generado también llama, sirve además para que un middleware
+  responda con un `*netman.Problem` propio.
 
 ## Generador
 

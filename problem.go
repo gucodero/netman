@@ -74,12 +74,18 @@ func (p *Problem) title() string {
 	return http.StatusText(p.Status)
 }
 
-// MarshalJSON writes p as the body of its response.
-func (p *Problem) MarshalJSON() ([]byte, error) {
+// MarshalJSON writes p as the body of its response. Its receiver is a
+// value so that a Problem that is not a pointer, as in a slice or a map, is
+// written in the same way, without its Cause.
+func (p Problem) MarshalJSON() ([]byte, error) {
 	typ := p.Type
 	if typ == "" {
 		typ = "about:blank"
 	}
+	// The members are named as the fields of Problem, in lower case, which
+	// is how encoding/json reads this body back into a Problem: the client
+	// that netman generates for tests does. problemSchema, in
+	// internal/openapi, describes them in openapi.json.
 	return json.Marshal(struct {
 		Type   string         `json:"type"`
 		Title  string         `json:"title"`
