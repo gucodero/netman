@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"go/ast"
 	"go/parser"
@@ -71,6 +72,71 @@ func file(t *testing.T, res *Result, name string) File {
 	return File{}
 }
 
+// checkLocals checks, in the files of netman of res, that every name that
+// a function declares (parameters, results and variables) is one that
+// internal/codegen keeps from the imports: a variable with the name of an
+// imported package hides it, and the file stops compiling in the
+// application that has a package with that name.
+func checkLocals(t *testing.T, res *Result) {
+	t.Helper()
+	for _, name := range []string{analysis.Filename, codegen.TestFilename} {
+		f := file(t, res, name)
+		fset := token.NewFileSet()
+		parsed, err := parser.ParseFile(fset, f.Path, f.Source, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		declared := func(ids ...*ast.Ident) {
+			for _, id := range ids {
+				if id.Name != "_" && !codegen.IsLocal(id.Name, name == codegen.TestFilename) {
+					t.Errorf("%s:%d declares %s in a function, and an import could take that name: add it to the locals of internal/codegen",
+						name, fset.Position(id.Pos()).Line, id.Name)
+				}
+			}
+		}
+		fields := func(lists ...*ast.FieldList) {
+			for _, l := range lists {
+				if l == nil {
+					continue
+				}
+				for _, field := range l.List {
+					declared(field.Names...)
+				}
+			}
+		}
+		idents := func(exprs ...ast.Expr) {
+			for _, e := range exprs {
+				if id, ok := e.(*ast.Ident); ok {
+					declared(id)
+				}
+			}
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncDecl:
+				fields(n.Recv)
+			case *ast.FuncType:
+				fields(n.TypeParams, n.Params, n.Results)
+			case *ast.AssignStmt:
+				if n.Tok == token.DEFINE {
+					idents(n.Lhs...)
+				}
+			case *ast.RangeStmt:
+				if n.Tok == token.DEFINE {
+					idents(n.Key, n.Value)
+				}
+			case *ast.DeclStmt:
+				for _, spec := range n.Decl.(*ast.GenDecl).Specs {
+					if v, ok := spec.(*ast.ValueSpec); ok {
+						declared(v.Names...)
+					}
+				}
+			}
+			return true
+		})
+	}
+}
+
 // diagnosticFixtures are the fixtures of TestDiagnostics: every directory
 // of testdata, except those of another test, which have a main_test.go
 // (runFixture) or an openapi.golden (TestOpenAPI). A new fixture needs no
@@ -132,6 +198,7 @@ func TestExamplesUpToDate(t *testing.T) {
 	if !res.OK() {
 		t.Fatal(res.Diagnostics.Format(dir))
 	}
+	checkLocals(t, res)
 	if *update {
 		if err := res.Write(); err != nil {
 			t.Fatal(err)
@@ -201,7 +268,8 @@ func TestHealth(t *testing.T) { runFixture(t, "health") }
 func TestConfigError(t *testing.T) { runFixture(t, "configerr") }
 
 // runFixture generates the code of a fixture in memory and runs its tests
-// with it.
+// with it. The fixtures have between them every branch of the templates:
+// their generated files are the ones that checkLocals reads.
 func runFixture(t *testing.T, name string) {
 	slow(t)
 	dir := fixture(name)
@@ -212,6 +280,7 @@ func runFixture(t *testing.T, name string) {
 	if !res.OK() {
 		t.Fatal(res.Diagnostics.Format(dir))
 	}
+	checkLocals(t, res)
 	// The go command takes the overlay as paths of files with the content.
 	replace := make(map[string]string)
 	for path, src := range res.Overlay() {
@@ -701,6 +770,59 @@ func TestVerifyCut(t *testing.T) {
 	cfg.NoVerify = true
 	if res, err := Run(context.Background(), cfg); err != nil || !res.OK() {
 		t.Errorf("with NoVerify the run must not compile the result: %v", err)
+	}
+}
+
+// TestGeneratorBug checks what Run does when a generator of netman fails,
+// which is a bug in it: the error is not one of the environment, but NT901
+// at the file that it was writing, with what the generator knows of the
+// failure, and nothing is generated. It replaces the generators, so it does
+// not run in parallel with other tests.
+func TestGeneratorBug(t *testing.T) {
+	slow(t)
+	dir := fixture("health")
+	real := generate
+	defer func() { generate = real }()
+	unformatted := &codegen.Error{File: "x.go", Line: 12, Column: 3, Message: "netman generated code that cannot be formatted: expected operand",
+		Details: []string{"  11\tfunc f() {", "> 12\t\tx :=", "  13\t}"}}
+	for _, c := range []struct {
+		name    string
+		replace func()
+		want    string
+	}{
+		{"openapi.json", func() {
+			generate.openapi = func(*analysis.Program, *tagman.Program) ([]byte, error) {
+				return nil, errors.New("json: unsupported value")
+			}
+		}, "openapi.json: netman: netman could not generate openapi.json: json: unsupported value (NT901)\n\t" + reportIt},
+		{"netman_gen.go", func() {
+			generate.code = func(*analysis.Program, []byte, []string) ([]byte, error) { return nil, unformatted }
+		}, "netman_gen.go:12:3: netman: netman generated code that cannot be formatted: expected operand (NT901)\n\t  11\tfunc f() {\n\t> 12\t\tx :=\n\t  13\t}\n\t" + reportIt},
+		{"netman_gen_test.go", func() {
+			generate.client = func(*analysis.Program, []string) ([]byte, error) {
+				return nil, &codegen.Error{File: "x.go", Message: "netman could not generate the code: the field Level has the kind 6"}
+			}
+		}, "netman_gen_test.go: netman: netman could not generate the code: the field Level has the kind 6 (NT901)\n\t" + reportIt},
+	} {
+		generate = real
+		c.replace()
+		res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, NoVerify: true})
+		if err != nil {
+			t.Errorf("%s: a bug in a generator is the error %v, not a diagnostic", c.name, err)
+			continue
+		}
+		var errs Diagnostics
+		for _, d := range res.Diagnostics {
+			if d.IsError() {
+				errs = append(errs, d)
+			}
+		}
+		if got := errs.Format(dir); res.OK() || len(res.Files) != 0 || res.Program != nil || got != c.want {
+			t.Errorf("%s: %d files and the errors:\n%s\nwant none and:\n%s", c.name, len(res.Files), got, c.want)
+		}
+		if len(errs) == 1 && (errs[0].Doc == "" || len(unformatted.Details) != 3) {
+			t.Errorf("%s: no doc, or the details of the error of codegen were changed: %+v, %q", c.name, errs[0], unformatted.Details)
+		}
 	}
 }
 

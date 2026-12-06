@@ -154,8 +154,8 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if adiags.HasErrors() {
 		return failed(diags), nil
 	}
-	path := filepath.Join(filepath.Dir(nres.Path), analysis.Filename)
-	outDir := filepath.Dir(path)
+	// The files of netman go next to the file of newman.
+	outDir := filepath.Dir(nres.Path)
 	// The tests of the output package are compiled with netman_gen.go and
 	// netman_gen_test.go: what they declare is taken too.
 	taken, tdiags := testNames(outDir, prog.Out.Name(), cfg.Overlay)
@@ -163,20 +163,10 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if tdiags.HasErrors() {
 		return failed(diags), nil
 	}
-	spec, err := openapi.Generate(prog, tres.Program)
-	if err != nil {
-		return nil, err
+	files, bug := netmanFiles(prog, tres.Program, taken, outDir)
+	if bug != nil {
+		return failed(append(diags, *bug)), nil
 	}
-	src, err := codegen.Generate(prog, spec, taken)
-	if err != nil {
-		return nil, err
-	}
-	client, err := codegen.GenerateClient(prog, taken)
-	if err != nil {
-		return nil, err
-	}
-	files := []File{{Path: path, Source: src}, {Path: filepath.Join(outDir, openapi.Filename), Source: spec},
-		{Path: filepath.Join(outDir, codegen.TestFilename), Source: client}}
 	for _, f := range own.netman {
 		if filepath.Dir(f) != outDir {
 			files = append(files, File{Path: f}) // stale: in another package
@@ -204,6 +194,53 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	}
 	res.Diagnostics = sorted(diags)
 	return res, nil
+}
+
+// generate are the generators of netman. A test replaces one to see what
+// Run does when it fails, which no application is known to cause.
+var generate = struct {
+	openapi func(*analysis.Program, *tagman.Program) ([]byte, error)
+	code    func(*analysis.Program, []byte, []string) ([]byte, error)
+	client  func(*analysis.Program, []string) ([]byte, error)
+}{openapi.Generate, codegen.Generate, codegen.GenerateClient}
+
+// netmanFiles generates the files of netman in dir: netman_gen.go,
+// openapi.json and netman_gen_test.go. A generator that fails is a bug in
+// netman, like its code that does not compile: it is the diagnostic, with
+// the file that it was writing.
+func netmanFiles(prog *analysis.Program, rules *tagman.Program, taken []string, dir string) ([]File, *Diagnostic) {
+	code, spec, client := filepath.Join(dir, analysis.Filename), filepath.Join(dir, openapi.Filename), filepath.Join(dir, codegen.TestFilename)
+	specSrc, err := generate.openapi(prog, rules)
+	if err != nil {
+		return nil, internalError(spec, err)
+	}
+	codeSrc, err := generate.code(prog, specSrc, taken)
+	if err != nil {
+		return nil, internalError(code, err)
+	}
+	clientSrc, err := generate.client(prog, taken)
+	if err != nil {
+		return nil, internalError(client, err)
+	}
+	return []File{{Path: code, Source: codeSrc}, {Path: spec, Source: specSrc}, {Path: client, Source: clientSrc}}, nil
+}
+
+// reportIt is the last line of the details of a bug in netman.
+const reportIt = "please report it at https://github.com/gucodero/netman/issues"
+
+// internalError is the diagnostic of a generator of netman that could not
+// write the file at path. An error of codegen has the position and the
+// lines of the source that go/format rejects, which is not written
+// anywhere.
+func internalError(path string, err error) *Diagnostic {
+	d := &Diagnostic{File: path, Severity: diag.Error.String(), Code: string(diag.Internal), Doc: diag.DocURL}
+	if e := (*codegen.Error)(nil); errors.As(err, &e) {
+		d.Line, d.Column, d.Message, d.Details = e.Line, e.Column, e.Message, slices.Clone(e.Details)
+	} else {
+		d.Message = "netman could not generate " + filepath.Base(path) + ": " + strings.TrimPrefix(err.Error(), "netman: ")
+	}
+	d.Details = append(d.Details, reportIt)
+	return d
 }
 
 // undefinedNewman matches the error of the compiler for an identifier that
@@ -525,10 +562,9 @@ func verify(ctx context.Context, cfg Config, tags string, files []File) (Diagnos
 			d.Code, d.Doc = newmanInternal, newmanInternalDoc
 			d.Message = "newman generated code that does not compile: " + d.Message
 		case base == analysis.Filename || base == codegen.TestFilename:
-			info, _ := diag.Explain(diag.Internal)
-			d.Code, d.Doc = string(info.Code), diag.DocURL
+			d.Code, d.Doc = string(diag.Internal), diag.DocURL
 			d.Message = "netman generated code that does not compile: " + d.Message
-			d.Details = append(d.Details, "please report it at https://github.com/gucodero/netman/issues")
+			d.Details = append(d.Details, reportIt)
 		}
 		out = append(out, d)
 	}
