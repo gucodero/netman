@@ -299,3 +299,26 @@ func TestStub(t *testing.T) {
 		t.Errorf("the stub declares %d identifiers and netman_gen.go %d that are not of a route", len(stub), fixed)
 	}
 }
+
+// TestUnanalyzed checks that a package with routes that the package of main
+// imports, and that the patterns leave out, stops the run: without patterns
+// netman analyzes "." alone, and the routes of users would be lost without
+// a word.
+func TestUnanalyzed(t *testing.T) {
+	dir, _ := filepath.Abs(filepath.Join("..", "examples", "basic"))
+	for _, patterns := range [][]string{nil, {"."}} {
+		res, err := Run(context.Background(), Config{Dir: dir, Patterns: patterns})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.OK() || len(res.Files) != 0 || len(res.Diagnostics) != 1 {
+			t.Fatalf("patterns %q: want only NT008 and no files, got %d files and:\n%s", patterns, len(res.Files), res.Diagnostics.Format(dir))
+		}
+		d := res.Diagnostics[0]
+		if d.Code != "NT008" || d.File != filepath.Join(dir, "users", "users.go") || d.Line == 0 ||
+			!strings.Contains(d.Message, "package github.com/gucodero/netman/examples/basic/users has //netman directives") ||
+			!strings.Contains(d.Message, "analyzes (.)") {
+			t.Errorf("patterns %q: %s", patterns, res.Diagnostics.Format(dir))
+		}
+	}
+}
