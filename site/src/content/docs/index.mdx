@@ -1,0 +1,120 @@
+---
+title: 'APIs REST en Go, generadas al compilar'
+description: Framework para APIs REST en Go inspirado en NestJS y Angular, con la inyección de dependencias de newman y la validación de tagman. Todo se genera al compilar, sin reflection.
+template: splash
+pagefind: false
+editUrl: false
+hero:
+  title: 'APIs REST en Go, <span class="nm-gradient-text">generadas al compilar</span>'
+  tagline: 'Framework para APIs REST en Go inspirado en NestJS y Angular: controllers, services, repositories, guards y middlewares, con la inyección de dependencias de <a href="https://github.com/gucodero/newman">newman</a> y la validación de <a href="https://github.com/gucodero/tagman">tagman</a>. <strong>Todo se genera al compilar, sin reflection.</strong>'
+  image:
+    file: ../../assets/gopher.svg
+    alt: 'El gopher de netman: un cartero con bolso y un sobre 200'
+  actions:
+    - text: Empezar el tutorial
+      link: /netman/tutorial/
+      icon: right-arrow
+      variant: primary
+    - text: Leer la documentación
+      link: /netman/guias/conceptos/
+      variant: secondary
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Section from '../../components/home/Section.astro';
+import QuickStart from '../../components/home/QuickStart.astro';
+import Features from '../../components/home/Features.astro';
+import Ecosystem from '../../components/home/Ecosystem.astro';
+import Cta from '../../components/home/Cta.astro';
+import Pipeline from '../../components/Pipeline.astro';
+
+<Section eyebrow="Empezar" title="Una API en tres comandos">
+  Con Go 1.26 o superior. `netman dev` funciona en macOS y Linux (en Windows, dentro de WSL).
+</Section>
+
+<QuickStart />
+
+<Section eyebrow="Cómo se ve" title="Structs, directivas y tags">
+  Un controller es un struct; cada handler, un método con su ruta en una directiva. De dónde viene cada dato y cómo se valida va en tags.
+</Section>
+
+<Tabs>
+  <TabItem label="users/users.go">
+
+```go title="users/users.go"
+package users
+
+// Módulos desde structs: el sufijo los registra (newman.yaml) y newman infiere
+// su vida: singleton, o uno por petición si dependen de algo por petición.
+type UsersController struct {
+	users *UsersService
+}
+
+type GetUserIn struct {
+	ID     int64 `path:"id" validate:"min=1"`
+	Expand bool  `query:"expand"`
+}
+
+type CreateUserIn struct {
+	Body CreateUserBody // el campo Body siempre es el JSON del cuerpo
+}
+
+// Get devuelve un usuario. (Este comentario va a la descripción de OpenAPI.)
+//
+//netman:get /users/{id}
+func (c *UsersController) Get(ctx context.Context, in GetUserIn) (UserOut, error) { ... }
+
+//netman:post /users
+//netman:use AdminGuard
+func (c *UsersController) Create(ctx context.Context, in CreateUserIn) (UserOut, error) { ... }
+```
+
+  </TabItem>
+  <TabItem label="main.go">
+
+```go title="main.go"
+//go:generate go run github.com/gucodero/netman/cmd/netman ./...
+package main
+
+// Lo que trae cada petición: netman abre un scope de newman por petición.
+func NewmanScope(ctx context.Context, r *http.Request) {}
+
+func main() { os.Exit(serve()) } // serve() es generado
+```
+
+  </TabItem>
+  <TabItem label="Errores">
+
+```json title="404 · application/problem+json"
+{"type":"about:blank","title":"Not Found","status":404,"detail":"user 7 does not exist"}
+```
+
+```json title="422 · validación"
+{"type":"about:blank","title":"Unprocessable Entity","status":422,
+ "detail":"the request has invalid values",
+ "errors":[{"in":"path","name":"id","rule":"min","params":["1"],"detail":"must be at least 1"},
+           {"in":"body","pointer":"#/items/2/sku","rule":"required","detail":"is required"}]}
+```
+
+  </TabItem>
+</Tabs>
+
+<Section eyebrow="El generador" title="tagman → newman → netman">
+  La línea `//go:generate` corre los tres generadores en ese orden, en memoria. Compila el resultado una sola vez y escribe los archivos solo si todo está bien.
+</Section>
+
+<Pipeline />
+
+<Section eyebrow="Decisiones" title="Pocas piezas, una forma de usarlas">
+  Lo que netman decide por ti, para que el código de cada API se parezca al de las demás.
+</Section>
+
+<Features />
+
+<Section eyebrow="Ecosistema" title="Tres herramientas, cada una usable sola">
+  netman corre sobre newman y tagman. Cada uno tiene su propio generador y su propio repositorio.
+</Section>
+
+<Ecosystem />
+
+<Cta />

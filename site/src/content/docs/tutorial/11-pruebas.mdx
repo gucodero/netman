@@ -1,0 +1,239 @@
+---
+title: 'Pruebas con netmanClient'
+description: 'Prueba toda la API en memoria con el cliente tipado que genera netman, lee los errores como *netman.Problem y aísla cada prueba con newmanReplace.'
+sidebar:
+  label: '11. Pruebas con netmanClient'
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import StepFiles from '../../../components/StepFiles.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import StepProgress from '../../../components/StepProgress.astro';
+import Quiz from '../../../components/Quiz.astro';
+import Terminal from '../../../components/Terminal.astro';
+import Checkpoint from '../../../components/Checkpoint.astro';
+import NextStep from '../../../components/NextStep.astro';
+
+Desde el paso 2 escribes pruebas con `newNetmanClient()`, una por pieza
+nueva. Ahora que la API está completa, vas a reescribir `main_test.go` para
+probarla entera, y para que cada prueba trabaje con sus propias tareas.
+
+En este paso vas a:
+
+- entender qué hace el **cliente que genera netman**, en `netman_gen_test.go`;
+- probar cada ruta y sus errores, leídos como `*netman.Problem`;
+- **aislar cada prueba** con su propio repositorio, con `newmanReplace(t)`;
+- dejar las cabeceras para un servidor de prueba con `httptest`.
+
+## Por qué hace falta aislar las pruebas
+
+`TasksRepository` es un singleton: hay uno solo para toda la app. Cuando una
+prueba crea o borra una tarea, la siguiente la ve. Con eso, el resultado de
+una prueba depende de cuáles corrieron antes, y basta cambiar el orden para
+que falle.
+
+newman lo resuelve con `newmanReplace(t)`: mientras dura la prueba, un módulo
+se reemplaza por otro valor, y lo reciben todos los módulos que dependen de
+él. Así, cada prueba tiene su repositorio, con las tres tareas de ejemplo, y
+lo que cambia no sale de ella. La guía de [pruebas](/netman/guias/pruebas/)
+lo explica con más detalle.
+
+<StepFiles step="11-pruebas" />
+
+En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
+`go generate ./...` no tiene nada que escribir.
+
+## Escribe las pruebas
+
+<Steps>
+
+1. **Mira el cliente que genera netman.**
+
+   No lo escribes tú: está en `netman_gen_test.go`, junto a `main.go`, y se
+   vuelve a generar cada vez que cambian las rutas. Esta es la parte que
+   importa:
+
+   <TutorialCode
+     step="11-pruebas"
+     file="netman_gen_test.go"
+     collapse={['1-17', '48-81', '101-130']}
+     mark={['22-26', '32-46', '82-100']}
+   />
+
+   - `newNetmanClient()` arma el mismo router que `serve()`, con la
+     configuración de `NetmanConfig` (los middlewares globales y el límite
+     del cuerpo), salvo el logger: las pruebas no llenan la salida de logs.
+   - `Header` va en cada petición del cliente: es el lugar para un
+     `Authorization`.
+   - Hay **un método por ruta**, con el nombre `ControllerMétodo`. Recibe el
+     `In` de la ruta y devuelve su `Out`:
+     `TasksControllerList(in tasks.ListTasksIn) ([]tasks.Task, error)`.
+   - El método arma la petición como la mandaría un cliente HTTP: `Done` va
+     en la query como `?done=true`, `Tags` como `?tag=…`, y `Limit` en la
+     cabecera `X-Limit`. Los valores cero no se mandan.
+   - La petición se sirve **en memoria**, sin abrir un puerto. Un status de
+     error vuelve como un `*netman.Problem`.
+
+   Como es un archivo `_test.go`, `httptest` no llega a tu binario.
+
+2. **Escribe los ayudantes al principio de `main_test.go`.**
+
+   Reemplaza el contenido de `main_test.go`. Empieza por tres funciones que
+   usan todas las pruebas:
+
+   <TutorialCode step="11-pruebas" file="main_test.go" collapse="43-177" mark={['17-21', '25-32', '37-41']} />
+
+   - `newEditor()` devuelve un cliente con el token de un editor, para las
+     rutas que escriben.
+   - `problem(t, err, status)` comprueba que `err` es un `*netman.Problem` con
+     ese status, con `errors.As`, y lo devuelve para mirar el resto: `Type`,
+     `Detail` y `Errors`.
+   - `newRepository(t)` es la clave del paso. `tasks.NewTasksRepository()` es
+     el constructor que genera newman, que llama a `Init` y deja las tres
+     tareas de ejemplo. `newmanReplace(t).TasksRepository(repo)` lo pone en
+     lugar del repositorio de la app hasta que termina la prueba: el service
+     y el controller, que dependen de él, reciben ese.
+
+3. **Escribe una prueba por ruta.**
+
+   <TutorialCode step="11-pruebas" file="main_test.go" collapse="1-42" mark={['44', '56', '61-65', '83', '90-92', '97-105', '113-115']} />
+
+   - Cada prueba empieza con `newRepository(t)`: trabaja con sus tres tareas,
+     y la primera que crea tiene siempre el id 4.
+   - `TestList` pasa `Tags` y `Limit` en el `In`, y el cliente los manda en la
+     query y en la cabecera. Un `Limit` de 500 es un 422, con el error en
+     `In: "header"` y `Name: "X-Limit"`.
+   - `TestCreate` guarda el repositorio que devuelve `newRepository` y mira
+     dentro (`repo.Find`): la tarea creada está ahí. Del 422 compara los
+     `Pointer` de los tres errores.
+   - `TestUpdateDelete` lee el `Type` del problema propio del paso 6.
+   - `TestGuard` cambia `c.Header` entre dos llamadas: sin token es un 401, y
+     con el de un lector, un 403.
+
+4. **Prueba las cabeceras con `httptest`.**
+
+   El cliente devuelve el `Out` o el problema, no las cabeceras. Para ver las
+   de los tres niveles de middlewares, `TestHeaders` sirve la app en un
+   servidor de prueba:
+
+   <TutorialCode step="11-pruebas" file="main_test.go" collapse="1-153" mark={['157-161', '169-171']} />
+
+   `netman.Handler(cfg, netmanHandler())`, con `cfg` de `netmanConfig()`, es
+   lo mismo que sirve `serve()`.
+
+</Steps>
+
+<Aside type="caution" title="newmanReplace y las pruebas en paralelo">
+  Los módulos los comparte todo el paquete: reemplázalos antes de usarlos, y
+  no en pruebas con `t.Parallel()`.
+</Aside>
+
+## Corre las pruebas
+
+<Terminal
+  commands={['go test ./...']}
+  output={`ok  	example.com/tareas	0.269s
+?   	example.com/tareas/tasks	[no test files]`}
+/>
+
+Para comprobar que ninguna prueba depende de otra, córrelas varias veces y en
+otro orden:
+
+<Terminal
+  commands={['go test -count=3 -shuffle=on ./...']}
+  output={`ok  	example.com/tareas	0.282s
+?   	example.com/tareas/tasks	[no test files]`}
+/>
+
+## Pruébalo
+
+Estas son las peticiones que arman las pruebas, con las respuestas reales que
+reciben:
+
+<RequestPlayground step="11-pruebas" />
+
+- **Lo que manda el cliente para List** es la petición de
+  `TasksControllerList(tasks.ListTasksIn{Tags: []string{"netman", "go"}, Limit: 1})`:
+  `?tag=netman&tag=go` en la query y `X-Limit: 1` en la cabecera.
+- **Lo que TestCreate espera de una tarea inválida** es un 422. El cliente lo
+  devuelve como un `*netman.Problem`, y sus `errors` son `p.Errors`, con los
+  punteros `#/title`, `#/priority` y `#/tags/1`.
+- **Lo que TestUpdateDelete espera al borrar una pendiente** es un 409: el
+  `type` del cuerpo llega a `p.Type`.
+
+<Checkpoint command="go test -count=3 -shuffle=on ./...">
+- Cada prueba empieza con `newRepository(t)`.
+- Los errores se leen con `errors.As` como `*netman.Problem`.
+- Las pruebas pasan en cualquier orden y varias veces seguidas.
+</Checkpoint>
+
+## Errores frecuentes
+
+### Un nombre reservado
+
+Los identificadores que empiezan con `netman`, además de `serve` y
+`newNetmanClient`, están reservados en el paquete de `main`, también en sus
+pruebas. Con `func netmanEditor()` en `main_test.go`:
+
+```text
+main_test.go:17:6: netman: netmanEditor is reserved for code generated by netman; rename it (NT005)
+```
+
+**Cómo se arregla:** cámbiale el nombre, por ejemplo `newEditor`. Más en
+[NT005](/netman/referencia/diagnosticos/#nt005).
+
+### Pruebas que comparten estado
+
+Sin `newmanReplace`, todas las pruebas usan el mismo repositorio singleton.
+Una prueba que crea una tarea cambia lo que ve la siguiente, y el resultado
+depende del orden. No hay diagnóstico para esto: `-shuffle=on` lo destapa.
+**Cómo se arregla:** dale a cada prueba su repositorio con `newRepository(t)`.
+
+### Buscar las cabeceras en lo que devuelve el cliente
+
+Un método del cliente devuelve el `Out` de la ruta o un `*netman.Problem`, y
+nada más. **Cómo se arregla:** para las cabeceras, sirve
+`netmanHandler()` con `httptest`, como en `TestHeaders`.
+
+## Comprueba lo que aprendiste
+
+<Quiz
+  question="`c.TasksControllerDelete(tasks.DeleteTaskIn{ID: 3})` recibe un 409. ¿Qué devuelve?"
+  options={[
+    'Un `struct{}` vacío y `nil`',
+    'Un error de tipo `*netman.Problem`, con `Status` 409 y el `Type` del problema',
+    'Un `*http.Response` con el cuerpo del problema',
+    'Hace fallar la prueba él mismo',
+  ]}
+  answer={1}
+  explanation="Un status de error vuelve como un `*netman.Problem` en el error. Con `errors.As` lo lees, y tienes `Status`, `Type`, `Title`, `Detail` y `Errors`."
+/>
+
+<Quiz
+  question="¿Qué hace `newmanReplace(t).TasksRepository(repo)`?"
+  options={[
+    'Cambia el repositorio de la app para siempre',
+    'Hasta que termina la prueba, `repo` reemplaza al módulo, y lo reciben el service y el controller, que dependen de él',
+    'Crea un repositorio falso vacío',
+    'Solo funciona con interfaces',
+  ]}
+  answer={1}
+  explanation="El reemplazo dura lo que dura la prueba: al terminar, newman lo quita. Mientras tanto, los módulos que dependen del reemplazado reciben `repo`."
+/>
+
+## Resumen
+
+- `netman_gen_test.go` tiene `newNetmanClient()`, con un método por ruta que
+  recibe su `In` y devuelve su `Out`.
+- El cliente arma la petición como un cliente HTTP, sin los valores cero, y la
+  sirve en memoria con el router y la configuración de `serve()`.
+- Un status de error vuelve como un `*netman.Problem`; `c.Header` va en cada
+  petición.
+- `newmanReplace(t)` reemplaza un módulo mientras dura la prueba: cada prueba
+  con su repositorio, y en cualquier orden.
+- Las cabeceras se prueban con `httptest` y `netmanHandler()`.
+
+<StepProgress />
+
+<NextStep />

@@ -1,0 +1,287 @@
+---
+/**
+ * <StepFiles step="05-validacion" />
+ *
+ * Árbol de archivos del paso (site/tutorial/<step>/). Marca los archivos que
+ * genera netman (*_gen.go, *_gen_test.go, openapi.json) o Go (go.sum), los
+ * nuevos y los que cambian respecto del paso anterior, y lista los que se
+ * quitaron. No muestra requests.json, que es de la guía (lo lee npm run
+ * record). Si el paso no existe, el build falla.
+ *
+ * Props:
+ * - step: string            directorio del paso.
+ * - title?: string          título (por defecto, "Archivos del proyecto").
+ * - hideGenerated?: boolean oculta los archivos generados (por defecto, false).
+ */
+import { isGenerated, listFiles, previousStep, readFile, readFileOptional } from '../lib/tutorial';
+
+interface Props {
+	step: string;
+	title?: string;
+	hideGenerated?: boolean;
+}
+
+const { step, title = 'Archivos del proyecto', hideGenerated = false } = Astro.props;
+
+// requests.json es de la guía (las peticiones que graba npm run record), no de la app.
+const shown = (f: string) => f !== 'requests.json' && !(hideGenerated && isGenerated(f));
+const prev = previousStep(step);
+const files = listFiles(step).filter(shown);
+const prevFiles = prev ? listFiles(prev).filter(shown) : [];
+const removed = prev ? prevFiles.filter((f) => !files.includes(f)) : [];
+
+type Status = 'new' | 'changed' | 'same' | 'removed';
+interface Node {
+	name: string;
+	path: string;
+	children?: Map<string, Node>;
+	status?: Status;
+	generated?: boolean;
+}
+
+const root: Node = { name: '', path: '', children: new Map() };
+function add(path: string, status: Status) {
+	const parts = path.split('/');
+	let node = root;
+	parts.forEach((part, i) => {
+		const isLeaf = i === parts.length - 1;
+		let child = node.children!.get(part);
+		if (!child) {
+			child = {
+				name: part,
+				path: parts.slice(0, i + 1).join('/'),
+				children: isLeaf ? undefined : new Map(),
+			};
+			node.children!.set(part, child);
+		}
+		if (isLeaf) {
+			child.status = status;
+			child.generated = isGenerated(path);
+		}
+		node = child;
+	});
+}
+
+for (const f of files) {
+	let status: Status = 'same';
+	if (prev) {
+		const before = readFileOptional(prev, f);
+		if (before === undefined) status = 'new';
+		else if (before !== readFile(step, f, 'StepFiles')) status = 'changed';
+	}
+	add(f, status);
+}
+for (const f of removed) add(f, 'removed');
+
+const esc = (s: string) =>
+	s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function hasChange(node: Node): boolean {
+	if (!node.children) return node.status !== 'same';
+	return [...node.children.values()].some(hasChange);
+}
+
+const labels: Record<Status, string> = {
+	new: 'nuevo',
+	changed: 'cambia',
+	removed: 'se quita',
+	same: '',
+};
+
+function sorted(children: Map<string, Node>): Node[] {
+	return [...children.values()].sort((a, b) => {
+		if (!!a.children !== !!b.children) return a.children ? -1 : 1;
+		return a.name.localeCompare(b.name);
+	});
+}
+
+function render(children: Map<string, Node>): string {
+	let html = '<ul>';
+	for (const n of sorted(children)) {
+		if (n.children) {
+			const changed = hasChange(n) ? ' data-changed' : '';
+			html += `<li class="nm-dir"${changed}><details open><summary><span class="nm-icon nm-icon-dir" aria-hidden="true"></span><span class="nm-name">${esc(n.name)}/</span></summary>${render(n.children)}</details></li>`;
+		} else {
+			const badges: string[] = [];
+			if (n.status && n.status !== 'same')
+				badges.push(`<span class="nm-badge nm-badge-${n.status}">${labels[n.status]}</span>`);
+			if (n.generated) badges.push('<span class="nm-badge nm-badge-gen">generado</span>');
+			html += `<li class="nm-file" data-status="${n.status}"${n.generated ? ' data-generated' : ''}><span class="nm-icon nm-icon-file" aria-hidden="true"></span><span class="nm-name">${esc(n.name)}</span>${badges.join('')}</li>`;
+		}
+	}
+	return html + '</ul>';
+}
+
+const counts = {
+	new: files.filter((f) => prev && readFileOptional(prev, f) === undefined).length,
+	changed: files.filter((f) => {
+		const b = readFileOptional(prev, f);
+		return b !== undefined && b !== readFile(step, f, 'StepFiles');
+	}).length,
+	removed: removed.length,
+};
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const summary = [
+	plural(counts.new, 'nuevo', 'nuevos'),
+	plural(counts.changed, 'cambia', 'cambian'),
+	...(counts.removed ? [plural(counts.removed, 'se quita', 'se quitan')] : []),
+].join(', ');
+const tree = render(root.children!);
+---
+
+<figure class="nm-step-files nm-card not-content nm-ui" aria-label={`${title}: site/tutorial/${step}`}>
+	<figcaption class="nm-sf-head">
+		<span class="nm-sf-title">{title}</span>
+		<code class="nm-sf-dir">{step}/</code>
+	</figcaption>
+	<div class="nm-sf-tree" set:html={tree} />
+	<div class="nm-sf-legend">
+		{
+			prev ? (
+				<span>
+					Respecto de <code>{prev}</code>: {summary}.
+				</span>
+			) : (
+				<span>Primer paso: todo es nuevo.</span>
+			)
+		}
+		<span class="nm-badge nm-badge-gen">generado</span><span>
+			lo escribe <code>go generate</code>: no se edita a mano.</span
+		>
+	</div>
+</figure>
+
+<style>
+	.nm-step-files {
+		margin: 1.5rem 0;
+		padding: 1rem 1.25rem 0.9rem;
+		font-size: var(--sl-text-sm);
+	}
+	.nm-sf-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 1rem;
+		margin-bottom: 0.5rem;
+	}
+	.nm-sf-title {
+		font-weight: 650;
+		color: var(--sl-color-white);
+	}
+	.nm-sf-dir {
+		font-size: var(--sl-text-xs);
+		color: var(--nm-text-muted);
+	}
+	.nm-sf-tree :global(ul) {
+		list-style: none;
+		margin: 0;
+		padding-inline-start: 1.1rem;
+		border-inline-start: 1px dashed var(--nm-border);
+	}
+	.nm-sf-tree > :global(ul) {
+		padding-inline-start: 0;
+		border: 0;
+	}
+	.nm-sf-tree :global(li) {
+		margin: 0;
+		padding: 0.12rem 0;
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-xs);
+		line-height: 1.6;
+	}
+	.nm-sf-tree :global(li + li) {
+		margin-top: 0;
+	}
+	.nm-sf-tree :global(summary) {
+		cursor: pointer;
+		list-style: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		border-radius: 0.3rem;
+	}
+	.nm-sf-tree :global(summary::-webkit-details-marker) {
+		display: none;
+	}
+	.nm-sf-tree :global(.nm-file) {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		flex-wrap: wrap;
+	}
+	.nm-sf-tree :global(.nm-name) {
+		color: var(--sl-color-gray-1);
+	}
+	.nm-sf-tree :global(.nm-dir > details > summary .nm-name) {
+		font-weight: 650;
+		color: var(--sl-color-white);
+	}
+	.nm-sf-tree :global(.nm-file[data-generated] .nm-name) {
+		color: var(--nm-text-muted);
+	}
+	.nm-sf-tree :global(.nm-file[data-status='removed'] .nm-name) {
+		text-decoration: line-through;
+		color: var(--nm-text-muted);
+	}
+	.nm-sf-tree :global(.nm-icon) {
+		inline-size: 1em;
+		block-size: 1em;
+		flex: none;
+		background: currentColor;
+		color: var(--nm-text-muted);
+		-webkit-mask: var(--icon) center / contain no-repeat;
+		mask: var(--icon) center / contain no-repeat;
+	}
+	.nm-sf-tree :global(.nm-icon-dir) {
+		color: var(--nm-cyan);
+		--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6a2 2 0 0 1 2-2h4.6l2 2H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z'/%3E%3C/svg%3E");
+	}
+	.nm-sf-tree :global(.nm-icon-file) {
+		--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V9h5.5L13 3.5Z'/%3E%3C/svg%3E");
+	}
+	:global(.nm-badge) {
+		display: inline-block;
+		padding: 0.05rem 0.45rem;
+		border-radius: 999px;
+		font-family: var(--__sl-font);
+		font-size: 0.68rem;
+		font-weight: 650;
+		letter-spacing: 0.02em;
+		line-height: 1.5;
+		border: 1px solid transparent;
+	}
+	:global(.nm-badge-new) {
+		color: var(--nm-ok);
+		background: var(--nm-ok-bg);
+		border-color: color-mix(in srgb, var(--nm-ok) 35%, transparent);
+	}
+	:global(.nm-badge-changed) {
+		color: var(--nm-warn);
+		background: var(--nm-warn-bg);
+		border-color: color-mix(in srgb, var(--nm-warn) 35%, transparent);
+	}
+	:global(.nm-badge-removed) {
+		color: var(--nm-bad);
+		background: var(--nm-bad-bg);
+		border-color: color-mix(in srgb, var(--nm-bad) 35%, transparent);
+	}
+	:global(.nm-badge-gen) {
+		color: var(--sl-color-text-accent);
+		background: color-mix(in srgb, var(--sl-color-accent) 12%, transparent);
+		border-color: color-mix(in srgb, var(--sl-color-accent) 35%, transparent);
+	}
+	.nm-sf-legend {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.35rem 0.5rem;
+		margin-top: 0.75rem;
+		padding-top: 0.6rem;
+		border-top: 1px solid var(--nm-border);
+		font-size: var(--sl-text-xs);
+		color: var(--nm-text-muted);
+	}
+	.nm-sf-legend > span:first-child {
+		flex-basis: 100%;
+	}
+</style>

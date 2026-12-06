@@ -1,0 +1,295 @@
+---
+title: 'Salida JSON'
+description: 'La forma de la salida de -json e -inspect, campo por campo, y su compatibilidad.'
+---
+
+import { Aside, Tabs, TabItem, LinkCard, CardGrid, Code } from '@astrojs/starlight/components';
+import Terminal from '../../../components/Terminal.astro';
+import golden from '../../../../../cmd/netman/testdata/json.golden?raw';
+
+`netman -json` y `netman -inspect` escriben en stdout un solo objeto JSON. Es
+la interfaz de netman para otros programas, como un CI o un agente: aquí está
+cada campo, sus valores y qué cambios rompen a quien lo lee.
+
+<Aside type="caution" title="-json e -inspect también escriben">
+Cambian lo que netman imprime, no lo que hace: sin `-check`, escriben los
+archivos generados como `go generate`. Para consultar sin escribir nada,
+`netman -inspect -check ./...`.
+</Aside>
+
+## El objeto
+
+| Campo | Tipo | Qué trae |
+|---|---|---|
+| `version` | número | la versión de esta forma: hoy `1` |
+| `ok` | booleano | `false` si hubo errores o, con `-check`, si algún archivo no está al día |
+| `error` | string, opcional | por qué netman no pudo correr o escribir; no va si no hubo error |
+| `diagnostics` | arreglo | los problemas del código, errores y avisos, o `[]` si no hay ninguno; nunca `null` |
+| `files` | arreglo, opcional | los archivos generados; no va cuando hay errores |
+| `program` | objeto, opcional | solo con `-inspect`, y solo si no hubo errores |
+
+`ok` coincide con el código de salida: `true` es 0 y `false` es 1. Un aviso
+no hace `false` a `ok`.
+
+## `diagnostics[]`
+
+| Campo | Tipo | Qué trae |
+|---|---|---|
+| `file` | string, opcional | ruta absoluta; no va si el problema no tiene posición |
+| `line`, `column` | número, opcional | la posición, desde 1 |
+| `severity` | string | `error` o `warning` |
+| `code` | string | `NTxxx` (netman), `TMxxx` (tagman) o `NMxxx` (newman) |
+| `message` | string | el mensaje, en una línea |
+| `details` | arreglo de strings, opcional | las líneas que en texto van con sangría debajo del mensaje |
+| `doc` | string | la dirección de la documentación del código |
+
+Los diagnósticos de tagman y newman tienen la misma forma que los de netman,
+que es la de `tagman -json` y `newman -json`. Su `doc` apunta a la
+documentación de cada herramienta:
+
+| Prefijo | `doc` (salida real) |
+|---|---|
+| `NT` | `https://github.com/gucodero/netman/blob/main/README.md#diagnósticos` |
+| `TM` | `https://github.com/gucodero/tagman/blob/main/README.md#diagnósticos` |
+| `NM` | `https://github.com/gucodero/newman/blob/main/doc/diagnostics.md#nm603` (con el código) |
+
+## `files[]`
+
+| Campo | Tipo | Qué trae |
+|---|---|---|
+| `file` | string | la ruta absoluta del archivo |
+| `status` | string | qué encontró o qué hizo netman, según el modo |
+
+| `status` | Modo | Significa |
+|---|---|---|
+| `up-to-date` | los dos | el archivo ya tiene lo que netman genera |
+| `out-of-date` | `-check` | el archivo existe y no coincide |
+| `missing` | `-check` | el archivo falta |
+| `stale` | `-check` | el archivo ya no se genera, y sigue ahí |
+| `written` | escribe | netman lo escribió: faltaba o no coincidía |
+| `removed` | escribe | netman lo borró: ya no se genera |
+
+Con `-check`, un archivo que ya no se genera y ya no existe sale
+`up-to-date`. Cuando netman escribe, ese archivo no se lista.
+
+## `program`
+
+Solo con `-inspect`. Describe lo que netman generó.
+
+| Campo | Tipo | Qué trae |
+|---|---|---|
+| `package` | string | la ruta de importación del paquete de `main`, que recibe `netman_gen.go` |
+| `routes` | arreglo | las rutas, en el orden de sus archivos |
+| `api` | objeto | lo que va en `info` de `openapi.json` |
+| `server` | objeto, opcional | `NetmanConfig`, si la app la declara |
+| `newman` | objeto o `null` | el `Program` de newman: módulos, scope, dependencias |
+| `tagman` | objeto o `null` | el `Program` de tagman: structs, campos y reglas |
+
+### `program.routes[]`
+
+| Campo | Tipo | Qué trae |
+|---|---|---|
+| `method` | string | `GET`, `POST`, `PUT`, `PATCH` o `DELETE` |
+| `pattern` | string | la ruta completa, con el prefijo del controller |
+| `handler` | string | el método con el tipo del controller y su paquete completo: `(*example.com/app/users.UsersController).Get` |
+| `file`, `line`, `column` | string, número | la posición del handler; `file` es absoluta |
+| `doc` | string, opcional | el comentario del handler |
+| `in`, `out` | string | los tipos de la petición y de la respuesta |
+| `status` | número | el status de la respuesta correcta |
+| `params` | arreglo, opcional | los campos de `In` que se leen de la petición |
+| `body` | objeto, opcional | el campo `Body`, con la misma forma que un `params[]` |
+| `validate` | booleano, opcional | `In`, o su `Body`, se valida |
+| `guards` | arreglo, opcional | los guards, en orden, por el nombre del método de `newman_gen.go` que construye cada uno: `authGuard` para `*tasks.AuthGuard` (no el nombre de `//netman:use`) |
+| `middlewares` | arreglo, opcional | los middlewares, del más externo al más interno, como los escribió `//netman:use` |
+| `client` | string | el método de `netmanClient` que llama a la ruta en las pruebas |
+
+Un `params[]` (y `body`) tiene `field` (el campo de `In`), `in` (`path`,
+`query`, `header`, `cookie` o `body`), `name` (el nombre del parámetro;
+opcional) y `type` (su tipo Go).
+
+### `program.api` y `program.server`
+
+| Campo | Tipo | Qué trae |
+|---|---|---|
+| `api.title` | string | `//netman:title`, o el último elemento de la ruta del paquete de `main` |
+| `api.version` | string | `//netman:version`, o `0.0.0` |
+| `api.description` | string, opcional | el texto del comentario del paquete de `main` |
+| `api.openapi` | string, opcional | la ruta de `//netman:openapi`, si la app sirve el archivo |
+| `server.file`, `server.line`, `server.column` | string, número | la posición de `NetmanConfig` |
+| `server.params` | arreglo de strings, opcional | los tipos de los módulos que recibe |
+
+## Ejemplos
+
+Salidas reales de las apps del tutorial. Las rutas, que son absolutas, van
+abreviadas a `./`.
+
+<Tabs>
+<TabItem label="-json -check">
+
+La app del [paso 13](/netman/tutorial/13-produccion/), con todo al día:
+
+```json
+{
+  "version": 1,
+  "ok": true,
+  "diagnostics": [],
+  "files": [
+    { "file": "./tasks/tagman_gen.go", "status": "up-to-date" },
+    { "file": "./newman_gen.go", "status": "up-to-date" },
+    { "file": "./health/newman_structs_gen.go", "status": "up-to-date" },
+    { "file": "./tasks/newman_structs_gen.go", "status": "up-to-date" },
+    { "file": "./netman_gen.go", "status": "up-to-date" },
+    { "file": "./openapi.json", "status": "up-to-date" },
+    { "file": "./netman_gen_test.go", "status": "up-to-date" }
+  ]
+}
+```
+
+</TabItem>
+<TabItem label="Con un error">
+
+La app del [paso 7](/netman/tutorial/07-servicios/) con
+`NewmanScope(ctx context.Context)`, sin `r` ni el import de `net/http`, y la
+regla `*Guard` de `newman.yaml` descomentada. Con un error no hay `files`, y el aviso de newman
+va en la misma lista:
+
+```json
+{
+  "version": 1,
+  "ok": false,
+  "diagnostics": [
+    {
+      "file": "./main.go",
+      "line": 13,
+      "column": 6,
+      "severity": "error",
+      "code": "NT003",
+      "message": "NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context)",
+      "details": [
+        "netman begins a scope per request with newmanBeginScope(r.Context(), r)"
+      ],
+      "doc": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos"
+    },
+    {
+      "file": "./newman.yaml",
+      "line": 12,
+      "column": 5,
+      "severity": "warning",
+      "code": "NM603",
+      "message": "rule structs: \"*Guard\" of newman.yaml matches no type of the scanned packages",
+      "doc": "https://github.com/gucodero/newman/blob/main/doc/diagnostics.md#nm603"
+    }
+  ]
+}
+```
+
+</TabItem>
+<TabItem label="-inspect: una ruta">
+
+Paso 13: `POST /tasks`, con cuerpo, guard y middleware:
+
+```json
+{
+  "method": "POST",
+  "pattern": "/tasks",
+  "handler": "(*example.com/tareas/tasks.TasksController).Create",
+  "file": "./tasks/tasks.go",
+  "line": 79,
+  "column": 27,
+  "doc": "Create agrega una tarea.\n\nSin priority, la tarea es normal. Dos tareas no pueden tener el mismo\ntítulo.",
+  "in": "example.com/tareas/tasks.CreateTaskIn",
+  "out": "example.com/tareas/tasks.Task",
+  "status": 201,
+  "body": {
+    "field": "Body",
+    "in": "body",
+    "type": "example.com/tareas/tasks.CreateTaskBody"
+  },
+  "validate": true,
+  "guards": ["authGuard"],
+  "middlewares": ["NoStoreMiddleware"],
+  "client": "netmanClient.TasksControllerCreate"
+}
+```
+
+</TabItem>
+<TabItem label="-inspect: api y server">
+
+Paso 13:
+
+```json
+{
+  "api": {
+    "title": "Tareas API",
+    "version": "1.0.0",
+    "description": "Tareas es una API para llevar una lista de tareas: las lista, las crea, las\ncambia y las borra. Para escribir hace falta el token de un editor en la\ncabecera Authorization.",
+    "openapi": "/openapi.json"
+  },
+  "server": {
+    "file": "./config.go",
+    "line": 45,
+    "column": 6,
+    "params": ["*example.com/tareas.Settings"]
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+### Leerlo con `jq`
+
+<Terminal
+  title="tareas"
+  commands={"go run github.com/gucodero/netman/cmd/netman -inspect -check ./... | jq -r '.program.routes[] | \"\\(.method) \\(.pattern) \\(.client)\"'"}
+  output={`GET /healthz netmanClient.HealthControllerCheck
+GET /tasks netmanClient.TasksControllerList
+GET /tasks/{id} netmanClient.TasksControllerGet
+POST /tasks netmanClient.TasksControllerCreate
+PATCH /tasks/{id} netmanClient.TasksControllerUpdate
+DELETE /tasks/{id} netmanClient.TasksControllerDelete`}
+/>
+
+## Compatibilidad
+
+- `version` sube cuando un cambio puede romper a quien lee la salida: un
+  campo que se quita o cambia de nombre, de tipo o de significado, u otros
+  valores de `status`.
+- Un campo nuevo no la sube: quien lee la salida ignora los campos que no
+  conoce.
+- `program.newman` y `program.tagman` son los `Program` de newman y de tagman,
+  tal como los definen esos módulos en la versión que requiere el `go.mod` de
+  netman. Su forma sigue las versiones de esos módulos, no `version`: puede
+  cambiar cuando netman los actualiza.
+- La forma es API de netman: un cambio incompatible se anota en el
+  [CHANGELOG](https://github.com/gucodero/netman/blob/main/CHANGELOG.md). Ver
+  [Versiones](/netman/referencia/versiones/).
+
+<Aside type="tip" title="Para quien lee la salida">
+Comprueba `version` antes de leer, ignora los campos que no conoces y recorre
+`diagnostics` sin miedo a un `null`: siempre es un arreglo.
+</Aside>
+
+## La forma completa
+
+Este es el archivo
+[cmd/netman/testdata/json.golden](https://github.com/gucodero/netman/blob/main/cmd/netman/testdata/json.golden)
+del repositorio, tal cual: cada campo, su tipo y si puede faltar. Una prueba lo
+compara con los tipos de Go que se serializan, así que un cambio de forma no
+pasa inadvertido; se actualiza con `go test ./cmd/netman -update`.
+
+<details>
+<summary>Ver json.golden</summary>
+
+<Code code={golden} lang="yaml" title="cmd/netman/testdata/json.golden" />
+
+</details>
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="CLI" description="Los flags -json, -inspect y -check, y los códigos de salida." href="/netman/referencia/cli/" />
+  <LinkCard title="gen como librería" description="Los mismos datos como tipos de Go: gen.Program, gen.Route." href="/netman/referencia/gen/" />
+  <LinkCard title="Para agentes" description="Cómo usa un agente -json e -inspect." href="/netman/referencia/agentes/" />
+  <LinkCard title="Diagnósticos" description="Los códigos que van en diagnostics." href="/netman/referencia/diagnosticos/" />
+</CardGrid>

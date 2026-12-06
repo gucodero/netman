@@ -1,0 +1,201 @@
+---
+title: 'En un módulo que ya existe'
+description: 'Agregar netman a un módulo de Go sin netman init: go get -tool, newman.yaml, NewmanScope, serve() y el primer go generate.'
+---
+
+import { Aside, Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import Terminal from '../../../components/Terminal.astro';
+import Checkpoint from '../../../components/Checkpoint.astro';
+
+En esta guía agregas netman a un módulo de Go que ya tiene código, sin
+`netman init`. Al terminar tendrás las mismas piezas que deja `netman init`:
+el generador declarado en `go.mod`, `newman.yaml`, el paquete de `main` con
+`NewmanScope` y `serve()`, y el código generado.
+
+## Por qué a mano
+
+`netman init` no escribe nada si alguno de sus archivos ya existe:
+`main.go`, `newman.yaml`, `hello/hello.go`, `main_test.go` o `AGENTS.md`. Un
+`go.mod` que ya existe no lo impide (init lo usa), pero en un módulo que ya
+tiene código lo normal es que exista `main.go`. Entonces las mismas piezas se
+ponen a mano.
+
+## Los pasos
+
+<Steps>
+
+1. **Agrega netman y declara su generador como herramienta del módulo.**
+
+   <Terminal commands="go get -tool github.com/gucodero/netman/cmd/netman@latest" />
+
+   `go get` trae netman con el newman y el tagman que requiere, y agrega a
+   `go.mod` la línea `tool github.com/gucodero/netman/cmd/netman`
+   ([más abajo](#la-línea-tool-de-gomod) por qué importa). netman requiere
+   Go 1.26 o superior.
+
+2. **Escribe el `newman.yaml` junto a `go.mod`.** Empieza con la regla de
+   `*Controller`, como `netman init`, y descomenta las demás con el primer
+   tipo de cada clase:
+
+   <TutorialCode step="01-instalacion" file="newman.yaml" />
+
+   newman lo busca desde el directorio de `main` hacia arriba, hasta la raíz
+   del módulo. Ver [Módulos e inyección](/netman/guias/modulos/).
+
+3. **Prepara el paquete de `main`.** Declara `NewmanScope`, pon la línea
+   `//go:generate` y llama a `serve()` desde `main`. Este es el `main.go` que
+   escribe `netman init`:
+
+   <TutorialCode step="01-instalacion" file="main.go" mark={[3, 14, 16]} />
+
+   No hace falta generar antes: en la primera generación, netman declara
+   `serve` para que `main` compile antes de que exista `netman_gen.go`.
+
+   Si `main` no está en la raíz del módulo (por ejemplo, en `cmd/app`), los
+   patrones de esa línea tienen que cubrir los paquetes de los controllers:
+   ver [Paquetes fuera de los patrones](#paquetes-fuera-de-los-patrones).
+
+4. **Genera el código y ordena `go.mod`.** Desde el directorio de `main`:
+
+   <Terminal commands={['go generate ./...', 'go mod tidy']} />
+
+   `go mod tidy` deja netman y newman como dependencias directas, porque el
+   código generado los importa. tagman queda indirecto mientras ningún
+   paquete tenga tags `validate`.
+
+</Steps>
+
+Sin rutas todavía, la primera generación avisa dos veces y genera igual. Salida
+real en un módulo con un solo paquete `util`:
+
+```
+newman.yaml:4:5: newman: warning: rule structs: "*Controller" of newman.yaml matches no type of the scanned packages (NM603)
+netman: warning: no method has a //netman:get, post, put, patch or delete directive; serve() answers 404 to every request (NT006)
+netman: written newman_gen.go
+netman: written netman_gen.go
+netman: written openapi.json
+netman: written netman_gen_test.go
+```
+
+Los dos avisos desaparecen con el primer controller y su primera ruta: sigue
+con [Tu primer controller](/netman/tutorial/02-controller/).
+
+<Checkpoint command="go build ./... && go test ./...">
+- `go.mod` tiene la línea `tool github.com/gucodero/netman/cmd/netman`.
+- `go generate ./...` termina sin errores (los avisos NM603 y NT006 son
+  normales sin rutas).
+- Junto a `NewmanScope` están `netman_gen.go`, `netman_gen_test.go`,
+  `newman_gen.go` y `openapi.json`.
+</Checkpoint>
+
+## La línea `tool` de go.mod
+
+Lo que importa tu aplicación, el paquete `github.com/gucodero/netman`, solo
+depende de la librería estándar y del runtime de tagman. El generador
+(`github.com/gucodero/netman/cmd/netman`) depende además de
+`golang.org/x/tools` y del generador de newman, que ningún paquete de tu
+aplicación importa.
+
+**Sin la línea `tool`, `go mod tidy` quita de `go.sum` las dependencias del
+generador**, y `go run github.com/gucodero/netman/cmd/netman` falla con
+`missing go.sum entry`. Con ella, `go mod tidy` las conserva, y las
+dependencias del generador no llegan a tu binario.
+
+### Si ya requieres netman
+
+Si `go.mod` ya requiere netman pero le falta la línea `tool`, declárala con la
+versión que ya requiere:
+
+<Terminal commands="go get -tool github.com/gucodero/netman/cmd/netman@v0.4.1" />
+
+Sin `@versión`, `go get` además sube netman a la última versión, y hay que
+volver a generar con `go generate ./...`. Una aplicación creada con
+`netman init` de v0.3.0 o anterior se arregla con el mismo comando.
+
+<Aside type="caution" title="netman, newman y tagman van juntos">
+  netman fija en su `go.mod` el newman y el tagman con los que se probó, y
+  corre sus generadores con las versiones del `go.mod` de tu aplicación. No
+  subas newman ni tagman por su cuenta: sube netman y vuelve a generar. Ver
+  [Versiones y actualización](/netman/referencia/versiones/).
+</Aside>
+
+## Lo que puede chocar con tu código
+
+Un módulo que ya existe puede tener nombres o archivos que netman usa.
+
+### NewmanApplication
+
+Si ya usabas newman, tu `main` puede declarar `NewmanApplication`. Una app de
+netman no la declara: su entrada es `serve()` (NT004). Salida real:
+
+```
+app.go:3:6: netman: a netman application has no NewmanApplication: generated serve() is its entry point; call it from main as os.Exit(serve()) (NT004)
+```
+
+### Nombres reservados
+
+Los identificadores `serve`, `newNetmanClient` y los que empiezan con `netman`
+están reservados en el paquete de `main`, también en sus pruebas (NT005).
+Real, con `func netmanEditor()` en `main_test.go`:
+
+```
+main_test.go:17:6: netman: netmanEditor is reserved for code generated by netman; rename it (NT005)
+```
+
+### Un openapi.json propio
+
+netman escribe `openapi.json` junto a `NewmanScope`. Si ahí ya hay un
+`openapi.json` que netman no generó, es de la aplicación: netman no genera
+nada y lo informa (NT009), para que lo muevas o le cambies el nombre. Salida
+real:
+
+```
+openapi.json: netman: openapi.json was not generated by netman, which writes the description of the API there; move it or rename it (NT009)
+	netman replaces only an openapi.json that it generated: one with its mark at the root, "x-generator": "netman"
+	or one of netman v0.3.0 or earlier, which has no mark: openapi, info, paths and components at the root and nothing else, with "openapi": "3.1.0" and the Problem schema of netman in components.schemas
+	if netman generated it and it was edited since, delete it: netman writes it again
+```
+
+### NewmanScope
+
+`NewmanScope` tiene una firma fija: `(ctx context.Context, r *http.Request)`,
+en ese orden. Si falta, o tiene otros parámetros, es NT003.
+
+### Paquetes fuera de los patrones
+
+La línea de `//go:generate` pasa `./...`, así que netman analiza todos los
+paquetes bajo el directorio de `main`. Si un paquete del módulo con
+directivas `//netman` queda fuera de los patrones, y los analizados lo
+importan o está bajo el directorio actual, netman genera igual y lo avisa
+(NT008): sus rutas no se sirven.
+
+<Aside type="caution" title="Si main no está en la raíz del módulo">
+  En un módulo con `main` en `cmd/app` y los controllers en `internal/...`,
+  `./...` desde `cmd/app` no cubre los controllers. `main` no los importa y
+  no están bajo su directorio, así que netman no los ve y **NT008 no sale**:
+  los únicos avisos son NM603 y NT006, la generación termina bien y la app
+  responde 404 a todo. Haz que los patrones del `//go:generate` cubran los
+  paquetes de los controllers, por ejemplo desde `cmd/app`:
+
+  ```go
+  //go:generate go run github.com/gucodero/netman/cmd/netman ../../...
+  ```
+</Aside>
+
+## Lo que init escribe y aquí no
+
+`netman init` escribe además `main_test.go`, que prueba la ruta de ejemplo
+con el cliente generado, y `AGENTS.md`, con los comandos y las reglas para un
+agente. No hacen falta para que la app funcione. Cómo escribir las pruebas
+está en [Pruebas](/netman/guias/pruebas/), y el contenido de `AGENTS.md`, en
+[Para agentes](/netman/referencia/agentes/).
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Tutorial: instalación y primer proyecto" href="/netman/tutorial/01-instalacion/" description="Lo que escribe netman init en un directorio vacío." />
+  <LinkCard title="Tutorial: tu primer controller" href="/netman/tutorial/02-controller/" description="El siguiente paso: una ruta propia." />
+  <LinkCard title="Cómo funciona el generador" href="/netman/guias/generador/" description="Qué hace go generate y qué archivos escribe." />
+  <LinkCard title="Referencia: CLI" href="/netman/referencia/cli/" description="netman init, netman dev y los flags del generador." />
+</CardGrid>

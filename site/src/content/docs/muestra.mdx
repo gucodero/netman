@@ -1,0 +1,101 @@
+---
+title: 'Muestra de componentes'
+description: 'Página interna: usa todos los componentes de la guía. Es un borrador, así que solo existe con npm run dev.'
+draft: true
+pagefind: false
+---
+
+import TutorialCode from '../../components/TutorialCode.astro';
+import TutorialDiff from '../../components/TutorialDiff.astro';
+import StepFiles from '../../components/StepFiles.astro';
+import RequestPlayground from '../../components/RequestPlayground.astro';
+import StepProgress from '../../components/StepProgress.astro';
+import Quiz from '../../components/Quiz.astro';
+import Terminal from '../../components/Terminal.astro';
+import Pipeline from '../../components/Pipeline.astro';
+import RequestAnatomy from '../../components/RequestAnatomy.astro';
+import DiagnosticsExplorer from '../../components/DiagnosticsExplorer.astro';
+import Checkpoint from '../../components/Checkpoint.astro';
+import NextStep from '../../components/NextStep.astro';
+
+Esta página no se publica (`draft: true`): sirve para ver los componentes con
+`npm run dev` en `/netman/muestra/`. Su contrato está en
+`src/components/README.md`.
+
+## TutorialCode
+
+<TutorialCode step="05-validacion" file="tasks/tasks.go" mark="{48-52}" ins={['validate:']} collapse="1-12" />
+
+## TutorialDiff
+
+<TutorialDiff step="05-validacion" file="tasks/tasks.go" context={3} />
+
+<TutorialDiff step="02-controller" file="tasks/tasks.go" context={2} />
+
+## StepFiles
+
+<StepFiles step="05-validacion" />
+
+## RequestPlayground
+
+<RequestPlayground step="05-validacion" />
+
+## RequestAnatomy
+
+<RequestAnatomy
+  request={`GET /tasks/[[2|id]]?done=[[true|done]] HTTP/1.1
+Host: localhost:8080
+[[X-Limit|limit]]: [[10|limit]]`}
+  code={`type GetTaskIn struct {
+	[[ID|id]]    int64 \`path:"id" validate:"min=1"\`
+	[[Done|done]]  bool  \`query:"done"\`
+	[[Limit|limit]] int   \`header:"X-Limit" validate:"max=50"\`
+}`}
+  notes={{
+    id: 'El segmento `{id}` de la ruta llega a `ID` por `path:"id"`; con `min=1`, un 0 es un 422.',
+    done: 'La query `?done=true` se lee como `bool`; un valor que no se puede leer es un 400.',
+    limit: 'Las cabeceras se leen con `header:"X-Limit"`; el nombre no distingue mayúsculas.',
+  }}
+/>
+
+## Pipeline
+
+<Pipeline />
+
+## Terminal
+
+<Terminal
+  commands={['go generate ./...', 'go run github.com/gucodero/netman/cmd/netman dev']}
+  output="netman: listening on :8080"
+  title="tareas"
+/>
+
+## Quiz
+
+<Quiz
+  question="¿Qué responde netman si el cuerpo trae un campo que `Body` no tiene?"
+  options={['Lo ignora y responde 200', 'Un 400 que nombra el campo', 'Un 422 con un error por campo', 'Un 500 sin detalles']}
+  answer={1}
+  explanation="El JSON del cuerpo es estricto: un campo desconocido es un **400** con el campo. El 422 es para los valores que no pasan sus reglas `validate`."
+/>
+
+## Checkpoint
+
+<Checkpoint command="go test ./...">
+- `go generate ./...` termina sin errores.
+- `curl localhost:8080/tasks` devuelve las tareas pendientes.
+</Checkpoint>
+
+## NextStep
+
+<NextStep step="05-validacion" />
+
+## StepProgress
+
+<StepProgress step="05-validacion" />
+
+<StepProgress variant="full" />
+
+## DiagnosticsExplorer
+
+<DiagnosticsExplorer />

@@ -1,0 +1,43 @@
+{
+  "requests": [
+    {
+      "id": "saludo",
+      "label": "Saludar a world",
+      "description": "La ruta que escribe netman init: el nombre sale del path.",
+      "method": "GET",
+      "path": "/hello/world",
+      "headers": {}
+    },
+    {
+      "id": "saludo-gritado",
+      "label": "Saludar en mayúsculas",
+      "description": "shout es un parámetro de la query que netman lee como bool.",
+      "method": "GET",
+      "path": "/hello/world?shout=true",
+      "headers": {}
+    },
+    {
+      "id": "nadie",
+      "label": "Saludar a nobody",
+      "description": "El handler devuelve netman.NotFound: la respuesta es un problema RFC 9457.",
+      "method": "GET",
+      "path": "/hello/nobody",
+      "headers": {}
+    },
+    {
+      "id": "nombre-largo",
+      "label": "Un nombre de más de 40 letras",
+      "description": "El tag validate:\"max=40\" rechaza el nombre con un 422 que dice qué parámetro falló.",
+      "method": "GET",
+      "path": "/hello/abcdefghijklmnopqrstuvwxyzabcdefghijklmno",
+      "headers": {}
+    },
+    {
+      "id": "sin-ruta",
+      "label": "Una ruta que no existe",
+      "method": "GET",
+      "path": "/goodbye",
+      "headers": {}
+    }
+  ]
+}

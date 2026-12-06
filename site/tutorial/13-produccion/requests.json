@@ -1,0 +1,28 @@
+{
+  "requests": [
+    {
+      "id": "salud",
+      "label": "Preguntar si la app está en pie",
+      "description": "HealthController, en su propio paquete, responde /healthz: lo que consulta un balanceador o Kubernetes.",
+      "method": "GET",
+      "path": "/healthz",
+      "headers": {}
+    },
+    {
+      "id": "listar",
+      "label": "Listar las tareas",
+      "description": "La app de producción es el binario de go build: el puerto sale de PORT.",
+      "method": "GET",
+      "path": "/tasks",
+      "headers": {}
+    },
+    {
+      "id": "crear",
+      "label": "Crear una tarea",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": { "Content-Type": "application/json", "Authorization": "Bearer ana-token" },
+      "body": "{\"title\":\"Publicar la API\",\"priority\":\"high\",\"tags\":[\"netman\"]}"
+    }
+  ]
+}

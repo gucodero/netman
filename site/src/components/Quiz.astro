@@ -1,0 +1,245 @@
+---
+/**
+ * <Quiz question="¿…?" options={['…', '…']} answer={1} explanation="…" />
+ *
+ * Una pregunta de opción única. El lector elige, pulsa "Comprobar" y ve si
+ * acertó; al acertar (o al pedir la respuesta) ve la explicación. Los textos
+ * admiten `código` y **negrita**.
+ *
+ * Props:
+ * - question: string      la pregunta.
+ * - options: string[]     las opciones (al menos dos).
+ * - answer: number        índice de la correcta, desde 0.
+ * - explanation?: string  por qué es la correcta.
+ */
+import { inline } from '../lib/inline';
+
+interface Props {
+	question: string;
+	options: string[];
+	answer: number;
+	explanation?: string;
+}
+
+const { question, options, answer, explanation } = Astro.props;
+if (!Array.isArray(options) || options.length < 2) {
+	throw new Error(`[Quiz] "${question}" necesita al menos dos opciones.`);
+}
+if (!Number.isInteger(answer) || answer < 0 || answer >= options.length) {
+	throw new Error(`[Quiz] "${question}": answer=${answer} no es el índice de una opción (0 a ${options.length - 1}).`);
+}
+const uid = `quiz-${Math.random().toString(36).slice(2, 8)}`;
+---
+
+<form class="nm-quiz nm-card not-content nm-ui" data-nm-quiz data-answer={answer}>
+	<fieldset>
+		<legend>
+			<span class="nm-quiz-kicker">Comprueba lo que aprendiste</span>
+			<span class="nm-quiz-q" set:html={inline(question)} />
+		</legend>
+		<div class="nm-quiz-options">
+			{
+				options.map((o, i) => (
+					<label class="nm-quiz-option">
+						<input type="radio" name={uid} value={i} />
+						<span class="nm-quiz-mark" aria-hidden="true">{String.fromCharCode(65 + i)}</span>
+						<span set:html={inline(o)} />
+					</label>
+				))
+			}
+		</div>
+	</fieldset>
+	<div class="nm-quiz-actions">
+		<button type="submit" class="nm-btn nm-btn-primary">Comprobar</button>
+		<button type="button" class="nm-btn nm-btn-small" data-reveal hidden>Ver la respuesta</button>
+	</div>
+	<div class="nm-quiz-feedback" aria-live="polite" data-feedback></div>
+	{explanation && <template data-explanation set:html={inline(explanation)} />}
+</form>
+
+<script>
+	document.querySelectorAll<HTMLFormElement>('[data-nm-quiz]').forEach((form) => {
+		const answer = Number(form.dataset.answer);
+		const feedback = form.querySelector<HTMLElement>('[data-feedback]')!;
+		const reveal = form.querySelector<HTMLButtonElement>('[data-reveal]')!;
+		const explanation = form.querySelector<HTMLTemplateElement>('template[data-explanation]');
+		const options = [...form.querySelectorAll<HTMLLabelElement>('.nm-quiz-option')];
+
+		function show(kind: 'ok' | 'bad' | 'info', title: string, withExplanation: boolean) {
+			feedback.dataset.kind = kind;
+			feedback.innerHTML = '';
+			const strong = document.createElement('strong');
+			strong.textContent = title;
+			feedback.append(strong);
+			if (withExplanation && explanation) {
+				const p = document.createElement('p');
+				p.append(explanation.content.cloneNode(true));
+				feedback.append(p);
+			}
+		}
+
+		function markCorrect() {
+			options.forEach((o, i) => o.toggleAttribute('data-correct', i === answer));
+		}
+
+		form.addEventListener('change', () => {
+			options.forEach((o) => o.removeAttribute('data-wrong'));
+		});
+
+		form.addEventListener('submit', (e) => {
+			e.preventDefault();
+			const checked = form.querySelector<HTMLInputElement>('input[type="radio"]:checked');
+			if (!checked) {
+				show('info', 'Elige una opción primero.', false);
+				return;
+			}
+			const i = Number(checked.value);
+			if (i === answer) {
+				markCorrect();
+				reveal.hidden = true;
+				show('ok', '¡Correcto!', true);
+			} else {
+				options[i].setAttribute('data-wrong', '');
+				reveal.hidden = false;
+				show('bad', 'No es esa. Prueba otra vez.', false);
+			}
+		});
+
+		reveal.addEventListener('click', () => {
+			markCorrect();
+			reveal.hidden = true;
+			show('info', `La respuesta es la ${String.fromCharCode(65 + answer)}.`, true);
+		});
+	});
+</script>
+
+<style>
+	.nm-quiz {
+		margin: 2rem 0;
+		padding: 1.1rem 1.25rem 1.2rem;
+	}
+	fieldset {
+		border: 0;
+		margin: 0;
+		padding: 0;
+	}
+	legend {
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.3rem;
+		margin-bottom: 0.8rem;
+	}
+	.nm-quiz-kicker {
+		font-size: 0.7rem;
+		font-weight: 700;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		background: var(--nm-gradient);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+	}
+	.nm-quiz-q {
+		font-weight: 650;
+		font-size: var(--sl-text-base);
+		color: var(--sl-color-white);
+	}
+	.nm-quiz-options {
+		display: grid;
+		gap: 0.4rem;
+	}
+	.nm-quiz-option {
+		display: flex;
+		align-items: center;
+		gap: 0.7rem;
+		padding: 0.55rem 0.75rem;
+		border: 1px solid var(--nm-border);
+		border-radius: var(--nm-radius-sm);
+		background: var(--nm-surface-2);
+		cursor: pointer;
+		transition: border-color 0.15s ease, background-color 0.15s ease;
+	}
+	.nm-quiz-option:hover {
+		border-color: color-mix(in srgb, var(--sl-color-accent) 60%, var(--nm-border));
+	}
+	.nm-quiz-option input {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+	}
+	.nm-quiz-option:has(input:focus-visible) {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 2px;
+	}
+	.nm-quiz-option:has(input:checked) {
+		border-color: var(--sl-color-accent);
+		background: color-mix(in srgb, var(--sl-color-accent) 12%, var(--nm-surface-2));
+	}
+	.nm-quiz-mark {
+		flex: none;
+		display: grid;
+		place-items: center;
+		inline-size: 1.6rem;
+		block-size: 1.6rem;
+		border-radius: 50%;
+		border: 1.5px solid var(--nm-border);
+		font-size: var(--sl-text-xs);
+		font-weight: 700;
+		color: var(--sl-color-gray-2);
+	}
+	.nm-quiz-option:has(input:checked) .nm-quiz-mark {
+		border-color: var(--sl-color-accent);
+		color: var(--sl-color-text-accent);
+	}
+	.nm-quiz-option[data-wrong] {
+		border-color: var(--nm-bad);
+		background: var(--nm-bad-bg);
+	}
+	.nm-quiz-option[data-wrong] .nm-quiz-mark {
+		border-color: var(--nm-bad);
+		color: var(--nm-bad);
+	}
+	.nm-quiz-option[data-correct] {
+		border-color: var(--nm-ok);
+		background: var(--nm-ok-bg);
+	}
+	.nm-quiz-option[data-correct] .nm-quiz-mark {
+		border-color: var(--nm-ok);
+		background: var(--nm-ok);
+		color: var(--sl-color-black);
+	}
+	.nm-quiz-actions {
+		display: flex;
+		gap: 0.6rem;
+		align-items: center;
+		margin-top: 0.9rem;
+	}
+	.nm-quiz-feedback:empty {
+		display: none;
+	}
+	.nm-quiz-feedback {
+		margin-top: 0.9rem;
+		padding: 0.7rem 0.9rem;
+		border-radius: var(--nm-radius-sm);
+		border: 1px solid var(--nm-border);
+		background: var(--nm-surface-2);
+	}
+	.nm-quiz-feedback[data-kind='ok'] {
+		border-color: color-mix(in srgb, var(--nm-ok) 50%, transparent);
+		background: var(--nm-ok-bg);
+	}
+	.nm-quiz-feedback[data-kind='ok'] :global(strong) {
+		color: var(--nm-ok);
+	}
+	.nm-quiz-feedback[data-kind='bad'] {
+		border-color: color-mix(in srgb, var(--nm-bad) 50%, transparent);
+		background: var(--nm-bad-bg);
+	}
+	.nm-quiz-feedback[data-kind='bad'] :global(strong) {
+		color: var(--nm-bad);
+	}
+	.nm-quiz-feedback :global(p) {
+		margin: 0.35rem 0 0;
+	}
+</style>

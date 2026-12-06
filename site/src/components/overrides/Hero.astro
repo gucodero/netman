@@ -1,0 +1,208 @@
+---
+/*
+ * El hero de la portada (template splash), al estilo de angular.dev: titular
+ * con gradiente, el gopher con un halo y los botones del frontmatter.
+ * Usa los mismos campos que el Hero de Starlight (hero.title, tagline, image,
+ * actions).
+ */
+import { Image } from 'astro:assets';
+import { LinkButton } from '@astrojs/starlight/components';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, image, actions = [] } = data.hero || {};
+const file = image && 'file' in image ? image.file : image && 'dark' in image ? image.dark : undefined;
+const alt = image?.alt ?? '';
+---
+
+<div class="nm-hero">
+	<div class="nm-hero-copy">
+		<p class="nm-hero-badge">
+			<span class="nm-hero-pulse" aria-hidden="true"></span> Go 1.26+ · sin reflection · MIT
+		</p>
+		<h1 id="_top" data-page-title set:html={title} />
+		{tagline && <p class="nm-hero-tagline" set:html={tagline} />}
+		{
+			actions.length > 0 && (
+				<div class="nm-hero-actions">
+					{actions.map(({ attrs: { class: className, ...attrs } = {}, icon, link: href, text, variant }) => (
+						<LinkButton {href} {variant} icon={icon?.name} class:list={[className]} {...attrs}>
+							{text}
+						</LinkButton>
+					))}
+				</div>
+			)
+		}
+	</div>
+	{
+		file && (
+			<div class="nm-hero-art">
+				<div class="nm-hero-orb" aria-hidden="true" />
+				<div class="nm-hero-ring" aria-hidden="true" />
+				<Image src={file} alt={alt} width={360} height={420} loading="eager" fetchpriority="high" class="nm-hero-gopher" />
+			</div>
+		)
+	}
+</div>
+
+<style>
+	.nm-hero {
+		position: relative;
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 2rem;
+		align-items: center;
+		padding-block: 2.5rem 1.5rem;
+	}
+	@media (min-width: 50rem) {
+		.nm-hero {
+			grid-template-columns: 7fr 5fr;
+			padding-block: clamp(3rem, 8vmin, 6rem) 2rem;
+		}
+	}
+	.nm-hero-copy {
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+		align-items: flex-start;
+	}
+	.nm-hero-badge {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0.3rem 0.8rem;
+		border-radius: 999px;
+		font-size: var(--sl-text-xs);
+		font-weight: 600;
+		color: var(--sl-color-gray-2);
+		border: 1px solid transparent;
+		background:
+			linear-gradient(var(--nm-surface), var(--nm-surface)) padding-box,
+			var(--nm-gradient-border) border-box;
+	}
+	.nm-hero-pulse {
+		inline-size: 0.5rem;
+		block-size: 0.5rem;
+		border-radius: 50%;
+		background: var(--nm-ok);
+		box-shadow: 0 0 0 0 color-mix(in srgb, var(--nm-ok) 60%, transparent);
+		animation: nm-pulse 2.4s ease-out infinite;
+	}
+	@keyframes nm-pulse {
+		70% {
+			box-shadow: 0 0 0 8px transparent;
+		}
+		100% {
+			box-shadow: 0 0 0 0 transparent;
+		}
+	}
+	h1 {
+		margin: 0;
+		font-size: clamp(2.6rem, 1rem + 6vw, 4.75rem);
+		line-height: 1.02;
+		font-weight: 800;
+		letter-spacing: -0.045em;
+		color: var(--sl-color-white);
+	}
+	h1 :global(.nm-gradient-text) {
+		display: inline-block;
+		padding-bottom: 0.08em;
+	}
+	.nm-hero-tagline {
+		margin: 0;
+		max-width: 36rem;
+		font-size: clamp(1.05rem, 0.9rem + 0.6vw, 1.3rem);
+		line-height: 1.55;
+		color: var(--sl-color-gray-2);
+	}
+	.nm-hero-tagline :global(a) {
+		color: var(--sl-color-text-accent);
+		text-underline-offset: 0.2em;
+	}
+	.nm-hero-tagline :global(strong) {
+		color: var(--sl-color-white);
+	}
+	.nm-hero-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem 1rem;
+		margin-top: 0.25rem;
+	}
+	.nm-hero-art {
+		position: relative;
+		display: grid;
+		place-items: center;
+		min-height: 18rem;
+	}
+	.nm-hero-orb {
+		position: absolute;
+		inset: 8% 6%;
+		border-radius: 50%;
+		background:
+			radial-gradient(circle at 30% 30%, rgb(123 97 255 / 0.55), transparent 60%),
+			radial-gradient(circle at 70% 70%, rgb(121 208 230 / 0.45), transparent 60%),
+			radial-gradient(circle at 70% 30%, rgb(228 95 191 / 0.4), transparent 55%);
+		filter: blur(40px);
+		animation: nm-orb 12s ease-in-out infinite alternate;
+	}
+	:global([data-theme='light']) .nm-hero-orb {
+		opacity: 0.55;
+	}
+	.nm-hero-ring {
+		position: absolute;
+		width: min(22rem, 80%);
+		aspect-ratio: 1;
+		border-radius: 50%;
+		border: 1px dashed color-mix(in srgb, var(--nm-cyan) 45%, transparent);
+		animation: nm-spin 40s linear infinite;
+	}
+	.nm-hero-ring::before,
+	.nm-hero-ring::after {
+		content: '';
+		position: absolute;
+		inline-size: 0.7rem;
+		block-size: 0.7rem;
+		border-radius: 50%;
+		background: var(--nm-violet);
+		box-shadow: 0 0 16px var(--nm-violet);
+		top: -0.35rem;
+		left: calc(50% - 0.35rem);
+	}
+	.nm-hero-ring::after {
+		background: var(--nm-cyan);
+		box-shadow: 0 0 16px var(--nm-cyan);
+		top: auto;
+		bottom: -0.35rem;
+	}
+	.nm-hero-gopher {
+		position: relative;
+		width: min(17rem, 70%);
+		height: auto;
+		filter: drop-shadow(0 30px 40px rgb(35 57 91 / 0.55));
+		animation: nm-float 6s ease-in-out infinite;
+	}
+	@keyframes nm-float {
+		50% {
+			transform: translateY(-12px) rotate(-1.5deg);
+		}
+	}
+	@keyframes nm-spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	@keyframes nm-orb {
+		to {
+			transform: scale(1.08) rotate(20deg);
+		}
+	}
+	@media (max-width: 50rem) {
+		.nm-hero-art {
+			order: -1;
+			min-height: 14rem;
+		}
+		.nm-hero-gopher {
+			width: min(11rem, 50%);
+		}
+	}
+</style>

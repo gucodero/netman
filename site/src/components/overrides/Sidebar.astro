@@ -1,0 +1,37 @@
+---
+/*
+ * El sidebar de Starlight, más una marca en los pasos del tutorial que el
+ * lector completó (los guarda StepProgress en localStorage, "netman-tutorial").
+ */
+import Default from '@astrojs/starlight/components/Sidebar.astro';
+---
+
+<Default />
+
+<script>
+	import { onProgressChange, readProgress, stepFromPath } from '../../scripts/progress';
+
+	function mark() {
+		const done = new Set(readProgress().completed);
+		document.querySelectorAll<HTMLAnchorElement>('nav.sidebar a[href]').forEach((a) => {
+			const step = stepFromPath(new URL(a.href, location.href).pathname);
+			if (!step) return;
+			let note = a.querySelector<HTMLElement>('.nm-done-note');
+			if (done.has(step)) {
+				a.dataset.nmDone = '';
+				if (!note) {
+					note = document.createElement('span');
+					note.className = 'nm-done-note nm-visually-hidden';
+					note.textContent = ' (completado)';
+					a.append(note);
+				}
+			} else {
+				delete a.dataset.nmDone;
+				note?.remove();
+			}
+		});
+	}
+
+	mark();
+	onProgressChange(mark);
+</script>

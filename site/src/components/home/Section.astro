@@ -1,0 +1,62 @@
+---
+/**
+ * Encabezado de una sección de la portada: antetítulo con gradiente, título y
+ * texto. <Section eyebrow="…" title="…">texto</Section>
+ */
+interface Props {
+	eyebrow?: string;
+	title: string;
+	id?: string;
+}
+const { eyebrow, title, id } = Astro.props;
+---
+
+<header class="nm-section not-content">
+	{eyebrow && <p class="nm-section-eyebrow">{eyebrow}</p>}
+	<h2 id={id}>{title}</h2>
+	{Astro.slots.has('default') && <div class="nm-section-text"><slot /></div>}
+</header>
+
+<style>
+	.nm-section {
+		margin: 5rem 0 1.75rem;
+		text-align: center;
+	}
+	.nm-section-eyebrow {
+		margin: 0 auto 0.5rem;
+		width: fit-content;
+		font-size: var(--sl-text-xs);
+		font-weight: 700;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		background: var(--nm-gradient);
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+	}
+	h2 {
+		margin: 0;
+		font-size: clamp(1.8rem, 1.2rem + 2.4vw, 2.75rem);
+		line-height: 1.1;
+		font-weight: 800;
+		letter-spacing: -0.035em;
+		color: var(--sl-color-white);
+	}
+	.nm-section-text {
+		max-width: 40rem;
+		margin: 0.9rem auto 0;
+		font-size: var(--sl-text-lg);
+		color: var(--sl-color-gray-2);
+		line-height: 1.6;
+	}
+	.nm-section-text :global(p) {
+		margin: 0;
+	}
+	.nm-section-text :global(code) {
+		font-family: var(--__sl-font-mono);
+		font-size: 0.85em;
+		padding: 0.08em 0.35em;
+		border-radius: 0.3rem;
+		background: var(--sl-color-bg-inline-code);
+	}
+</style>

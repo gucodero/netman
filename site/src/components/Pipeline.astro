@@ -1,0 +1,375 @@
+---
+/**
+ * <Pipeline />
+ *
+ * Diagrama animado de lo que hace `go generate`: tus fuentes pasan por tagman,
+ * newman y netman, en ese orden y en memoria; el resultado se compila una vez
+ * y solo entonces se escriben los archivos. Cada etapa es una pestaña: se
+ * recorren solas (con botón de pausa) o con el teclado (flechas, Inicio, Fin).
+ * Con prefers-reduced-motion no avanza solo.
+ *
+ * Props:
+ * - autoplay?: boolean  recorrer las etapas solo (por defecto, true).
+ */
+interface Props {
+	autoplay?: boolean;
+}
+
+const { autoplay = true } = Astro.props;
+const uid = `pl-${Math.random().toString(36).slice(2, 8)}`;
+
+const stages = [
+	{
+		name: 'Tus fuentes',
+		tag: 'escribes',
+		text: 'Controllers, services y guards como structs; los In y Out con sus tags; las directivas //netman y newman.yaml.',
+		files: ['tasks/tasks.go', 'main.go', 'newman.yaml'],
+	},
+	{
+		name: 'tagman',
+		tag: 'validación',
+		text: 'Convierte los tags validate en un método Validate() por struct, sin reflection.',
+		files: ['tagman_gen.go'],
+	},
+	{
+		name: 'newman',
+		tag: 'inyección',
+		text: 'Arma el contenedor: constructores de los módulos, sus vidas (singleton o por petición) y el scope de cada petición.',
+		files: ['newman_gen.go', 'newman_structs_gen.go'],
+	},
+	{
+		name: 'netman',
+		tag: 'rutas',
+		text: 'Lee las directivas y los In: genera el router, el binding, serve(), el cliente de pruebas y OpenAPI.',
+		files: ['netman_gen.go', 'netman_gen_test.go', 'openapi.json'],
+	},
+	{
+		name: 'Compila',
+		tag: 'una vez',
+		text: 'Todo lo anterior pasó en memoria, cada etapa viendo lo de las anteriores. Ahora se compila el resultado una sola vez.',
+		files: ['go build (en memoria)'],
+	},
+	{
+		name: 'Escribe',
+		tag: 'si todo va bien',
+		text: 'Solo si no hubo errores escribe los archivos, y no toca los que ya tienen lo que generaría.',
+		files: ['*_gen.go', 'openapi.json'],
+	},
+];
+---
+
+<figure
+	class="nm-pipeline nm-card not-content nm-ui"
+	data-nm-pipeline
+	data-autoplay={autoplay ? '' : undefined}
+	aria-labelledby={`${uid}-cap`}
+>
+	<figcaption id={`${uid}-cap`} class="nm-pl-cap">
+		<span class="nm-pl-kicker">go generate ./...</span>
+		<span>
+			Tus fuentes pasan por tagman, newman y netman, en ese orden y en memoria: cada uno ve lo que
+			generaron los anteriores. El resultado se compila una vez y solo entonces se escriben los
+			archivos.
+		</span>
+	</figcaption>
+
+	<div class="nm-pl-track">
+		<div class="nm-pl-rail" aria-hidden="true"><span></span></div>
+		<div class="nm-pl-nodes" role="tablist" aria-label="Etapas del generador">
+			{
+				stages.map((s, i) => (
+					<button
+						type="button"
+						role="tab"
+						id={`${uid}-tab-${i}`}
+						aria-controls={`${uid}-panel-${i}`}
+						aria-selected={i === 0 ? 'true' : 'false'}
+						tabindex={i === 0 ? 0 : -1}
+						class:list={['nm-pl-node', { 'nm-pl-tool': i >= 1 && i <= 3 }]}
+						style={`--i:${i}`}
+					>
+						<span class="nm-pl-dot" aria-hidden="true">{i + 1}</span>
+						<span class="nm-pl-name">{s.name}</span>
+						<span class="nm-pl-tag">{s.tag}</span>
+					</button>
+				))
+			}
+		</div>
+	</div>
+
+	{
+		stages.map((s, i) => (
+			<div
+				class="nm-pl-panel"
+				role="tabpanel"
+				id={`${uid}-panel-${i}`}
+				aria-labelledby={`${uid}-tab-${i}`}
+				hidden={i !== 0}
+			>
+				<p>{s.text}</p>
+				<ul class="nm-pl-files" aria-label="Archivos">
+					{s.files.map((f) => (
+						<li>
+							<code>{f}</code>
+						</li>
+					))}
+				</ul>
+			</div>
+		))
+	}
+
+	<button type="button" class="nm-pl-pause nm-btn nm-btn-small" data-pause aria-pressed="false" hidden>
+		<span data-pause-label>Pausar</span>
+	</button>
+</figure>
+
+<script>
+	document.querySelectorAll<HTMLElement>('[data-nm-pipeline]').forEach((root) => {
+		const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+		const panels = [...root.querySelectorAll<HTMLElement>('[role="tabpanel"]')];
+		const pause = root.querySelector<HTMLButtonElement>('[data-pause]')!;
+		const pauseLabel = root.querySelector<HTMLElement>('[data-pause-label]')!;
+		const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		let current = 0;
+		let timer: number | undefined;
+
+		function select(i: number, focus = false) {
+			current = (i + tabs.length) % tabs.length;
+			tabs.forEach((t, k) => {
+				const on = k === current;
+				t.setAttribute('aria-selected', String(on));
+				t.tabIndex = on ? 0 : -1;
+				t.toggleAttribute('data-passed', k < current);
+			});
+			panels.forEach((p, k) => (p.hidden = k !== current));
+			root.style.setProperty('--progress', String(current / (tabs.length - 1)));
+			if (focus) tabs[current].focus();
+		}
+
+		function stop() {
+			if (timer !== undefined) window.clearInterval(timer);
+			timer = undefined;
+			pause.setAttribute('aria-pressed', 'true');
+			pauseLabel.textContent = 'Reproducir';
+			root.removeAttribute('data-playing');
+		}
+
+		function play() {
+			stop();
+			pause.setAttribute('aria-pressed', 'false');
+			pauseLabel.textContent = 'Pausar';
+			root.setAttribute('data-playing', '');
+			timer = window.setInterval(() => select(current + 1), 2600);
+		}
+
+		tabs.forEach((t, i) => {
+			t.addEventListener('click', () => {
+				stop();
+				select(i);
+			});
+			t.addEventListener('keydown', (e) => {
+				const keys: Record<string, number> = {
+					ArrowRight: current + 1,
+					ArrowDown: current + 1,
+					ArrowLeft: current - 1,
+					ArrowUp: current - 1,
+					Home: 0,
+					End: tabs.length - 1,
+				};
+				if (e.key in keys) {
+					e.preventDefault();
+					stop();
+					select(keys[e.key], true);
+				}
+			});
+		});
+
+		pause.addEventListener('click', () => (timer === undefined ? play() : stop()));
+		select(0);
+		if (root.hasAttribute('data-autoplay') && !reduce) {
+			pause.hidden = false;
+			// Solo avanza mientras se ve.
+			new IntersectionObserver(([entry]) => {
+				if (entry.isIntersecting && pause.getAttribute('aria-pressed') === 'false') {
+					if (timer === undefined) play();
+				} else if (!entry.isIntersecting && timer !== undefined) {
+					window.clearInterval(timer);
+					timer = undefined;
+				}
+			}).observe(root);
+		}
+	});
+</script>
+
+<style>
+	.nm-pipeline {
+		position: relative;
+		margin: 2rem 0;
+		padding: 1.25rem 1.25rem 1.1rem;
+		--progress: 0;
+	}
+	.nm-pl-cap {
+		display: flex;
+		flex-direction: column;
+		gap: 0.3rem;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-2);
+		margin-bottom: 1.25rem;
+		padding-right: 6rem;
+	}
+	.nm-pl-kicker {
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-xs);
+		font-weight: 600;
+		color: var(--sl-color-text-accent);
+	}
+	.nm-pl-track {
+		position: relative;
+	}
+	.nm-pl-rail {
+		position: absolute;
+		left: calc(100% / 12);
+		right: calc(100% / 12);
+		top: 1.15rem;
+		height: 3px;
+		border-radius: 3px;
+		background: var(--nm-border);
+		overflow: hidden;
+	}
+	.nm-pl-rail span {
+		position: absolute;
+		inset: 0;
+		transform-origin: left;
+		transform: scaleX(var(--progress));
+		background: var(--nm-gradient-strong);
+		transition: transform 0.6s ease;
+	}
+	.nm-pl-rail::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		left: -20%;
+		width: 20%;
+		height: 100%;
+		background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.8), transparent);
+		opacity: 0;
+	}
+	[data-playing] .nm-pl-rail::after {
+		opacity: 0.7;
+		animation: nm-flow 2.6s linear infinite;
+	}
+	@keyframes nm-flow {
+		to {
+			left: 100%;
+		}
+	}
+	.nm-pl-nodes {
+		position: relative;
+		display: grid;
+		grid-template-columns: repeat(6, 1fr);
+		gap: 0.25rem;
+	}
+	.nm-pl-node {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0 0.15rem 0.35rem;
+		background: none;
+		border: 0;
+		border-radius: 0.6rem;
+		font: inherit;
+		color: inherit;
+		cursor: pointer;
+		text-align: center;
+	}
+	.nm-pl-dot {
+		display: grid;
+		place-items: center;
+		inline-size: 2.3rem;
+		block-size: 2.3rem;
+		border-radius: 50%;
+		font-size: var(--sl-text-xs);
+		font-weight: 700;
+		color: var(--sl-color-gray-2);
+		background: var(--nm-surface);
+		border: 2px solid var(--nm-border);
+		transition: transform 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+	}
+	.nm-pl-tool .nm-pl-dot {
+		border-color: color-mix(in srgb, var(--sl-color-accent) 55%, var(--nm-border));
+	}
+	.nm-pl-node[data-passed] .nm-pl-dot {
+		background: color-mix(in srgb, var(--sl-color-accent) 20%, var(--nm-surface));
+		color: var(--sl-color-white);
+	}
+	.nm-pl-node[aria-selected='true'] .nm-pl-dot {
+		background: var(--nm-gradient-button);
+		color: #fff;
+		border-color: transparent;
+		transform: scale(1.12);
+		box-shadow: 0 0 0 5px color-mix(in srgb, var(--nm-violet) 25%, transparent),
+			0 8px 24px -6px var(--nm-glow);
+	}
+	.nm-pl-name {
+		font-weight: 650;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-white);
+		line-height: 1.2;
+	}
+	.nm-pl-tag {
+		font-size: 0.68rem;
+		color: var(--nm-text-muted);
+		line-height: 1.2;
+	}
+	.nm-pl-panel {
+		margin-top: 1rem;
+		padding: 0.85rem 1rem;
+		border-radius: var(--nm-radius-sm);
+		border: 1px solid var(--nm-border);
+		background: var(--nm-surface-2);
+		animation: nm-pl-in 0.35s ease-out;
+	}
+	@keyframes nm-pl-in {
+		from {
+			opacity: 0;
+			transform: translateY(4px);
+		}
+	}
+	.nm-pl-panel p {
+		margin: 0;
+		font-size: var(--sl-text-sm);
+	}
+	.nm-pl-files {
+		list-style: none;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin: 0.6rem 0 0;
+		padding: 0;
+	}
+	.nm-pl-files code {
+		border: 1px solid var(--nm-border);
+	}
+	.nm-pl-pause {
+		position: absolute;
+		top: 1rem;
+		right: 1rem;
+	}
+	@media (max-width: 40rem) {
+		.nm-pl-cap {
+			padding-right: 0;
+		}
+		.nm-pl-pause {
+			position: static;
+			margin-top: 0.75rem;
+		}
+		.nm-pl-nodes {
+			grid-template-columns: repeat(3, 1fr);
+			row-gap: 0.75rem;
+		}
+		.nm-pl-rail {
+			display: none;
+		}
+	}
+</style>

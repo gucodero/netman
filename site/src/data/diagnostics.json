@@ -1,0 +1,170 @@
+{
+	"$comment": "Generado por site/tools/diagnostics.mjs (npm run diagnostics): no editar a mano.",
+	"source": "netman -explain",
+	"version": "v0.4.1",
+	"docUrl": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos",
+	"codes": [
+		{
+			"code": "NT001",
+			"severity": "error",
+			"title": "El código no compila",
+			"group": "Programa"
+		},
+		{
+			"code": "NT002",
+			"severity": "error",
+			"title": "Ningún paquete coincide con los patrones",
+			"group": "Programa"
+		},
+		{
+			"code": "NT003",
+			"severity": "error",
+			"title": "Falta NewmanScope(ctx context.Context, r *http.Request), o tiene otros parámetros",
+			"group": "Programa"
+		},
+		{
+			"code": "NT004",
+			"severity": "error",
+			"title": "Una app de netman no declara NewmanApplication: su entrada es serve()",
+			"group": "Programa"
+		},
+		{
+			"code": "NT005",
+			"severity": "error",
+			"title": "El paquete de salida declara un identificador reservado para netman",
+			"group": "Programa"
+		},
+		{
+			"code": "NT006",
+			"severity": "warning",
+			"title": "Ningún método tiene una directiva de ruta",
+			"group": "Programa"
+		},
+		{
+			"code": "NT007",
+			"severity": "error",
+			"title": "NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error)",
+			"group": "Programa"
+		},
+		{
+			"code": "NT008",
+			"severity": "warning",
+			"title": "Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven",
+			"group": "Programa"
+		},
+		{
+			"code": "NT009",
+			"severity": "error",
+			"title": "Donde va openapi.json hay un archivo que netman no generó",
+			"group": "Programa"
+		},
+		{
+			"code": "NT101",
+			"severity": "error",
+			"title": "Directiva //netman mal escrita o fuera de lugar",
+			"group": "Rutas y handlers"
+		},
+		{
+			"code": "NT102",
+			"severity": "error",
+			"title": "Ruta inválida",
+			"group": "Rutas y handlers"
+		},
+		{
+			"code": "NT103",
+			"severity": "error",
+			"title": "Dos rutas coinciden con las mismas peticiones",
+			"group": "Rutas y handlers"
+		},
+		{
+			"code": "NT104",
+			"severity": "error",
+			"title": "El handler no tiene la firma func (c *T) M(ctx context.Context, in In) (Out, error)",
+			"group": "Rutas y handlers"
+		},
+		{
+			"code": "NT105",
+			"severity": "error",
+			"title": "El controller no es un módulo de newman",
+			"group": "Rutas y handlers"
+		},
+		{
+			"code": "NT106",
+			"severity": "error",
+			"title": "Status inválido para la respuesta",
+			"group": "Rutas y handlers"
+		},
+		{
+			"code": "NT107",
+			"severity": "warning",
+			"title": "Dos rutas son la misma operación en OpenAPI, que no tiene {name...} ni {$}: openapi.json describe solo la última",
+			"group": "Rutas y handlers"
+		},
+		{
+			"code": "NT201",
+			"severity": "error",
+			"title": "Campo de In sin origen, con varios o mal escrito",
+			"group": "La petición (In)"
+		},
+		{
+			"code": "NT202",
+			"severity": "error",
+			"title": "Los parámetros de la ruta no coinciden con los campos path de In",
+			"group": "La petición (In)"
+		},
+		{
+			"code": "NT203",
+			"severity": "error",
+			"title": "Tipo de parámetro que netman no sabe leer",
+			"group": "La petición (In)"
+		},
+		{
+			"code": "NT204",
+			"severity": "error",
+			"title": "Body en un método que no lleva cuerpo",
+			"group": "La petición (In)"
+		},
+		{
+			"code": "NT205",
+			"severity": "error",
+			"title": "El código generado no puede nombrar el tipo o el campo",
+			"group": "La petición (In)"
+		},
+		{
+			"code": "NT206",
+			"severity": "warning",
+			"title": "Un parámetro con UnmarshalText no tiene MarshalText: el cliente de pruebas no sabe escribirlo",
+			"group": "La petición (In)"
+		},
+		{
+			"code": "NT207",
+			"severity": "warning",
+			"title": "Un parámetro tiene un UnmarshalText con otra firma: netman no lo llama, y lee el parámetro por su tipo de base",
+			"group": "La petición (In)"
+		},
+		{
+			"code": "NT301",
+			"severity": "error",
+			"title": "Nombre desconocido en //netman:use",
+			"group": "Guards y middlewares"
+		},
+		{
+			"code": "NT302",
+			"severity": "error",
+			"title": "Lo de //netman:use no es un guard ni un middleware",
+			"group": "Guards y middlewares"
+		},
+		{
+			"code": "NT303",
+			"severity": "error",
+			"title": "Un middleware se construye con el router: no puede ser scoped",
+			"group": "Guards y middlewares"
+		},
+		{
+			"code": "NT901",
+			"severity": "error",
+			"title": "Error interno de netman",
+			"group": "Interno"
+		}
+	]
+}

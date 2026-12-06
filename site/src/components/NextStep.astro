@@ -1,0 +1,88 @@
+---
+/**
+ * <NextStep />
+ *
+ * Tarjeta con el enlace al siguiente paso del tutorial (o a las guías, en el
+ * último), con su resumen. El paso actual sale de la URL.
+ *
+ * Props:
+ * - step?: string  el paso actual (por defecto, el de la URL).
+ * - text?: string  texto propio en lugar del resumen del siguiente paso.
+ */
+import { tutorialSteps } from '../data/tutorial-steps.mjs';
+
+interface Props {
+	step?: string;
+	text?: string;
+}
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const fromUrl = Astro.url.pathname.match(/\/tutorial\/(\d\d-[a-z0-9-]+)\/?$/)?.[1];
+const current = Astro.props.step ?? fromUrl;
+const i = tutorialSteps.findIndex((s) => s.slug === current);
+const next = i >= 0 ? tutorialSteps[i + 1] : tutorialSteps[0];
+const target = next
+	? {
+			href: `${base}/tutorial/${next.slug}/`,
+			kicker: `Siguiente · paso ${tutorialSteps.indexOf(next) + 1}`,
+			title: next.title,
+			text: Astro.props.text ?? next.summary,
+		}
+	: {
+			href: `${base}/guias/conceptos/`,
+			kicker: 'Terminaste el tutorial',
+			title: 'Sigue con las guías',
+			text: Astro.props.text ?? 'Cada pieza de netman en detalle: conceptos, generador, módulos y más.',
+		};
+---
+
+<a class="nm-next nm-card not-content nm-ui nm-plain-link" href={target.href}>
+	<span class="nm-next-kicker">{target.kicker}</span>
+	<span class="nm-next-title">{target.title}</span>
+	<span class="nm-next-text">{target.text}</span>
+	<span class="nm-next-arrow" aria-hidden="true">→</span>
+</a>
+
+<style>
+	.nm-next {
+		display: grid;
+		gap: 0.2rem;
+		margin: 2rem 0;
+		padding: 1.1rem 3.5rem 1.1rem 1.25rem;
+		text-decoration: none;
+		color: inherit;
+		transition: transform 0.15s ease, box-shadow 0.15s ease;
+	}
+	.nm-next:hover {
+		transform: translateY(-2px);
+		box-shadow: 0 16px 40px -20px var(--nm-glow);
+	}
+	.nm-next-kicker {
+		font-size: 0.7rem;
+		font-weight: 700;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--sl-color-text-accent);
+	}
+	.nm-next-title {
+		font-size: var(--sl-text-xl);
+		font-weight: 700;
+		color: var(--sl-color-white);
+	}
+	.nm-next-text {
+		font-size: var(--sl-text-sm);
+		color: var(--nm-text-muted);
+	}
+	.nm-next-arrow {
+		position: absolute;
+		right: 1.25rem;
+		top: 50%;
+		translate: 0 -50%;
+		font-size: 1.5rem;
+		color: var(--sl-color-text-accent);
+		transition: translate 0.15s ease;
+	}
+	.nm-next:hover .nm-next-arrow {
+		translate: 4px -50%;
+	}
+</style>

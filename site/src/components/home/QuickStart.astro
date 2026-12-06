@@ -1,0 +1,157 @@
+---
+/**
+ * Los tres comandos para empezar (del README), cada uno con su botón de copiar,
+ * y lo que responde la app.
+ */
+const steps = [
+	{
+		title: 'Crea la app',
+		text: 'netman init escribe main.go, newman.yaml, un controller de ejemplo, una prueba, un AGENTS.md y, si no hay uno, go.mod. Después genera el código.',
+		command: 'mkdir app && cd app\ngo run github.com/gucodero/netman/cmd/netman@latest init example.com/app',
+	},
+	{
+		title: 'Arráncala con recarga',
+		text: 'netman dev genera, compila y sirve en :8080. Con cada cambio la reinicia sin soltar el socket.',
+		command: 'go run github.com/gucodero/netman/cmd/netman dev',
+	},
+	{
+		title: 'Pruébala',
+		text: 'La ruta GET /hello/{name} ya está validada, documentada en OpenAPI y probada.',
+		command: 'curl localhost:8080/hello/world',
+		output: '{"message":"Hello, world!"}',
+	},
+];
+---
+
+<ol class="nm-qs not-content nm-ui">
+	{
+		steps.map((s, i) => (
+			<li class="nm-qs-step nm-card">
+				<div class="nm-qs-info">
+					<span class="nm-qs-num" aria-hidden="true">{i + 1}</span>
+					<div>
+						<p class="nm-qs-title">{s.title}</p>
+						<p class="nm-qs-text">{s.text}</p>
+					</div>
+				</div>
+				<div class="nm-qs-cmd">
+					<div class="nm-qs-bar">
+						<span aria-hidden="true">terminal</span>
+						<button type="button" class="nm-qs-copy" data-nm-copy={s.command} aria-label={`Copiar: ${s.title}`}>
+							<span data-nm-copy-label>Copiar</span>
+						</button>
+					</div>
+					<pre tabindex="0">{s.command.split('\n').map((c) => <span><span class="nm-qs-prompt" aria-hidden="true">$ </span>{c}{'\n'}</span>)}{s.output && <span class="nm-qs-out">{s.output}</span>}</pre>
+				</div>
+			</li>
+		))
+	}
+</ol>
+
+<script>
+	import { installCopyButtons } from '../../scripts/copy';
+	installCopyButtons();
+</script>
+
+<style>
+	.nm-qs {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 1rem;
+	}
+	.nm-qs-step {
+		display: grid;
+		gap: 1rem;
+		padding: 1.1rem 1.2rem;
+		align-items: center;
+	}
+	@media (min-width: 56rem) {
+		.nm-qs-step {
+			grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+			gap: 1.5rem;
+		}
+	}
+	.nm-qs-info {
+		display: flex;
+		gap: 1rem;
+		align-items: flex-start;
+	}
+	.nm-qs-num {
+		flex: none;
+		display: grid;
+		place-items: center;
+		inline-size: 2.4rem;
+		block-size: 2.4rem;
+		border-radius: 0.8rem;
+		font-weight: 800;
+		color: #fff;
+		background: var(--nm-gradient-button);
+		box-shadow: 0 8px 20px -8px var(--nm-glow);
+	}
+	.nm-qs-title {
+		margin: 0.1rem 0 0.2rem;
+		font-weight: 700;
+		font-size: var(--sl-text-lg);
+		color: var(--sl-color-white);
+	}
+	.nm-qs-text {
+		margin: 0;
+		color: var(--sl-color-gray-2);
+		font-size: var(--sl-text-sm);
+	}
+	.nm-qs-cmd {
+		min-width: 0;
+		border-radius: var(--nm-radius-sm);
+		background: #0d1117;
+		border: 1px solid #262c36;
+		overflow: hidden;
+	}
+	.nm-qs-bar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0.3rem 0.4rem 0.3rem 0.8rem;
+		background: #161b22;
+		border-bottom: 1px solid #262c36;
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-2xs);
+		color: #aab1d6;
+	}
+	.nm-qs-copy {
+		font: inherit;
+		font-family: var(--__sl-font);
+		font-weight: 600;
+		color: #e8eaf6;
+		background: rgb(255 255 255 / 0.06);
+		border: 1px solid rgb(255 255 255 / 0.16);
+		border-radius: 0.4rem;
+		padding: 0.2rem 0.6rem;
+		cursor: pointer;
+	}
+	.nm-qs-copy:hover {
+		border-color: #9a86ff;
+	}
+	.nm-qs-copy[data-copied] {
+		color: #4ade80;
+		border-color: #4ade80;
+	}
+	.nm-qs-cmd pre {
+		margin: 0;
+		padding: 0.75rem 0.9rem;
+		overflow-x: auto;
+		font-family: var(--__sl-font-mono);
+		font-size: var(--sl-text-xs);
+		line-height: 1.7;
+		color: #f0f2fb;
+		white-space: pre;
+	}
+	.nm-qs-prompt {
+		color: #79d0e6;
+		user-select: none;
+	}
+	.nm-qs-out {
+		color: #8ee6b5;
+	}
+</style>

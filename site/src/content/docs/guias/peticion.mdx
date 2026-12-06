@@ -1,0 +1,303 @@
+---
+title: 'La petición: In'
+description: 'Cómo netman lee path, query, header, cookie y Body en el struct In: orígenes, tipos de parámetros, UnmarshalText y JSON estricto.'
+---
+
+import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import RequestAnatomy from '../../../components/RequestAnatomy.astro';
+import Quiz from '../../../components/Quiz.astro';
+
+En esta guía aprendes a describir lo que recibe un handler: de dónde sale
+cada campo del struct `In`, qué tipos sabe leer netman, cómo se lee el
+cuerpo JSON y qué responde cuando la petición no se puede leer o no es
+válida.
+
+## El struct In
+
+Todo handler recibe un `In`: un struct con un campo por dato de la petición
+(`struct{}` si no lee nada). netman genera el código que llena cada campo
+antes de llamar al handler. **Cada campo lleva de dónde viene:**
+
+| Origen | Tag o nombre | Ejemplo | Notas |
+|---|---|---|---|
+| path | `path:"id"` | ``ID int64 `path:"id"` `` | el `{id}` de la ruta |
+| query | `query:"limit"` | ``Tags []string `query:"tag"` `` | admite slices: `?tag=a&tag=b` |
+| header | `header:"X-Id"` | ``Limit int `header:"X-Limit"` `` | admite slices |
+| cookie | `cookie:"session"` | ``Session string `cookie:"session"` `` | |
+| cuerpo | el campo `Body` | `Body CreateTaskBody` | siempre es el JSON del cuerpo; no va en `GET` ni `DELETE` |
+
+### Una petición, campo por campo
+
+Pasa el mouse (o Tab) por cada parte de la petición para ver a qué campo de
+`In` llega. Esta es la que manda la prueba del
+[paso 11](/netman/tutorial/11-pruebas/) con
+`TasksControllerList(tasks.ListTasksIn{Tags: ..., Limit: 1})`:
+
+<RequestAnatomy
+  request={`GET /tasks?[[tag=netman|tags]]&[[tag=go|tags]] HTTP/1.1
+Host: localhost:8080
+[[X-Limit|limit]]: [[1|limit]]`}
+  code={`type ListTasksIn struct {
+	[[Done|done]]  bool     \`query:"done"\`
+	[[Tags|tags]]  []string \`query:"tag"\`
+	[[Limit|limit]] int      \`header:"X-Limit" validate:"min=0,max=50"\`
+}`}
+  notes={{
+    tags: 'Un slice en la query: cada `?tag=` agrega un elemento a `Tags`, en orden.',
+    limit: 'La cabecera `X-Limit` llega a `Limit` como `int`. Con `validate:"min=0,max=50"`, `X-Limit: 500` es un 422.',
+    done: 'No vino: `Done` queda en `false`. Un `bool` de la query no distingue «no vino» de `false`.',
+  }}
+/>
+
+Y esta, del [paso 8](/netman/tutorial/08-guards/), junta un parámetro del
+path con el cuerpo:
+
+<RequestAnatomy
+  request={`PATCH /tasks/[[4|id]] HTTP/1.1
+Host: localhost:8080
+[[Authorization: Bearer ana-token|auth]]
+[[Content-Type: application/json|ctype]]
+
+{[["done":true|done]]}`}
+  code={`type UpdateTaskIn struct {
+	[[ID|id]]   int64 \`path:"id" validate:"min=1"\`
+	[[Body|ctype]] UpdateTaskBody
+}
+
+type UpdateTaskBody struct {
+	Title    *string \`json:"title" validate:"min=1,max=100"\`
+	[[Done|done]]     *bool   \`json:"done"\`
+	Priority *string \`json:"priority" validate:"oneof=low normal high"\`
+}`}
+  notes={{
+    id: 'El segmento `{id}` de `//netman:patch /tasks/{id}` llega a `ID` por `path:"id"`.',
+    ctype: 'El campo `Body` es el JSON del cuerpo. El `Content-Type` tiene que ser JSON; sin la cabecera, el cuerpo también se lee como JSON.',
+    done: '`"done"` llega a `Done` por su tag `json`. `Title` y `Priority` no vinieron: quedan en `nil` y sus reglas no se aplican.',
+    auth: '`Authorization` no está en `In`: la lee el guard `AuthGuard`, que corre antes de leer `In`.',
+  }}
+  codeTitle="struct In y su Body"
+/>
+
+## Reglas de los campos
+
+- **Un origen por campo.** Un campo sin origen, con varios, con un tag vacío o
+  embebido es NT201. Real, con `Search string` sin tag:
+
+```
+tasks/tasks.go:52:2: netman: field Search has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
+```
+
+- **`Body` no lleva tag**: el nombre ya dice que es el cuerpo. Con un tag de
+  origen también es NT201.
+- **Los campos se exportan**, porque los llena el código generado desde el
+  paquete de `main` (NT205).
+- **Cada `{nombre}` de la ruta tiene su campo `path:"nombre"`, y al revés**
+  (NT202). Real, con `ID int64 query:"id"` en una ruta `/tasks/{id}`:
+
+```
+tasks/tasks.go:93:27: netman: route GET /tasks/{id} has {id}, and no field of tasks.GetTaskIn has path:"id" (NT202)
+```
+
+- **`Body` no va en `GET` ni `DELETE`** (NT204). Real:
+
+```
+tasks/tasks.go:172:2: netman: DELETE requests have no body; read the field from path, query or header (NT204)
+```
+
+## Tipos de parámetros
+
+Un parámetro (path, query, header o cookie) es:
+
+| Tipo | Ejemplo | Cómo se lee |
+|---|---|---|
+| `string` | `Name string` | tal cual |
+| `bool` | `Done bool` | `true` o `false` (también `1`, `0`, `t`, `f`, como `strconv.ParseBool`) |
+| un entero | `ID int64`, `Page uint` | `int`, `int8`… `int64`, `uint`… `uint64` |
+| un float | `Price float64` | `float32` o `float64` |
+| un tipo con esos tipos de base | `type Priority string` | como su tipo de base |
+| un tipo con `UnmarshalText([]byte) error` | `Since time.Time` | con su `UnmarshalText` ([abajo](#unmarshaltext-y-marshaltext)) |
+| en query y header, un slice de ellos | `Tags []string` | un elemento por valor: `?tag=a&tag=b` |
+
+Lo demás (punteros, maps, structs, un slice en el path o en una cookie) es
+NT203. Real, con un `*int` en la query y un `[]int64` en el path:
+
+```
+demo/demo.go:55:2: netman: netman cannot read field Limit, of type *int, from the query (NT203)
+	a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them
+demo/demo.go:56:2: netman: netman cannot read field IDs, of type []int64, from the path (NT203)
+	a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them
+```
+
+<Aside type="caution" title="Un parámetro que no vino es su valor cero">
+  netman no lee punteros como parámetros, así que un parámetro ausente queda
+  en su valor cero: un `bool` ausente es `false`, un `int` ausente es `0`. En
+  el tutorial, `GET /tasks` sin `?done` lista las pendientes, no todas: el
+  handler no puede distinguir «no vino» de `false`.
+</Aside>
+
+### Un valor que no se puede leer: 400
+
+Si un parámetro no se puede leer con su tipo, la respuesta es un **400** con el
+nombre del parámetro, y el handler no corre. Si se lee pero no pasa sus reglas
+`validate`, es un **422** ([más abajo](#validación)).
+
+<RequestPlayground step="03-parametros" ids={['id-no-entero', 'limite-invalido']} title="400: no se puede leer" />
+
+## UnmarshalText y MarshalText
+
+Un tipo propio se lee como quieras con
+`UnmarshalText([]byte) error`, como `time.Time`. netman lo llama con el texto
+del parámetro. Un tipo con `UnmarshalText` lleva también `MarshalText`, con el
+que lo escribe el cliente de pruebas:
+
+```go
+// Level es low, normal o high en la query.
+type Level int
+
+func (l *Level) UnmarshalText(b []byte) error {
+	switch strings.ToLower(string(b)) {
+	case "low":
+		*l = 1
+	case "high":
+		*l = 3
+	default:
+		*l = 2
+	}
+	return nil
+}
+
+func (l Level) MarshalText() ([]byte, error) {
+	switch l {
+	case 1:
+		return []byte("low"), nil
+	case 3:
+		return []byte("high"), nil
+	}
+	return []byte("normal"), nil
+}
+
+type SearchIn struct {
+	Since time.Time `query:"since"` // UnmarshalText de time: RFC 3339
+	Level Level     `query:"level"`
+}
+```
+
+Lo que hace netman según la forma del método:
+
+| El tipo tiene… | netman… | Código |
+|---|---|---|
+| `UnmarshalText([]byte) error` y `MarshalText() ([]byte, error)` | lo lee con `UnmarshalText`, y el cliente de pruebas lo escribe con `MarshalText` | — |
+| `UnmarshalText([]byte) error` sin `MarshalText` | lo lee, y avisa: el cliente de pruebas lo escribe con `fmt.Sprint`, que la ruta puede no leer | NT206 (aviso) |
+| un `UnmarshalText` de un argumento que devuelve solo `error` y no recibe un `[]byte` | no sabe leerlo: es un error | NT203 |
+| un `UnmarshalText` de cualquier otra forma | no lo llama: lee el tipo de base y avisa | NT207 (aviso) |
+
+Salidas reales de netman con tres tipos de parámetro así:
+
+```go
+type Mode string
+
+func (m *Mode) UnmarshalText(b []byte) error { ... } // sin MarshalText
+
+type Odd string
+
+func (o *Odd) UnmarshalText(b []byte, strict bool) error { ... } // dos argumentos
+
+type Bad string
+
+func (b *Bad) UnmarshalText(s string) error { ... } // no recibe un []byte
+```
+
+
+```
+demo/demo.go:44:2: netman: warning: field Mode: type demo.Mode reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read (NT206)
+	declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads
+demo/demo.go:45:2: netman: warning: field Odd: netman does not call the UnmarshalText of demo.Odd, func(b []byte, strict bool) error: it reads demo.Odd as its underlying type, string (NT207)
+	netman reads a parameter with UnmarshalText(text []byte) error; give the method that signature, or another name
+demo/demo.go:54:2: netman: netman cannot read field Bad, of type demo.Bad, from the query (NT203)
+	the UnmarshalText of demo.Bad is func(s string) error; netman reads a parameter with UnmarshalText(text []byte) error
+```
+
+En `openapi.json`, un parámetro con `UnmarshalText` es un `string`
+(`time.Time`, con `format: date-time`), y entonces sus reglas solo dicen si es
+obligatorio. Ver [OpenAPI](/netman/guias/openapi/).
+
+## El cuerpo: Body
+
+El campo `Body` es el JSON del cuerpo, decodificado en su tipo. El JSON es
+**estricto**:
+
+| Si el cuerpo… | la respuesta es… |
+|---|---|
+| tiene otro `Content-Type` que JSON | **415**. Sin la cabecera, el cuerpo se lee como JSON |
+| tiene más de un valor JSON | **400** |
+| trae un campo que el tipo no tiene | **400**, con el JSON Pointer del campo |
+| trae un valor del tipo equivocado | **400**, con el JSON Pointer del campo |
+| supera el límite de tamaño (1 MiB por defecto) | **413** |
+
+<RequestPlayground step="04-cuerpo" ids={['crear', 'no-es-json', 'campo-desconocido', 'tipo-incorrecto']} title="El JSON estricto" />
+
+El límite se cambia con `MaxBodyBytes` en `NetmanConfig`. En el
+[paso 10](/netman/tutorial/10-configuracion/) es de 1 KiB, y un cuerpo mayor
+es un 413 antes de validar:
+
+<RequestPlayground step="10-configuracion" ids={['cuerpo-grande']} title="413" />
+
+<Aside type="tip" title="Un PATCH parcial">
+  Para distinguir «no vino» de un valor cero en el cuerpo, usa punteros: un
+  campo que no viene en el JSON queda en `nil`. Las reglas `validate` de un
+  puntero valen para lo que apunta, cuando viene. Es lo que hace
+  `UpdateTaskBody` en el tutorial.
+</Aside>
+
+## Validación
+
+Los tags `validate` los convierte tagman en `Validate()`, que netman llama
+antes del handler. Un error es un **422** con un error por campo, cada uno en
+su lugar: en el cuerpo con un JSON Pointer (`#/tags/1`), en los parámetros con
+`in` y `name`.
+
+<TutorialCode step="05-validacion" file="tasks/tasks.go" ins={['validate:']} collapse={['1-12']} />
+
+<RequestPlayground step="05-validacion" ids={['crear-invalida', 'etiqueta-vacia', 'id-cero', 'limite-alto']} title="422: no es válido" />
+
+La diferencia entre 400 y 422: `/tasks/abc` es un 400 (no se puede leer como
+entero); `/tasks/0` es un 422 (se lee, pero no pasa `min=1`). La forma del
+422 y los errores están en [Errores y validación](/netman/guias/errores/).
+
+## El orden
+
+Para cada petición, la función generada de la ruta:
+
+1. abre el scope de la petición y corre los **guards**: sin token es 401
+   aunque el cuerpo sea inválido;
+2. lee los **parámetros** (path, query, header, cookie): uno ilegible es un
+   400;
+3. lee el **cuerpo** en `Body`: 415, 400 o 413;
+4. llama a **`Validate()`**: un 422;
+5. llama al **handler** con `In` lleno y válido.
+
+## En las pruebas
+
+El cliente generado tiene un método por ruta que recibe su `In`, y arma la
+petición como la mandaría un cliente HTTP: los campos van a su lugar (path,
+query, cabecera, cookie, cuerpo) y **los valores cero de los parámetros no se
+mandan**. Un tipo con `UnmarshalText` se escribe con su `MarshalText`. Ver
+[Pruebas](/netman/guias/pruebas/).
+
+<Quiz
+  question={'El campo `ID int64` se lee de `path:"id"` y tiene `validate:"min=1"`. ¿Qué responde netman a `GET /tasks/abc` y a `GET /tasks/0`?'}
+  options={['422 y 422', '400 y 422', '400 y 400', '404 y 422']}
+  answer={1}
+  explanation="`abc` no se puede leer como `int64`: es un **400** con el parámetro. `0` se lee, pero no pasa `min=1`: es un **422** con la regla."
+/>
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Tutorial: parámetros de la petición" href="/netman/tutorial/03-parametros/" description="path, query y header en el struct In." />
+  <LinkCard title="Tutorial: cuerpo JSON y status" href="/netman/tutorial/04-cuerpo/" description="Body, //netman:status y el JSON estricto." />
+  <LinkCard title="Tutorial: validación con tagman" href="/netman/tutorial/05-validacion/" description="Tags validate y el 422 con un error por campo." />
+  <LinkCard title="Diagnósticos" href="/netman/referencia/diagnosticos/#nt203" description="NT201 a NT207: los diagnósticos de In." />
+</CardGrid>

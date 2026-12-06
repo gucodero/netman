@@ -1,0 +1,275 @@
+---
+title: 'Errores con RFC 9457'
+description: 'Responde con netman.Conflict y compañía, crea tus propios *netman.Problem y guarda la causa en el log con WithCause.'
+sidebar:
+  label: '6. Errores con RFC 9457'
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import StepFiles from '../../../components/StepFiles.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import StepProgress from '../../../components/StepProgress.astro';
+import NextStep from '../../../components/NextStep.astro';
+import Quiz from '../../../components/Quiz.astro';
+import Terminal from '../../../components/Terminal.astro';
+import Checkpoint from '../../../components/Checkpoint.astro';
+
+Tu API ya rechaza las peticiones mal formadas, pero todavía no tiene reglas
+propias: se pueden crear dos tareas con el mismo título y borrar una que no
+está hecha. En este paso agregas esas reglas y respondes con errores claros
+para el cliente, sin que se te escape un detalle interno.
+
+En este paso vas a:
+
+- Responder con los errores de netman, como `netman.Conflict`.
+- Crear un `*netman.Problem` propio, con su `type` y su `title`.
+- Guardar la causa de un error en el log con `WithCause`, sin que llegue al
+  cliente.
+- Ver qué pasa con cualquier otro error: un 500 sin detalles.
+
+## Errores en netman
+
+Ya usaste `netman.NotFound` para una tarea que no existe. Es uno de los
+errores del paquete `netman`: cada uno es un `*netman.Problem`, que netman
+responde como un problema de [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
+en `application/problem+json`:
+
+```json
+{"type":"about:blank","title":"Not Found","status":404,"detail":"task 3 does not exist"}
+```
+
+Cada función recibe un formato y sus argumentos, como `fmt.Sprintf`, que dan
+el `detail`:
+
+| Función | Status |
+|---|---|
+| `netman.BadRequest` | 400 |
+| `netman.Unauthorized` | 401 |
+| `netman.Forbidden` | 403 |
+| `netman.NotFound` | 404 |
+| `netman.Conflict` | 409 |
+| `netman.Unprocessable` | 422 |
+| `netman.TooManyRequests` | 429 |
+
+La regla es simple: lo que el cliente debe ver es un `*netman.Problem`.
+**Cualquier otro error es un 500 sin detalles**, con el error en el log. Así
+un mensaje interno («connection refused», una consulta SQL) nunca llega al
+cliente por accidente. Todo esto está en la guía
+[Errores y validación](/netman/guias/errores/).
+
+<StepFiles step="06-errores" />
+
+## Agrega las reglas de las tareas
+
+Todos los cambios del paso están en `tasks/tasks.go`, más una prueba en
+`main_test.go`.
+
+<Steps>
+
+1. **Un error de dominio para el título repetido.** En `tasks/tasks.go`,
+   agrega los imports `errors`, `fmt` y `net/http`, y al final del archivo
+   `errTitleTaken` y `save`:
+
+   <TutorialCode step="06-errores" file="tasks/tasks.go" ins={[6, 7, 9, '202-215']} collapse={['15-201', '216-236']} />
+
+   - `errTitleTaken` es un error centinela: el que devolvería un índice único
+     de una base de datos. No sabe nada de HTTP.
+   - `save` guarda la tarea si ninguna otra tiene su título. Si hay otra,
+     envuelve `errTitleTaken` con `%w` y agrega el id de la otra tarea: un
+     dato útil para ti, que no tiene por qué ver el cliente.
+
+2. **Traduce el error a uno de netman.** Debajo de `save`, agrega
+   `saveError`:
+
+   <TutorialCode step="06-errores" file="tasks/tasks.go" mark={[219, 222, 224]} collapse={['1-216', '226-236']} />
+
+   - `errors.Is(err, errTitleTaken)` reconoce el error aunque venga envuelto.
+   - `netman.Conflict(...)` es el 409 que ve el cliente, con un `detail` que
+     solo dice lo que él mandó.
+   - `.WithCause(err)` le agrega la causa, con el id de la otra tarea. La
+     causa no llega al cliente: queda en la línea de log de la petición.
+   - Cualquier otro error se devuelve tal cual, y es un 500 sin detalles.
+
+3. **Usa `save` en `Create` y `Update`.** Donde guardaban la tarea con
+   `c.tasks[t.ID] = t`, ahora llaman a `save` y responden con `saveError`:
+
+   <TutorialCode step="06-errores" file="tasks/tasks.go" ins={['131-133', '172-174']} collapse={['1-119', '137-152', '177-236']} />
+
+   En `Create`, `c.next++` va después de guardar: si el título está tomado,
+   el id no se gasta.
+
+4. **Un problema propio para borrar una tarea pendiente.** Desde ahora solo se
+   borra una tarea completada. Agrega `taskNotDone` al final del archivo y
+   úsalo en `Delete`:
+
+   <TutorialCode step="06-errores" file="tasks/tasks.go" ins={['191', '195-197', '227-236']} collapse={['1-182', '201-226']} />
+
+   `taskNotDone` arma el `*netman.Problem` a mano:
+
+   - `Status: http.StatusConflict`: tiene que ser de 400 a 599.
+   - `Type`: una URI que identifica la clase de problema. Sin él es
+     `about:blank`, un problema que su status ya explica. Con él, el cliente
+     distingue este 409 del de título repetido sin leer el `detail`.
+   - `Title`: un resumen corto de la clase de problema. Sin él es el texto
+     del status, como `Conflict`.
+   - `Detail`: lo que pasó esta vez, para el cliente.
+
+5. **Comprueba tus cambios.** Este es el cambio completo de `tasks/tasks.go`
+   respecto del paso anterior:
+
+   <TutorialDiff step="06-errores" file="tasks/tasks.go" context={1} />
+
+6. **Prueba los conflictos.** En `main_test.go`, agrega `TestConflicts`:
+
+   <TutorialDiff step="06-errores" file="main_test.go" context={2} />
+
+   Un título repetido vuelve como un `*netman.Problem` con `Status` 409, y la
+   tarea pendiente, con el `Type` propio. Así prueba un cliente que su
+   problema es el que espera.
+
+</Steps>
+
+## Genera y prueba
+
+<Terminal
+  commands="go generate ./..."
+  output="netman: written openapi.json"
+/>
+
+No cambió ninguna ruta, ningún `In` y ningún tag, así que `netman_gen.go` y
+`tagman_gen.go` siguen iguales y netman no los reescribe. Solo cambia
+`openapi.json`, porque el comentario de `Delete`, que es la descripción de su
+operación, ahora dice «completada».
+
+<Terminal commands="go test ./..." />
+
+## Pruébalo
+
+<RequestPlayground step="06-errores" />
+
+- **Crear una tarea con un título que ya existe:** un 409 de
+  `netman.Conflict`. La respuesta no dice qué tarea tiene ese título: eso está
+  en la causa.
+- **Renombrar con un título que ya existe:** el mismo `saveError`, desde
+  `Update`.
+- **Borrar una tarea pendiente:** el problema propio, con su `type` y su
+  `title`.
+- **Completarla** y **borrarla:** ahora sí, 200 y 204.
+- **Ya no existe:** el 404 de `netman.NotFound`, que ya conocías.
+
+### Lo que ve el log
+
+La causa de `WithCause` no está en la respuesta, pero sí en la línea de log de
+la petición, en el atributo `err`. Esta es la del título repetido, real:
+
+```text
+2026/12/06 10:44:35 INFO request method=POST path=/tasks status=409 duration=402.333µs bytes=113 id=ac28e7a161986c117a8c37aad8e2b005 err="409 Conflict: a task titled \"Comprar café\" already exists: task 3 has title \"Comprar café\": title taken"
+```
+
+El `err` junta el problema y su causa: ahí está el id de la otra tarea. La
+línea sigue en nivel `INFO`, porque un 4xx es un error del cliente, no de tu
+app. Y como el error puede citar lo que mandó el cliente, el log toma de él
+hasta 1 KiB.
+
+### Un error inesperado
+
+¿Y si `Get` devolviera un error cualquiera, como el de un disco que falla?
+Esta respuesta es real, pero no está en la app: se provocó con un `Get` que
+devuelve `errors.New("disk is on fire")` para el id 2.
+
+```http
+HTTP/1.1 500 Internal Server Error
+Content-Type: application/problem+json
+X-Content-Type-Options: nosniff
+X-Request-Id: 261d7fbf9e23a3bafd1f95b75740b14e
+
+{"type":"about:blank","title":"Internal Server Error","status":500}
+```
+
+El cliente no ve el mensaje, solo el 500 y el `X-Request-Id`. El error queda
+en el log, ahora en nivel `ERROR`, con el mismo id:
+
+```text
+2026/12/06 10:52:13 ERROR request method=GET path=/tasks/2 status=500 duration=303.75µs bytes=68 id=261d7fbf9e23a3bafd1f95b75740b14e err="disk is on fire"
+```
+
+<Aside type="tip">
+  Si alguien te reporta un 500, pídele el `X-Request-Id` de la respuesta: es
+  el `id` de su línea de log, con el error completo.
+</Aside>
+
+<Checkpoint command="go test ./...">
+- `go generate ./...` termina sin errores.
+- Crear una tarea con el título `Comprar café` responde 409, sin la causa en
+  el cuerpo, y la causa aparece en el log de `netman dev`.
+- `curl -i -X DELETE localhost:8080/tasks/3` responde 409 con
+  `"type":"https://example.com/problems/task-not-done"`.
+- `TestConflicts` pasa.
+</Checkpoint>
+
+## Errores frecuentes
+
+### Devolver `fmt.Errorf` y esperar que el cliente lo vea
+
+`return Task{}, fmt.Errorf("the title %q is taken", title)` no es un 409 con
+ese mensaje: es un 500 sin detalles, como el de arriba. Lo que el cliente debe
+ver va en un `*netman.Problem`: `netman.Conflict("a task titled %q already
+exists", title)`. Si además quieres el error original en el log, agrégalo con
+`.WithCause(err)`.
+
+### Un `*netman.Problem` sin `Status`
+
+Un `&netman.Problem{Title: "Task not done"}`, sin `Status` o con uno fuera de
+400 a 599, se responde como un 500. Pon siempre el status, con las constantes
+de `net/http`: `Status: http.StatusConflict`.
+
+### Datos internos en `Detail`
+
+`Detail` llega al cliente tal cual. Un id de otra tarea, una consulta SQL o el
+nombre de un servidor no van ahí: van en la causa, con `WithCause`, que solo
+ve el log.
+
+## Repaso
+
+<Quiz
+  question={'Un handler devuelve `fmt.Errorf("query failed: %w", err)`. ¿Qué recibe el cliente?'}
+  options={[
+    'Un 500 con `"detail":"query failed: …"`',
+    'Un 400 con el error en `errors`',
+    'Un 500 sin `detail`: el error queda en el log',
+    'La conexión se corta sin respuesta',
+  ]}
+  answer={2}
+  explanation="Solo un `*netman.Problem` llega al cliente. Cualquier otro error es un **500 sin detalles**, y el error queda en la línea de log de la petición, en nivel `ERROR`."
+/>
+
+<Quiz
+  question="¿Dónde aparece la causa que agregas con `WithCause`?"
+  options={[
+    'En el `detail` de la respuesta',
+    'En el atributo `err` de la línea de log de la petición',
+    'En una cabecera de la respuesta',
+  ]}
+  answer={1}
+  explanation="La causa nunca llega al cliente: queda en la línea de log de la petición, en el atributo `err`. Un 4xx con causa sigue en nivel `INFO`."
+/>
+
+## Resumen
+
+- Los errores que ve el cliente son `*netman.Problem`, en
+  `application/problem+json` (RFC 9457): `netman.NotFound`, `Conflict`,
+  `Forbidden` y compañía.
+- Un `*netman.Problem` propio lleva `Status` (de 400 a 599), y si quieres
+  `Type`, `Title` y `Detail`.
+- `WithCause(err)` guarda la causa en el log, en el atributo `err`, sin
+  mostrarla al cliente.
+- Cualquier otro error es un 500 sin detalles, con el error en el log y el
+  `X-Request-Id` para encontrarlo.
+- Traduce los errores de dominio con `errors.Is`, en un solo lugar
+  (`saveError`).
+
+<StepProgress />
+
+<NextStep />

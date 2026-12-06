@@ -1,0 +1,283 @@
+---
+title: 'CLI'
+description: 'Los comandos y flags de netman: generate, init y dev, qué paquetes analiza, qué imprime y sus códigos de salida.'
+---
+
+import { Aside, Tabs, TabItem, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import Terminal from '../../../components/Terminal.astro';
+
+Esta página reúne todo lo que acepta el comando `netman`: sus tres comandos,
+cada flag, qué paquetes analiza, qué imprime y con qué código termina.
+
+<Aside type="tip" title="Cómo se ejecuta">
+En una app de netman el comando se corre como herramienta del módulo:
+`go run github.com/gucodero/netman/cmd/netman`, que es lo que hace la línea
+`//go:generate` de `main.go`. En las tablas de esta página se abrevia
+`netman`. Se corre desde el directorio del paquete de `main`.
+</Aside>
+
+## Comandos
+
+```
+netman [generate] [flags] [packages]
+netman init [-dir d] [module path]
+netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
+```
+
+| Comando | Qué hace | Paquetes por defecto |
+|---|---|---|
+| `netman`, `netman generate` | corre tagman, newman y el generador de netman, y escribe sus archivos solo si todo está bien y el resultado compila | `.` |
+| [`netman init`](#netman-init) | escribe una aplicación nueva | `./...` |
+| [`netman dev`](/netman/referencia/dev/) | sirve la aplicación y la reinicia con cada cambio | `./...` |
+
+`netman -h`, `netman init -h` y `netman dev -h` imprimen la ayuda de cada
+comando y terminan con 0.
+
+## `netman generate`
+
+Es el comando por defecto: `netman ./...` y `netman generate ./...` son lo
+mismo.
+
+### Flags
+
+| Flag | Valor | Qué hace |
+|---|---|---|
+| `-tags` | lista separada por comas | build tags adicionales, que se suman a los de `GOFLAGS` |
+| `-dry-run` | — | imprime los archivos generados en stdout en lugar de escribirlos |
+| `-check` | — | no escribe nada; termina con 1 si un archivo generado falta, no coincide o ya no debería existir (para CI) |
+| `-json` | — | escribe el resultado en JSON en stdout, en lugar de texto en stderr |
+| `-inspect` | — | como `-json`, y además describe las rutas (handler, posición, tipos, parámetros, guards, método del cliente) y los programas de newman y tagman |
+| `-explain` | un código, o `all` | muestra qué significa un código de netman y termina |
+
+### Combinaciones
+
+| Combinación | Resultado |
+|---|---|
+| `-json` o `-inspect` sin `-check` | **escriben** los archivos generados: cambian lo que netman imprime, no lo que hace |
+| `-inspect -check` | describe las rutas sin escribir nada |
+| `-json -check` | el resultado de `-check`, en JSON |
+| `-dry-run` con `-check`, `-json` o `-inspect` | no hace nada y termina con 2: `netman: -dry-run does not go with -check, -json or -inspect` |
+| `-explain` con cualquier otro flag | solo explica el código: no genera |
+
+La forma del JSON de `-json` e `-inspect` está en
+[Salida JSON](/netman/referencia/json/).
+
+### Qué paquetes analiza
+
+| Invocación | Paquetes |
+|---|---|
+| `netman` | solo `.`, el paquete del directorio actual, como el comando `go` |
+| `netman ./...` | el directorio actual y todos los de abajo |
+| `netman dev`, `netman init` | `./...` |
+
+Si un paquete del módulo con directivas `//netman` quedó fuera de los
+patrones, y los analizados lo importan o está bajo el directorio actual,
+netman genera igual y lo avisa con [NT008](/netman/referencia/diagnosticos/#nt008):
+sus rutas no se sirven. Es lo que pasa al correr `netman` sin `./...` en una
+app con rutas en subpaquetes:
+
+```
+tasks/tasks.go:33:1: netman: warning: package example.com/tareas/tasks has //netman directives, but it is not among the packages that netman analyzes (.): its routes are not served (NT008)
+	to serve them, name its package too: netman ./... takes those below the current directory, and without packages netman analyzes only the one of the current directory
+```
+
+### Qué escribe
+
+`netman` corre en memoria tagman, newman y netman, compila el resultado una
+vez y escribe los archivos solo si todo está bien:
+
+| Archivo | Generador | Dónde |
+|---|---|---|
+| `tagman_gen.go` | tagman | en cada paquete con tags `validate` |
+| `newman_gen.go` | newman | junto a `NewmanScope` |
+| `newman_structs_gen.go` | newman | en cada paquete con módulos desde structs |
+| `netman_gen.go`, `openapi.json`, `netman_gen_test.go` | netman | junto a `NewmanScope` |
+
+- Un archivo que ya tiene lo que netman generaría no se reescribe.
+- Un archivo generado que ya no corresponde se borra.
+- Con un error, no escribe ningún archivo.
+- Un archivo generado desactualizado que ya no compila no impide regenerar.
+
+### Qué imprime
+
+Sin `-json`, la generación imprime en stderr; `-dry-run` (los archivos) y
+`-explain` (la explicación) imprimen en stdout:
+
+| Línea | Cuándo |
+|---|---|
+| `archivo:línea:columna: herramienta: mensaje (CÓDIGO)` | un error, con el formato del compilador |
+| `archivo:línea:columna: herramienta: warning: mensaje (CÓDIGO)` | un aviso |
+| `netman: written archivo`, `netman: removed archivo` | lo que escribió o borró |
+| `netman: archivo is out-of-date; run go generate` | con `-check`: también `is missing` o `is stale` |
+| `netman: mensaje` | por qué netman no pudo correr o escribir |
+
+Las líneas que siguen a un diagnóstico, con sangría, son sus detalles. Un
+archivo al día no se imprime. Con `-dry-run`, cada archivo sale en stdout
+precedido de `// netman: <ruta>`.
+
+<Tabs>
+<TabItem label="Genera">
+
+Salida real después de cambiar una ruta, con un aviso de newman:
+
+```
+newman.yaml:12:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
+netman: written netman_gen.go
+netman: written openapi.json
+netman: written netman_gen_test.go
+```
+
+Termina con 0: un aviso no detiene la generación.
+
+</TabItem>
+<TabItem label="-check desactualizado">
+
+Salida real de `netman -check ./...` con una ruta cambiada sin generar
+(la app del paso 13):
+
+```
+netman: netman_gen.go is out-of-date; run go generate
+netman: openapi.json is out-of-date; run go generate
+netman: netman_gen_test.go is out-of-date; run go generate
+```
+
+Termina con 1.
+
+</TabItem>
+<TabItem label="Con un error">
+
+```
+main.go:13:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
+	netman begins a scope per request with newmanBeginScope(r.Context(), r)
+```
+
+Termina con 1 y no escribe nada.
+
+</TabItem>
+</Tabs>
+
+Los diagnósticos de tagman (`TMxxx`) y de newman (`NMxxx`) salen con su
+código en la misma lista que los de netman, y con la misma forma JSON. Los
+códigos están en [Diagnósticos](/netman/referencia/diagnosticos/).
+
+### `-explain`
+
+| Invocación | Imprime |
+|---|---|
+| `netman -explain NT201` | el código, su severidad, su título y la dirección de la documentación |
+| `netman -explain all` | la tabla de todos los códigos de netman, en Markdown |
+| `netman -explain NT999` | un error, y termina con 2 |
+
+<Terminal
+  commands="go run github.com/gucodero/netman/cmd/netman -explain NT201"
+  output={`NT201 (error): Campo de In sin origen, con varios o mal escrito
+https://github.com/gucodero/netman/blob/main/README.md#diagnósticos`}
+/>
+
+Solo explica códigos de netman (`NTxxx`). Con un código desconocido dice
+dónde buscar los otros:
+
+```
+netman: unknown code NT999; netman -explain all lists them (TMxxx are of tagman and NMxxx of newman: use tagman -explain or newman -explain)
+```
+
+## Códigos de salida
+
+| Código | Cuándo |
+|---|---|
+| `0` | todo bien, también con avisos; con `-check`, todos los archivos al día; `-h`; `-explain` de un código que existe |
+| `1` | un error en el código (ningún archivo escrito); netman no pudo correr o escribir; con `-check`, un archivo que falta, no coincide o ya no debería existir |
+| `2` | un flag que el comando no tiene; `-dry-run` con `-check`, `-json` o `-inspect`; `-explain` de un código desconocido; `netman init` con más de un argumento |
+
+<Aside type="note">
+Con `go run`, un código distinto de 0 se ve como `exit status N` en stderr
+(por ejemplo `exit status 2`), pero `go run` termina siempre con 1. Para leer
+el código exacto, compila la herramienta o lee `ok` en la salida JSON.
+</Aside>
+
+## `netman init`
+
+```
+netman init [-dir d] [module path]
+```
+
+| Flag o argumento | Por defecto | Qué hace |
+|---|---|---|
+| `-dir` | `.` | el directorio de la aplicación; puede no existir |
+| `module path` | — | la ruta del módulo; hace falta solo si no hay `go.mod` |
+
+Escribe, en este orden de trabajo:
+
+1. `go.mod`, si no hay uno.
+2. Agrega netman, newman y tagman a `go.mod`, en las versiones con las que se
+   compiló el netman que corre (o en la última publicada, si se compiló en su
+   repositorio fuera de un commit etiquetado y sin cambios), y declara el
+   generador como herramienta del módulo (la línea `tool` de `go.mod`).
+3. `AGENTS.md`, `hello/hello.go`, `main.go`, `main_test.go` y `newman.yaml`.
+4. Genera el código y ordena `go.mod`.
+
+| Archivo | Qué trae |
+|---|---|
+| `main.go` | `NewmanScope`, `serve()` y el `//go:generate` |
+| `newman.yaml` | la regla de `*Controller` y, comentadas, las de `*Service`, `*Repository`, `*Guard` y `*Middleware` |
+| `hello/hello.go` | un controller con una ruta validada |
+| `main_test.go` | prueba la ruta con el cliente generado |
+| `AGENTS.md` | los comandos y las reglas para un agente: ver [Para agentes](/netman/referencia/agentes/) |
+
+Salida real de `netman init example.com/tareas` en un directorio vacío
+(netman v0.4.1):
+
+```
+netman: written go.mod of example.com/tareas
+netman: required github.com/gucodero/netman@v0.4.1 github.com/gucodero/newman@v0.7.0 github.com/gucodero/tagman@v0.3.0
+netman: declared the tool github.com/gucodero/netman/cmd/netman
+netman: written AGENTS.md
+netman: written hello/hello.go
+netman: written main.go
+netman: written main_test.go
+netman: written newman.yaml
+netman: generated the code
+netman: tidied go.mod
+
+Ready. Serve it with
+
+	go run github.com/gucodero/netman/cmd/netman dev
+
+and try curl localhost:8080/hello/world
+```
+
+Reglas:
+
+- No escribe nada si alguno de esos archivos ya existe.
+- Si falla, se puede volver a ejecutar. Un fallo al agregar los módulos (sin
+  red, por ejemplo) deja a lo más el `go.mod`, que la siguiente ejecución usa.
+  Uno posterior quita los archivos que `netman init` había escrito, y ningún
+  otro.
+- Un segundo Ctrl-C termina sin esperar.
+
+Para un módulo que ya existe, sin `netman init`, ver
+[En un módulo que ya existe](/netman/guias/proyecto-existente/).
+
+## `netman dev`
+
+```
+netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
+```
+
+| Flag | Por defecto | Qué hace |
+|---|---|---|
+| `-addr` | `""`: `:$PORT`, o `:8080` sin `$PORT` | la dirección en la que sirve |
+| `-tags` | — | build tags separados por comas, que se suman a los de `GOFLAGS` |
+
+Lo que va después de `--` son los argumentos de la aplicación. Solo funciona
+en macOS y Linux (también dentro de WSL). El detalle está en
+[netman dev](/netman/referencia/dev/).
+
+## Ver también
+
+<CardGrid>
+  <LinkCard title="Salida JSON" description="La forma de -json e -inspect, campo por campo." href="/netman/referencia/json/" />
+  <LinkCard title="Diagnósticos" description="Cada código NTxxx, su severidad y -explain." href="/netman/referencia/diagnosticos/" />
+  <LinkCard title="Cómo funciona el generador" description="tagman, newman y netman en memoria, una compilación." href="/netman/guias/generador/" />
+  <LinkCard title="Tutorial: a producción" description="-check en CI, -json e -inspect con la app de tareas." href="/netman/tutorial/13-produccion/" />
+</CardGrid>

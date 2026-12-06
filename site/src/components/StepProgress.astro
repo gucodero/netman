@@ -1,0 +1,380 @@
+---
+/**
+ * <StepProgress />
+ *
+ * El progreso del tutorial: los 13 pasos con su estado, una barra de progreso
+ * y, en la página de un paso, el botón "Marcar como completado" y el enlace al
+ * siguiente. El paso actual sale de la URL (/tutorial/05-validacion/). El
+ * progreso se guarda en localStorage ("netman-tutorial") y el sidebar marca
+ * los pasos completados.
+ *
+ * Props:
+ * - step?: string                 el paso actual (por defecto, el de la URL).
+ * - variant?: 'full' | 'compact'  lista completa o una tira de puntos. Por
+ *                                 defecto, compact en un paso y full fuera.
+ */
+import { tutorialSteps } from '../data/tutorial-steps.mjs';
+
+interface Props {
+	step?: string;
+	variant?: 'full' | 'compact';
+}
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const href = (slug: string) => `${base}/tutorial/${slug}/`;
+const fromUrl = Astro.url.pathname.match(/\/tutorial\/(\d\d-[a-z0-9-]+)\/?$/)?.[1];
+const current = Astro.props.step ?? tutorialSteps.find((s) => s.slug === fromUrl)?.slug;
+const variant = Astro.props.variant ?? (current ? 'compact' : 'full');
+const index = current ? tutorialSteps.findIndex((s) => s.slug === current) : -1;
+const next = index >= 0 ? tutorialSteps[index + 1] : undefined;
+const total = tutorialSteps.length;
+---
+
+<section
+	class:list={['nm-progress', 'nm-card', 'not-content', 'nm-ui', `nm-progress-${variant}`]}
+	data-nm-progress
+	data-current={current ?? ''}
+	aria-label="Progreso del tutorial"
+>
+	<div class="nm-pr-head">
+		<p class="nm-pr-title">
+			{current ? `Paso ${index + 1} de ${total}` : 'Tu progreso'}
+		</p>
+		<p class="nm-pr-count"><span data-count>0</span> de {total} completados</p>
+	</div>
+	<div
+		class="nm-pr-bar"
+		role="progressbar"
+		aria-label="Pasos completados"
+		aria-valuemin="0"
+		aria-valuemax={total}
+		aria-valuenow="0"
+	>
+		<span data-bar></span>
+	</div>
+
+	{
+		variant === 'full' ? (
+			<ol class="nm-pr-list">
+				{tutorialSteps.map((s, i) => (
+					<li data-step={s.slug} data-current={s.slug === current ? '' : undefined}>
+						<a href={href(s.slug)} class="nm-plain-link">
+							<span class="nm-pr-num" aria-hidden="true">
+								<span class="nm-pr-n">{i + 1}</span>
+								<svg class="nm-pr-check" viewBox="0 0 24 24" width="14" height="14">
+									<path fill="currentColor" d="m9.5 16.6-4.2-4.2 1.4-1.4 2.8 2.8 7.8-7.8 1.4 1.4z" />
+								</svg>
+							</span>
+							<span class="nm-pr-text">
+								<span class="nm-pr-step-title">{s.title}</span>
+								<span class="nm-pr-summary">{s.summary}</span>
+							</span>
+							<span class="nm-pr-state" data-state>
+								pendiente
+							</span>
+						</a>
+					</li>
+				))}
+			</ol>
+		) : (
+			<ol class="nm-pr-dots">
+				{tutorialSteps.map((s, i) => (
+					<li data-step={s.slug} data-current={s.slug === current ? '' : undefined}>
+						<a href={href(s.slug)} class="nm-plain-link" title={`${i + 1}. ${s.title}`}>
+							<span aria-hidden="true">{i + 1}</span>
+							<span class="nm-visually-hidden">
+								Paso {i + 1}: {s.title} (<span data-state>pendiente</span>)
+							</span>
+						</a>
+					</li>
+				))}
+			</ol>
+		)
+	}
+
+	<div class="nm-pr-actions">
+		{
+			current ? (
+				<>
+					<button type="button" class="nm-btn" data-toggle aria-pressed="false">
+						<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16">
+							<path fill="currentColor" d="m9.5 16.6-4.2-4.2 1.4-1.4 2.8 2.8 7.8-7.8 1.4 1.4z" />
+						</svg>
+						<span data-toggle-label>Marcar como completado</span>
+					</button>
+					{next ? (
+						<a class="nm-btn nm-btn-primary nm-plain-link" href={href(next.slug)}>
+							Siguiente: {index + 2}. {next.short} <span aria-hidden="true">→</span>
+						</a>
+					) : (
+						<a class="nm-btn nm-btn-primary nm-plain-link" href={`${base}/guias/conceptos/`}>
+							Seguir con las guías <span aria-hidden="true">→</span>
+						</a>
+					)}
+				</>
+			) : (
+				<>
+					<a class="nm-btn nm-btn-primary nm-plain-link" href={href(tutorialSteps[0].slug)} data-continue>
+						<span data-continue-label>Empezar: 1. {tutorialSteps[0].short}</span>
+						<span aria-hidden="true">→</span>
+					</a>
+					<button type="button" class="nm-btn nm-btn-small" data-reset hidden>
+						Reiniciar el progreso
+					</button>
+				</>
+			)
+		}
+	</div>
+	<p class="nm-visually-hidden" aria-live="polite" data-live></p>
+</section>
+
+<script>
+	import { tutorialSteps } from '../data/tutorial-steps.mjs';
+	import {
+		onProgressChange,
+		readProgress,
+		resetProgress,
+		setCompleted,
+		stepFromPath,
+	} from '../scripts/progress';
+
+	const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+	function update(root: HTMLElement) {
+		const done = new Set(readProgress().completed);
+		const total = tutorialSteps.length;
+		root.querySelector('[data-count]')!.textContent = String(done.size);
+		const bar = root.querySelector<HTMLElement>('[role="progressbar"]')!;
+		bar.setAttribute('aria-valuenow', String(done.size));
+		bar.setAttribute('aria-valuetext', `${done.size} de ${total} pasos`);
+		root.querySelector<HTMLElement>('[data-bar]')!.style.width = `${(done.size / total) * 100}%`;
+		root.querySelectorAll<HTMLElement>('li[data-step]').forEach((li) => {
+			const isDone = done.has(li.dataset.step!);
+			li.toggleAttribute('data-done', isDone);
+			const state = li.querySelector('[data-state]');
+			if (state)
+				state.textContent = isDone
+					? 'completado'
+					: li.hasAttribute('data-current')
+						? 'estás aquí'
+						: 'pendiente';
+		});
+		const current = root.dataset.current;
+		const toggle = root.querySelector<HTMLButtonElement>('[data-toggle]');
+		if (toggle && current) {
+			const isDone = done.has(current);
+			toggle.setAttribute('aria-pressed', String(isDone));
+			root.querySelector('[data-toggle-label]')!.textContent = isDone
+				? 'Completado'
+				: 'Marcar como completado';
+		}
+		const cont = root.querySelector<HTMLAnchorElement>('[data-continue]');
+		if (cont) {
+			const nextIndex = tutorialSteps.findIndex((s) => !done.has(s.slug));
+			const label = root.querySelector('[data-continue-label]')!;
+			if (nextIndex === -1) {
+				cont.href = `${base}/guias/conceptos/`;
+				label.textContent = '¡Terminaste! Sigue con las guías';
+			} else {
+				const s = tutorialSteps[nextIndex];
+				cont.href = `${base}/tutorial/${s.slug}/`;
+				label.textContent = `${done.size ? 'Continuar' : 'Empezar'}: ${nextIndex + 1}. ${s.short}`;
+			}
+		}
+		const reset = root.querySelector<HTMLButtonElement>('[data-reset]');
+		if (reset) reset.hidden = done.size === 0;
+	}
+
+	document.querySelectorAll<HTMLElement>('[data-nm-progress]').forEach((root) => {
+		if (!root.dataset.current) {
+			const fromUrl = stepFromPath(location.pathname);
+			if (fromUrl) root.dataset.current = fromUrl;
+		}
+		const live = root.querySelector<HTMLElement>('[data-live]')!;
+		root.querySelector('[data-toggle]')?.addEventListener('click', (e) => {
+			const button = e.currentTarget as HTMLButtonElement;
+			const isDone = button.getAttribute('aria-pressed') !== 'true';
+			setCompleted(root.dataset.current!, isDone);
+			live.textContent = isDone ? 'Paso marcado como completado' : 'Paso marcado como pendiente';
+		});
+		root.querySelector('[data-reset]')?.addEventListener('click', () => {
+			if (confirm('¿Borrar el progreso del tutorial?')) {
+				resetProgress();
+				live.textContent = 'Progreso reiniciado';
+			}
+		});
+		update(root);
+		onProgressChange(() => update(root));
+	});
+</script>
+
+<style>
+	.nm-progress {
+		margin: 2rem 0;
+		padding: 1.1rem 1.25rem 1.25rem;
+	}
+	.nm-pr-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 1rem;
+		margin-bottom: 0.6rem;
+	}
+	.nm-pr-title {
+		margin: 0;
+		font-weight: 700;
+		color: var(--sl-color-white);
+	}
+	.nm-pr-count {
+		margin: 0;
+		font-size: var(--sl-text-xs);
+		color: var(--nm-text-muted);
+	}
+	.nm-pr-bar {
+		height: 0.5rem;
+		border-radius: 999px;
+		background: var(--nm-surface-2);
+		border: 1px solid var(--nm-border);
+		overflow: hidden;
+	}
+	.nm-pr-bar span {
+		display: block;
+		height: 100%;
+		width: 0;
+		border-radius: inherit;
+		background: var(--nm-gradient-strong);
+		transition: width 0.4s ease;
+	}
+	.nm-pr-list {
+		list-style: none;
+		margin: 1rem 0 0;
+		padding: 0;
+		display: grid;
+		gap: 0.4rem;
+	}
+	.nm-pr-list a {
+		display: flex;
+		align-items: center;
+		gap: 0.8rem;
+		padding: 0.55rem 0.75rem;
+		border-radius: var(--nm-radius-sm);
+		border: 1px solid transparent;
+		text-decoration: none;
+		color: inherit;
+		transition: border-color 0.15s ease, background-color 0.15s ease;
+	}
+	.nm-pr-list a:hover {
+		border-color: var(--nm-border);
+		background: var(--nm-surface-2);
+	}
+	.nm-pr-num {
+		position: relative;
+		flex: none;
+		display: grid;
+		place-items: center;
+		inline-size: 2rem;
+		block-size: 2rem;
+		border-radius: 50%;
+		border: 1.5px solid var(--nm-border);
+		font-weight: 700;
+		font-size: var(--sl-text-xs);
+		color: var(--sl-color-gray-2);
+		background: var(--nm-surface);
+	}
+	.nm-pr-check {
+		display: none;
+	}
+	[data-done] .nm-pr-num {
+		border-color: transparent;
+		background: var(--nm-gradient-button);
+		color: #fff;
+	}
+	[data-done] .nm-pr-n {
+		display: none;
+	}
+	[data-done] .nm-pr-check {
+		display: block;
+	}
+	[data-current] .nm-pr-num {
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--sl-color-accent) 35%, transparent);
+	}
+	.nm-pr-text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		flex: 1;
+	}
+	.nm-pr-step-title {
+		color: var(--sl-color-white);
+		font-weight: 600;
+	}
+	.nm-pr-summary {
+		color: var(--nm-text-muted);
+		font-size: var(--sl-text-xs);
+	}
+	.nm-pr-state {
+		flex: none;
+		font-size: 0.7rem;
+		font-weight: 650;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--nm-text-muted);
+	}
+	[data-done] .nm-pr-state {
+		color: var(--nm-ok);
+	}
+	.nm-pr-dots {
+		list-style: none;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem;
+		margin: 0.9rem 0 0;
+		padding: 0;
+	}
+	.nm-pr-dots a {
+		display: grid;
+		place-items: center;
+		inline-size: 2rem;
+		block-size: 2rem;
+		border-radius: 50%;
+		border: 1.5px solid var(--nm-border);
+		font-size: var(--sl-text-xs);
+		font-weight: 700;
+		text-decoration: none;
+		color: var(--sl-color-gray-2);
+		background: var(--nm-surface);
+		transition: transform 0.12s ease, border-color 0.15s ease;
+	}
+	.nm-pr-dots a:hover {
+		transform: translateY(-2px);
+		border-color: var(--sl-color-accent);
+	}
+	.nm-pr-dots [data-done] a {
+		border-color: transparent;
+		background: var(--nm-gradient-button);
+		color: #fff;
+	}
+	.nm-pr-dots [data-current] a {
+		border-color: var(--sl-color-accent);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--sl-color-accent) 35%, transparent);
+		color: var(--sl-color-white);
+	}
+	.nm-pr-dots [data-current][data-done] a {
+		color: #fff;
+	}
+	.nm-pr-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.6rem;
+		align-items: center;
+		margin-top: 1rem;
+	}
+	.nm-pr-actions a {
+		text-decoration: none;
+	}
+	[data-toggle][aria-pressed='true'] {
+		color: var(--nm-ok);
+		border-color: color-mix(in srgb, var(--nm-ok) 45%, transparent);
+		background: var(--nm-ok-bg);
+	}
+</style>

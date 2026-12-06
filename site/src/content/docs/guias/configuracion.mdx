@@ -1,0 +1,244 @@
+---
+title: 'Servidor y NetmanConfig'
+description: 'Los defaults de netman.Config (puerto, cuerpo, timeouts, apagado, request ID y logs) y cómo cambiarlos con NetmanConfig.'
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+import TutorialCode from '../../../components/TutorialCode.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import Terminal from '../../../components/Terminal.astro';
+
+Con esta guía vas a saber qué hace el servidor de netman sin que configures
+nada, y cómo cambiarlo desde tu app con `NetmanConfig`: el puerto, el límite
+del cuerpo, los timeouts, el apagado, los logs y los middlewares de todas las
+rutas.
+
+## Los defaults: `netman.Config`
+
+El servidor se configura con un `netman.Config`. Su valor cero ya sirve: es
+lo que usa una app que no declara `NetmanConfig`, como la que deja
+`netman init`.
+
+| Campo | Tipo | Valor cero | Qué hace |
+|---|---|---|---|
+| `Addr` | `string` | `":$PORT"`, o `":8080"` sin `$PORT` | la dirección en la que escucha |
+| `MaxBodyBytes` | `int64` | 1 MiB | límite del cuerpo de una petición: uno mayor es un **413** |
+| `ReadHeaderTimeout` | `time.Duration` | 5 s | timeout de `http.Server` para leer las cabeceras |
+| `ReadTimeout` | `time.Duration` | 30 s | timeout de `http.Server` para leer la petición |
+| `WriteTimeout` | `time.Duration` | 30 s | timeout de `http.Server` para escribir la respuesta |
+| `IdleTimeout` | `time.Duration` | 2 min | timeout de `http.Server` de una conexión ociosa |
+| `ShutdownTimeout` | `time.Duration` | 10 s | cuánto espera el apagado a las peticiones en curso |
+| `Logger` | `*slog.Logger` | `slog.Default()` | el logger de las peticiones |
+| `Middlewares` | `[]netman.Middleware` | ninguno | middlewares que envuelven todas las rutas |
+
+En el límite del cuerpo y en los timeouts, **0 es el valor por defecto y un
+negativo es ninguno**:
+
+| Valor | `MaxBodyBytes` | Timeouts | `ShutdownTimeout` |
+|---|---|---|---|
+| `0` | 1 MiB | el de la tabla | 10 s |
+| positivo | ese límite | ese timeout | ese plazo |
+| negativo | sin límite | sin timeout | espera sin plazo a las peticiones en curso |
+
+<Aside type="caution" title="Un negativo quita la protección">
+  El límite del cuerpo y los timeouts son parte de lo que netman llama
+  «seguro por defecto». Un valor negativo los quita del todo: úsalo solo si
+  otra pieza (un proxy, un balanceador) ya pone ese límite.
+</Aside>
+
+### Apagado ordenado
+
+Al recibir **SIGINT** (Ctrl-C) o **SIGTERM** (lo que manda Kubernetes o
+`docker stop`), el servidor deja de aceptar peticiones y espera a las que
+están en curso hasta `ShutdownTimeout`. Si no terminan a tiempo, el servidor
+para con un error, `serve()` lo deja en el log y la app termina con status 1.
+
+Después, haya ido bien o mal, `serve()` cierra los singletons de newman
+(`newmanClose`).
+
+## Cada petición
+
+`netman.Handler` envuelve todas las rutas, también los 404 y 405 del router.
+Con cada petición:
+
+- **Request ID.** La respuesta lleva la cabecera `X-Request-ID`. Si el
+  cliente mandó una segura, netman usa esa: no vacía, de hasta 128 bytes y
+  solo con caracteres ASCII visibles, sin espacios. Si no, genera una nueva
+  de 16 bytes aleatorios en hexadecimal.
+- **Una línea de log** con `slog`, al terminar: método, path, status,
+  duración, bytes escritos y el request ID. Si hubo un error, va en el
+  atributo `err`. La línea es `INFO`, o `ERROR` si netman respondió un 5xx
+  (con `WriteError`) o hubo un panic. Un 5xx que escribe un middleware por
+  su cuenta queda en `INFO`.
+- **Recover de panics.** Un panic en un handler es un 500, con el panic y
+  su stack en el log. Si llega con la respuesta ya empezada, queda en el log
+  y la conexión se corta, para que el cliente no tome por completa una
+  respuesta a medias.
+- **El límite del cuerpo** de `MaxBodyBytes`.
+
+Así se ve el log de la app del tutorial con `netman dev`:
+
+```
+2026/12/06 10:37:47 INFO netman: listening addr=[::]:8080
+2026/12/06 10:37:47 INFO request method=GET path=/hello/world status=200 duration=157.833µs bytes=28 id=bcc0e3b0fa5d31371fc197858169f751
+```
+
+Cómo se registran los errores (la causa, el 1 KiB, el nivel) está en
+[Errores y validación](/netman/guias/errores/#los-errores-en-el-log).
+
+### `netman.RequestID(ctx)`
+
+Para poner el mismo ID en tus propios logs, o mandarlo a otro servicio, léelo
+del contexto del handler:
+
+```go
+func (c *UsersController) Get(ctx context.Context, in GetUserIn) (UserOut, error) {
+	slog.InfoContext(ctx, "loading the user", "id", in.ID, "request", netman.RequestID(ctx))
+	// ...
+}
+```
+
+`netman.RequestID` devuelve `""` fuera de `netman.Handler`: por ejemplo, en
+un contexto que no viene de una petición.
+
+## `NetmanConfig`
+
+Para cambiar los defaults, declara `NetmanConfig` en el **paquete de
+`main`**. netman la encuentra al generar y `serve()` la llama una vez, antes
+de la primera petición.
+
+Este es el `config.go` del tutorial. Lee el límite del cuerpo del entorno y
+agrega un middleware global con cabeceras de seguridad:
+
+<TutorialCode step="10-configuracion" file="config.go" mark="{36-41}" />
+
+Las reglas:
+
+- **Sus parámetros son módulos de newman**, como los de un constructor, y
+  **tienen que ser singletons**: el servidor se configura una sola vez. En el
+  tutorial, `NewSettingsSingleton` es un constructor con el sufijo
+  `Singleton`, que lo hace módulo sin una regla en `newman.yaml`.
+- **Devuelve `netman.Config`, o `(netman.Config, error)`.** Si devuelve un
+  error (o si falla el constructor de uno de sus módulos), la app no arranca.
+- **Lo que no pones queda con su default.** El tutorial no pone `Addr`, así
+  que el puerto sigue saliendo de `$PORT`, o es `:8080`.
+- `serve()` la llama **después de `newmanStart()`**, que construye los
+  singletons eager.
+
+Si el entorno es inválido, la app no arranca y lo dice. Real, con
+`TAREAS_MAX_BODY_BYTES=mucho`:
+
+```
+2026/12/06 10:52:20 ERROR netman: configuring the server err="newman: main.NewSettingsSingleton: TAREAS_MAX_BODY_BYTES: strconv.ParseInt: parsing \"mucho\": invalid syntax"
+```
+
+y termina con status 1.
+
+<RequestPlayground
+  step="10-configuracion"
+  ids={['listar', 'cuerpo-grande', 'sin-ruta']}
+  title="NetmanConfig en acción"
+/>
+
+### La forma de `NetmanConfig` (NT007)
+
+Una `NetmanConfig` con otra forma es el error NT007. Lo es si:
+
+- no es una función, o es genérica o variádica;
+- devuelve otra cosa que `netman.Config` o `(netman.Config, error)`;
+- un parámetro no es un módulo de newman, o es scoped.
+
+Real, devolviendo `*netman.Config`:
+
+```
+config.go:36:6: netman: NetmanConfig returns (*netman.Config); declare func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman (NT007)
+```
+
+## Middlewares globales
+
+`Config.Middlewares` envuelve **todas** las rutas:
+
+- Van **dentro** de lo de `netman.Handler` (el request ID, el log y el recover)
+  y **por fuera** de los middlewares de cada controller y de cada ruta.
+- El primero de la lista es el de más afuera.
+- También envuelven el 404 y el 405 del router, y el `openapi.json` que sirve
+  [`//netman:openapi`](/netman/guias/openapi/#servir-el-archivo).
+- Un módulo middleware entra aquí como su método: `m.Wrap`, con el módulo
+  como parámetro de `NetmanConfig`.
+
+```go
+func NetmanConfig(s *Settings, audit *AuditMiddleware) netman.Config {
+	return netman.Config{
+		MaxBodyBytes: s.MaxBodyBytes,
+		Middlewares:  []netman.Middleware{securityHeaders, audit.Wrap},
+	}
+}
+```
+
+El orden completo, con los guards, está en
+[Guards y middlewares](/netman/guias/guards-middlewares/#el-orden).
+
+## Logs en JSON
+
+`Logger` cambia el logger de las peticiones. En el último paso del tutorial,
+`TAREAS_LOG=json` pone un logger JSON:
+
+<TutorialDiff step="13-produccion" file="config.go" context={3} />
+
+<Terminal
+  commands={['go build -o tareas .', 'TAREAS_LOG=json PORT=9090 ./tareas']}
+  output={`{"time":"2026-12-06T10:52:20.547403-05:00","level":"INFO","msg":"netman: listening","addr":"[::]:9090"}
+{"time":"2026-12-06T10:52:21.307903-05:00","level":"INFO","msg":"request","method":"GET","path":"/healthz","status":200,"duration":193625,"bytes":16,"id":"3d616101f9593465d8c27de01988d1c9"}`}
+/>
+
+## Con `netman dev` y en las pruebas
+
+<Tabs>
+  <TabItem label="netman dev">
+    `netman dev` abre el socket él mismo (`-addr`, o `:$PORT`, o `:8080`) y
+    se lo pasa a cada proceso nuevo, así que **`Addr` no se usa**. Para eso
+    pone dos variables de entorno, que la app lee al arrancar:
+
+    | Variable | Constante | Qué hace la app |
+    |---|---|---|
+    | `NETMAN_LISTENER_FD` | `netman.ListenerEnv` | atiende en ese socket heredado en lugar de escuchar en `Addr` |
+    | `NETMAN_PARENT_FD` | `netman.ParentEnv` | se apaga sola si `netman dev` termina sin haberla detenido (un `kill -9`, por ejemplo) |
+
+    La app quita las dos variables de su entorno al leerlas, para que no las
+    vean los procesos que ella arranque.
+
+    Para reiniciar, `netman dev` detiene la versión anterior con SIGTERM y
+    la espera **15 segundos**: un plazo fijo, que no sigue el
+    `ShutdownTimeout` de `NetmanConfig`. Ver
+    [netman dev](/netman/referencia/dev/).
+  </TabItem>
+  <TabItem label="Pruebas">
+    `newNetmanClient()` usa la misma configuración que `serve()`, **salvo el
+    logger**: las pruebas ven los middlewares globales y el límite del
+    cuerpo, y no llenan la salida con una línea por petición.
+
+    <TutorialCode step="11-pruebas" file="main_test.go" mark="{145-152}" collapse={['1-144', '153-177']} />
+
+    Para servir con `httptest` con la configuración de la app, usa
+    `netmanConfig()`, la función generada que llama a tu `NetmanConfig`
+    (o devuelve `netman.Config{}` si no la declaras). Más en
+    [Pruebas](/netman/guias/pruebas/).
+  </TabItem>
+</Tabs>
+
+<Aside type="tip" title="En producción, deja que la plataforma elija el puerto">
+  Si fijas `Addr` en `NetmanConfig`, la plataforma ya no puede elegir el
+  puerto con `PORT`. Sin `Addr`, `PORT=9090 ./tareas` escucha en el 9090.
+</Aside>
+
+## Ver también
+
+- Tutorial: [paso 10, Configuración](/netman/tutorial/10-configuracion/) y
+  [paso 13, A producción](/netman/tutorial/13-produccion/).
+- [Guards y middlewares](/netman/guias/guards-middlewares/): los middlewares
+  de cada controller y de cada ruta.
+- [Errores y validación](/netman/guias/errores/): el 413 y los errores en el
+  log.
+- [Runtime](/netman/referencia/runtime/): el paquete `netman`.
+- [NT007](/netman/referencia/diagnosticos/#nt007) en los diagnósticos.

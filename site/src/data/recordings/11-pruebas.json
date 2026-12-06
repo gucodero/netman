@@ -1,0 +1,71 @@
+{
+  "step": "11-pruebas",
+  "requests": [
+    {
+      "id": "lista-del-cliente",
+      "label": "Lo que manda el cliente para List",
+      "description": "c.TasksControllerList(tasks.ListTasksIn{Tags: []string{\"netman\", \"go\"}, Limit: 1}) arma esta petición: Tags en la query y Limit en la cabecera.",
+      "method": "GET",
+      "path": "/tasks?tag=netman&tag=go",
+      "headers": {
+        "X-Limit": "1"
+      },
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "cache-control": "no-store",
+          "content-type": "application/json",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY"
+        },
+        "body": "[{\"id\":2,\"title\":\"Escribir el primer controller\",\"done\":false,\"priority\":\"normal\",\"tags\":[\"netman\",\"go\"]}]\n"
+      }
+    },
+    {
+      "id": "crear-invalida",
+      "label": "Lo que TestCreate espera de una tarea inválida",
+      "description": "El cliente devuelve este 422 como un *netman.Problem: la prueba lee sus Errors y compara los Pointer.",
+      "method": "POST",
+      "path": "/tasks",
+      "headers": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer ana-token"
+      },
+      "body": "{\"title\":\"\",\"priority\":\"urgent\",\"tags\":[\"casa\",\"\"]}",
+      "response": {
+        "status": 422,
+        "statusText": "Unprocessable Entity",
+        "headers": {
+          "cache-control": "no-store",
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY"
+        },
+        "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"the request has invalid values\",\"errors\":[{\"in\":\"body\",\"pointer\":\"#/title\",\"rule\":\"required\",\"detail\":\"is required\"},{\"in\":\"body\",\"pointer\":\"#/priority\",\"rule\":\"oneof\",\"params\":[\"low\",\"normal\",\"high\"],\"detail\":\"must be one of: low, normal, high\"},{\"in\":\"body\",\"pointer\":\"#/tags/1\",\"rule\":\"required\",\"detail\":\"is required\"}]}\n"
+      }
+    },
+    {
+      "id": "borrar-pendiente",
+      "label": "Lo que TestUpdateDelete espera al borrar una pendiente",
+      "description": "El Type del problema llega al campo Type del *netman.Problem.",
+      "method": "DELETE",
+      "path": "/tasks/3",
+      "headers": {
+        "Authorization": "Bearer ana-token"
+      },
+      "response": {
+        "status": 409,
+        "statusText": "Conflict",
+        "headers": {
+          "cache-control": "no-store",
+          "content-type": "application/problem+json",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY"
+        },
+        "body": "{\"type\":\"https://example.com/problems/task-not-done\",\"title\":\"Task not done\",\"status\":409,\"detail\":\"task 3 is not done; complete it before deleting it\"}\n"
+      }
+    }
+  ]
+}
