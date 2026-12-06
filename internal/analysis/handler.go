@@ -99,16 +99,14 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 // wildcard matches the wildcards of a pattern of net/http.
 var wildcard = regexp.MustCompile(`\{([^{}]*)\}`)
 
-// checkPattern checks the pattern of r as net/http does.
-func (a *analyzer) checkPattern(r *Route) (ok bool) {
-	defer func() {
-		if e := recover(); e != nil {
-			a.diags.Report(diag.BadRoute, r.Pos, "route %s %s: %v", r.Method, r.Pattern, e).
-				Details = []string{"the path is a pattern of net/http: segments, wildcards such as {id}, {path...} at the end, or {$}"}
-			ok = false
-		}
-	}()
-	http.NewServeMux().Handle(r.Method+" "+r.Pattern, http.NotFoundHandler())
+// checkPattern checks the pattern of r as net/http does: alone in a mux,
+// it is refused only when it is not a pattern.
+func (a *analyzer) checkPattern(r *Route) bool {
+	if msg := refusal(http.NewServeMux(), r.Method+" "+r.Pattern); msg != "" {
+		a.diags.Report(diag.BadRoute, r.Pos, "route %s %s: %s", r.Method, r.Pattern, msg).
+			Details = []string{"the path is a pattern of net/http: segments, wildcards such as {id}, {path...} at the end, or {$}"}
+		return false
+	}
 	return true
 }
 
@@ -120,7 +118,7 @@ func (a *analyzer) checkConflicts() {
 	mux := http.NewServeMux()
 	kept := a.routes[:0]
 	for _, r := range a.routes {
-		if msg := conflict(mux, r.Method+" "+r.Pattern); msg != "" {
+		if msg := refusal(mux, r.Method+" "+r.Pattern); msg != "" {
 			a.diags.Report(diag.RouteConflict, r.Pos, "route %s %s conflicts with another one: %s", r.Method, r.Pattern, msg).
 				Details = []string{"net/http would refuse both when serve() starts; change one of the paths"}
 			continue
@@ -131,20 +129,22 @@ func (a *analyzer) checkConflicts() {
 	if a.api.OpenAPI == "" {
 		return
 	}
-	if msg := conflict(mux, "GET "+a.api.OpenAPI); msg != "" {
-		a.diags.Report(diag.RouteConflict, a.api.OpenAPIPos, "//netman:openapi %s conflicts with a route: %s", a.api.OpenAPI, msg).
+	if msg := refusal(mux, "GET "+a.api.OpenAPI); msg != "" {
+		a.diags.Report(diag.RouteConflict, a.openAPIPos, "//netman:openapi %s conflicts with a route: %s", a.api.OpenAPI, msg).
 			Details = []string{"openapi.json is served at GET " + a.api.OpenAPI + "; choose another path"}
 		a.api.OpenAPI = ""
 	}
 }
 
-// conflict registers pattern in mux as serve() will, and returns why
-// net/http refuses it, or "".
-func conflict(mux *http.ServeMux, pattern string) (msg string) {
+// refusal registers pattern in mux as serve() will, and returns why
+// net/http refuses it, or "": it is the one place that asks net/http, whose
+// words go in the diagnostics and their goldens.
+func refusal(mux *http.ServeMux, pattern string) (msg string) {
 	defer func() {
 		if e := recover(); e != nil {
-			// net/http says where each pattern was registered, in netman;
-			// its last line says how they conflict.
+			// A pattern that net/http cannot parse has one line. For a
+			// conflict, net/http says first where each pattern was
+			// registered, in netman; its last line says how they conflict.
 			msg = fmt.Sprint(e)
 			if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 				msg = msg[i+1:]
@@ -167,7 +167,8 @@ func wildcards(pattern string) []string {
 }
 
 // signature checks that fn is func (c *T) M(ctx context.Context, in In)
-// (Out, error), with T a newman module.
+// (Out, error), with T a newman module, and fills r with what it finds:
+// Type, Controller, In and Out, and, with request, the fields of In.
 func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bool {
 	sig := fn.Type().(*types.Signature)
 	bad := func(format string, args ...any) bool {
@@ -404,13 +405,6 @@ func hasMethod(t types.Type, name string, params int, pointerOnly bool) bool {
 		ms = types.NewMethodSet(types.NewPointer(t))
 	}
 	sel := ms.Lookup(nil, name)
-	if sel == nil {
-		for i := range ms.Len() {
-			if ms.At(i).Obj().Name() == name && ms.At(i).Obj().Exported() {
-				sel = ms.At(i)
-			}
-		}
-	}
 	if sel == nil {
 		return false
 	}

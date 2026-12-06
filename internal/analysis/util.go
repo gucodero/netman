@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// ParsePos parses a position file:line:col or file:line.
-func ParsePos(s string) token.Position {
+// parsePos parses a position file:line:col or file:line.
+func parsePos(s string) token.Position {
 	var pos token.Position
 	parts := strings.Split(s, ":")
 	if len(parts) >= 3 {

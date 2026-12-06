@@ -60,8 +60,8 @@ func TestParsePos(t *testing.T) {
 		"":                          {},
 		"-":                         {},
 	} {
-		if got := ParsePos(in); got != want {
-			t.Errorf("ParsePos(%q) = %+v, want %+v", in, got, want)
+		if got := parsePos(in); got != want {
+			t.Errorf("parsePos(%q) = %+v, want %+v", in, got, want)
 		}
 	}
 }
