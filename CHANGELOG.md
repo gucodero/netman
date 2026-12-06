@@ -9,6 +9,15 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- `netman.Run()`, que no devuelve: corre la aplicación registrada con
+  `netman.Register` (una `netman.App`) con la misma secuencia y los mismos
+  mensajes que `serve()`, y sale del proceso con 0, o con 1 si algo falla.
+  Si nada la registró, sale con 1 y el mensaje `netman: no application is
+  registered`. Ver [Runtime](README.md#runtime). `Register` y `App` son API
+  del código generado, como `Main`.
+
 ## [0.4.1] - 2026-12-06
 
 ### Cambiado
