@@ -558,7 +558,9 @@ trabajo necesario:
    pasa a cada proceso nuevo. Durante el reinicio, las peticiones esperan en
    vez de fallar.
 2. **Sin generar si no hace falta.** Revisa los `.go`, `newman.yaml`, `go.mod`
-   y `go.sum` del módulo, sin contar los tests ni los archivos generados.
+   y `go.sum` del módulo, sin contar los archivos generados. De los tests solo
+   cuentan los del paquete de `main`, y solo por lo que declaran, que el
+   generador lee: cambiar el cuerpo de un test no genera ni reinicia.
    - Si solo cambió el cuerpo de una función, no genera: compila y reinicia.
      La excepción es una generación que falló: queda pendiente, y el siguiente
      cambio genera aunque solo toque un cuerpo.

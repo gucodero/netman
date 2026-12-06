@@ -54,6 +54,8 @@ var StopTimeout = 15 * time.Second
 // that it keeps open, so that requests wait while the application restarts.
 // When a file changes it cancels the work in progress, generates the code
 // again unless only the bodies of functions changed, builds and restarts.
+// Of the tests, only what those of the package main declare is a change:
+// the generators read it.
 // A failed generation or build leaves the previous version serving, and a
 // failed generation stays owed: the next change generates even if it only
 // changes a body. Run returns when ctx is done. The application stops with
@@ -114,19 +116,21 @@ func Run(ctx context.Context, o Options) error {
 
 	tick := time.NewTicker(o.Poll)
 	defer tick.Stop()
-	return watch(ctx, root, tick.C, d.cycle)
+	return watch(ctx, root, dir, tick.C, d.cycle)
 }
 
 // watch is the scheduler of Run. It runs cycle once, generating, and then
 // looks at the files of root on every tick: when one changed it cancels
 // the cycle in progress and runs another one, which generates unless only
-// the bodies of functions changed since the last cycle that generated.
+// the bodies of functions changed since the last cycle that generated. A
+// test of mainDir, the directory of the package main, counts only for what
+// it declares: a change in the bodies of its functions starts nothing.
 // cycle reports whether it generated the code: a generation that failed or
 // was cancelled stays owed to the next cycle. There is one cycle at a
 // time. watch returns when ctx is done, after the cycle in progress, or
 // with an error when a cycle panics.
-func watch(ctx context.Context, root string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) (generated bool)) error {
-	files := scan(root)
+func watch(ctx context.Context, root, mainDir string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) (generated bool)) error {
+	files := scan(root, mainDir)
 	shapes := make(map[string][32]byte)
 	for p := range files {
 		shapes[p] = shape(p)
@@ -164,22 +168,32 @@ func watch(ctx context.Context, root string, tick <-chan time.Time, cycle func(c
 			needGen = needGen || cur.generate && !cur.generated
 			cur = nil
 		case <-tick:
-			now := scan(root)
+			now := scan(root, mainDir)
 			changed := diff(files, now)
 			if len(changed) == 0 {
 				continue
 			}
 			files = now
+			stale := false
 			for _, p := range changed {
 				s, ok := shapes[p]
 				ns := shape(p)
-				if !ok || s != ns || !strings.HasSuffix(p, ".go") {
+				decl := !ok || s != ns || !strings.HasSuffix(p, ".go")
+				if decl {
 					needGen = true
+				}
+				// A test is not part of the application: only what it
+				// declares matters, to the generators.
+				if decl || !strings.HasSuffix(p, "_test.go") {
+					stale = true
 				}
 				shapes[p] = ns
 				if _, exists := now[p]; !exists {
 					delete(shapes, p)
 				}
+			}
+			if !stale {
+				continue
 			}
 			if cur != nil {
 				cur.cancel() // what it does is stale; the next cycle redoes it
@@ -388,12 +402,17 @@ type stamp struct {
 // generated are the files that netman, newman and tagman write: they change
 // because of the others.
 var generated = map[string]bool{
-	"netman_gen.go": true, "newman_gen.go": true, "newman_structs_gen.go": true, "tagman_gen.go": true,
+	"netman_gen.go": true, "netman_gen_test.go": true,
+	"newman_gen.go": true, "newman_structs_gen.go": true, "tagman_gen.go": true,
 }
 
 // scan returns the files that make the application: its .go files, except
-// tests and generated files, newman.yaml, go.mod and go.sum.
-func scan(root string) map[string]stamp {
+// tests and generated files, newman.yaml, go.mod and go.sum. It returns
+// the tests of mainDir too, the directory of the package main: the
+// generators read what they declare. mainDir is under root as text, as Run
+// finds them: the go command, which runs in mainDir, does not resolve the
+// links of its path.
+func scan(root, mainDir string) map[string]stamp {
 	out := make(map[string]stamp)
 	_ = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -412,7 +431,7 @@ func scan(root string) map[string]stamp {
 			return nil
 		}
 		watched := name == "newman.yaml" || name == "go.mod" || name == "go.sum" ||
-			strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") && !generated[name]
+			strings.HasSuffix(name, ".go") && !generated[name] && (!strings.HasSuffix(name, "_test.go") || filepath.Dir(p) == mainDir)
 		if !watched {
 			return nil
 		}
