@@ -70,7 +70,8 @@ reflection.
 - Each of those suffixes is a rule of `newman.yaml`. All but the one of
   `Controller` start commented out, because a rule that matches no type is a
   warning (NM603): uncomment the rule with the first type of its kind.
-  Without its rule the type has no provider (NM401).
+  Without its rule the type is not a module, and what depends on it has no
+  provider (NM401).
 - The server is configured by `func NetmanConfig(modules...) netman.Config`
   (or `(netman.Config, error)`) in `main.go`, if declared: its parameters are
   singletons of newman, such as settings read from the environment, and

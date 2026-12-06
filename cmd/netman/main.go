@@ -57,10 +57,10 @@ Flags of generate:
 `
 
 // message is the text of an error, for netman to print it or to put it in
-// its JSON. The prefix "netman: " is put where netman prints, in fail and
-// in writeText, and nowhere else: the errors of gen bring it, as those of a
-// library do, and those of the internal packages do not, so message takes
-// it off for all of them to read the same.
+// its JSON. The prefix "netman: " of an error is put where netman prints
+// it, in fail and in writeText, and nowhere else: the errors of gen bring
+// it, as those of a library do, and those of the internal packages do not,
+// so message takes it off for all of them to read the same.
 func message(err error) string { return strings.TrimPrefix(err.Error(), "netman: ") }
 
 // fail prints the error that ends a command and returns its exit status.
