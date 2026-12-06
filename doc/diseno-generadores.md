@@ -223,7 +223,13 @@ regla por regla, está en el [README](../README.md#openapi).
   constante de `netman_gen.go`, sin `go:embed`, para no depender del overlay.
   JSON no tiene dónde poner la cabecera `Code generated` de los archivos Go:
   el documento lleva `"x-generator": "netman"` en la raíz, y netman solo
-  reemplaza o borra un `openapi.json` con esa marca (NT009 si encuentra otro).
+  reemplaza un `openapi.json` con esa marca o uno de v0.3.0 o anterior, que
+  no la tiene y se reconoce por su contenido: `openapi`, `info`, `paths` y
+  `components` en la raíz y nada más, `"openapi": "3.1.0"` y el esquema de
+  `netman.Problem` en `components.schemas.Problem`. Cualquier otro es de la
+  aplicación, esté o no junto a un `netman_gen.go` generado (NT009). Con la
+  misma regla borra el que quedó en otro paquete junto a un `netman_gen.go`
+  generado; el de la aplicación lo deja.
 - **`netman generate`** es también el comando sin subcomando:
   `netman [flags] ./...`.
 - **`netman dev` corre la cadena entera o nada:** el plan no decía cómo

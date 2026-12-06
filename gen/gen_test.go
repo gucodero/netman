@@ -850,14 +850,21 @@ func TestStaleElsewhere(t *testing.T) {
 }
 
 // TestSpecOwner checks when netman takes an openapi.json as its own, to
-// replace it or to remove it: with its mark, or without it next to a
-// netman_gen.go that netman generated, which is where v0.3.0 and earlier
-// wrote it without a mark. Any other is a file of the application, and
-// netman reports it instead of writing over it. The fixture foreignspec has
-// that case on disk.
+// replace it or to remove it: with its mark, or without it when it is a
+// document as netman v0.3.0 and earlier wrote it (openapi.IsLegacy), with
+// or without the netman_gen.go of then next to it. Any other is a file of
+// the application, also next to a netman_gen.go that netman generated:
+// netman reports it instead of writing over it, and leaves it where a
+// stale netman_gen.go is removed. The fixture foreignspec has the file of
+// the application on disk.
 func TestSpecOwner(t *testing.T) {
 	slow(t)
 	dir := fixture("health")
+	// The openapi.json of examples/basic at the tag v0.3.0.
+	legacy, err := os.ReadFile(filepath.Join("..", "internal", "openapi", "testdata", "legacy", "v0.3.0.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	const (
 		byHand    = "{\n  \"openapi\": \"3.1.0\",\n  \"paths\": {}\n}\n"
 		marked    = "{\n  \"x-generator\": \"netman\"\n}\n"
@@ -865,6 +872,8 @@ func TestSpecOwner(t *testing.T) {
 	)
 	spec, code := filepath.Join(dir, "openapi.json"), filepath.Join(dir, "netman_gen.go")
 	old := filepath.Join(dir, "health")
+	oldSpec, oldCode := filepath.Join(old, "openapi.json"), filepath.Join(old, "netman_gen.go")
+	staleCode := []byte(strings.Replace(generated, "package main", "package health", 1))
 	for _, c := range []struct {
 		name    string
 		overlay map[string][]byte
@@ -873,19 +882,21 @@ func TestSpecOwner(t *testing.T) {
 	}{
 		{name: "no file"},
 		{name: "with the mark", overlay: map[string][]byte{spec: []byte(marked)}},
-		{name: "of v0.3.0, next to its netman_gen.go", overlay: map[string][]byte{spec: []byte(byHand), code: []byte(generated)}},
+		{name: "of v0.3.0, next to its netman_gen.go", overlay: map[string][]byte{spec: legacy, code: []byte(generated)}},
+		// A checkout that has openapi.json and not the Go files.
+		{name: "of v0.3.0, without its netman_gen.go", overlay: map[string][]byte{spec: legacy}},
 		{name: "of the application", overlay: map[string][]byte{spec: []byte(byHand)}, foreign: true},
+		{name: "of the application, next to a generated netman_gen.go", overlay: map[string][]byte{spec: []byte(byHand), code: []byte(generated)}, foreign: true},
 		{name: "empty", overlay: map[string][]byte{spec: {}}, foreign: true},
-		{name: "empty, next to its netman_gen.go", overlay: map[string][]byte{spec: {}, code: []byte(generated)}},
+		{name: "empty, next to a generated netman_gen.go", overlay: map[string][]byte{spec: {}, code: []byte(generated)}, foreign: true},
 		{name: "next to a netman_gen.go of the application", overlay: map[string][]byte{spec: []byte(byHand), code: []byte("package main\n\nfunc serve() int { return 0 }\n")}, foreign: true},
-		// In another package only what netman generated there is removed: an
-		// openapi.json alone is not known to be of netman, even with the mark
-		// of a document that someone copied.
-		{name: "stale, with its netman_gen.go", overlay: map[string][]byte{
-			filepath.Join(old, "netman_gen.go"): []byte(strings.Replace(generated, "package main", "package health", 1)),
-			filepath.Join(old, "openapi.json"):  []byte(byHand),
-		}, removed: []string{filepath.Join(old, "netman_gen.go"), filepath.Join(old, "openapi.json")}},
-		{name: "in another package, alone", overlay: map[string][]byte{filepath.Join(old, "openapi.json"): []byte(marked)}},
+		// In another package netman removes only what it generated there,
+		// with the netman_gen.go that is stale: an openapi.json alone is
+		// not looked for, even with the mark.
+		{name: "stale, of v0.3.0", overlay: map[string][]byte{oldCode: staleCode, oldSpec: legacy}, removed: []string{oldCode, oldSpec}},
+		{name: "stale, with the mark", overlay: map[string][]byte{oldCode: staleCode, oldSpec: []byte(marked)}, removed: []string{oldCode, oldSpec}},
+		{name: "of the application, next to a stale netman_gen.go", overlay: map[string][]byte{oldCode: staleCode, oldSpec: []byte(byHand)}, removed: []string{oldCode}},
+		{name: "in another package, alone", overlay: map[string][]byte{oldSpec: []byte(marked)}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
