@@ -130,6 +130,15 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	// next: a name that newman does not declare after all is an error when
 	// netman loads the packages with its files.
 	ncfg := newman.Config{Dir: dir, Patterns: cfg.Patterns, Tags: cfg.Tags, NoVerify: true}
+	// The newman_gen.go that run removes may refer to code that moved
+	// with main, as its settings: newman and netman load the packages
+	// without it, as tagman does.
+	staleNewman := make(map[string][]byte)
+	for _, f := range own.newman {
+		if f != filepath.Join(filepath.Dir(own.scope), newman.DefaultFilename) {
+			staleNewman[f] = own.blankNewman[f]
+		}
+	}
 	tres, err := tagman.Run(ctx, tagman.Config{
 		Dir: dir, Patterns: cfg.Patterns, Tags: cfg.Tags, NoVerify: true,
 		Overlay: merge(cfg.Overlay, own.stubs, own.blankNewman),
@@ -148,7 +157,7 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	}
 	tagmanOverlay := tres.Overlay()
 
-	ncfg.Overlay = merge(cfg.Overlay, own.stubs, tagmanOverlay)
+	ncfg.Overlay = merge(cfg.Overlay, own.stubs, staleNewman, tagmanOverlay)
 	nres, err := newman.Run(ctx, ncfg)
 	if err != nil {
 		return nil, err
@@ -161,7 +170,7 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 
 	prog, adiags, err := analysis.Load(analysis.Config{
 		Context: ctx, Dir: dir, Patterns: cfg.Patterns, Tags: tags,
-		Overlay: merge(cfg.Overlay, own.stubs, tagmanOverlay, newmanOverlay),
+		Overlay: merge(cfg.Overlay, own.stubs, staleNewman, tagmanOverlay, newmanOverlay),
 		Newman:  nres.Program, Stubs: own.isStub,
 	})
 	if err != nil {

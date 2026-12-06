@@ -1010,7 +1010,9 @@ func TestStaleNewman(t *testing.T) {
 	old := filepath.Join(dir, "cmd", "old", newman.DefaultFilename)
 	keep := []string{filepath.Join(dir, "cmd", "tool", newman.DefaultFilename), filepath.Join(dir, "items", newman.DefaultFilename)}
 	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, Overlay: map[string][]byte{
-		old:     []byte(newman.Header + "\n\npackage main\n\nfunc newmanStart() error { return nil }\n"),
+		// It refers to the settings of the application, which moved with
+		// main: netman removes it without compiling it.
+		old:     []byte(newman.Header + "\n\npackage main\n\nfunc newmanStart() error { return nil }\n\nvar _ = NewSettingsSingleton\n"),
 		keep[0]: []byte(newman.Header + "\n\npackage main\n\nfunc newmanStart() error { return nil }\n"),
 		keep[1]: []byte(newman.Header + "\n\npackage items\n"),
 	}})
