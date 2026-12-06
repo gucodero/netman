@@ -588,7 +588,7 @@ Para trabajar en netman mismo:
 ```sh
 gofmt -l .              # sin salida
 go vet ./...
-go test ./...           # compila aplicaciones de prueba; con -short las salta
+go test ./...           # con -short salta las pruebas que corren netman init
 go test ./gen -update   # reescribe los .golden y los generados de examples/basic
 ```
 
