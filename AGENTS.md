@@ -110,6 +110,35 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
 - Los diagnósticos de tagman (TMxxx) y newman (NMxxx) pasan con su código y
   su forma: netman no los traduce.
 
+## Una feature del generador, de punta a punta
+
+Una directiva o un dato nuevo de las rutas pasa por los mismos sitios. Cada
+uno con la prueba que avisa si se olvida:
+
+1. La directiva en `vocabulary` y en la pasada que la lee
+   (`internal/analysis`): `TestVocabulary` exige que el README la documente.
+   Un problema nuevo es un código nuevo, con su fixture y su fila en la tabla
+   del README (ver «Diagnósticos»).
+2. El dato en `analysis.Route` o `analysis.Program`, y lo que hacen con él las
+   plantillas de `internal/codegen` (`netman_gen.go` y el cliente). La rama
+   nueva necesita un fixture que se ejecute. Si el archivo declara algo más
+   aparte de las rutas, `TestStub` pide lo mismo en el stub; si una función
+   generada declara una variable nueva, `checkLocals` pide su nombre en
+   `locals`; un `Kind` o una fuente de parámetro que una plantilla no conoce
+   falla la generación con NT901.
+3. `internal/openapi`, si cambia la descripción de la API: el diff de
+   `gen/testdata/openapi/openapi.golden`.
+4. `gen/describe.go`, para que `-inspect` lo muestre: `describe` copia campo
+   por campo. `TestDescribe` falla si un campo de `gen.Program` queda vacío en
+   el ejemplo, y `TestJSONShape` (`cmd/netman`) si cambia la forma del JSON;
+   el README dice cuándo eso pide subir `version`. Un dato que está en el
+   análisis y nadie agregó a `gen.Route` no lo avisa ninguna prueba.
+5. `examples/basic` usa la feature, y `go test ./gen -update` regenera sus
+   archivos (`TestExamplesUpToDate`).
+6. El README, el `AGENTS.md.tmpl` (`TestAgentsExamples` genera sus bloques de
+   Go) y, si se aparta del diseño, `doc/diseno-generadores.md`. Fuera de las
+   tablas atadas a una prueba, el texto no tiene red: se revisa a mano.
+
 ## Reglas
 
 - **Idioma:** documentación (README, `doc/`, este archivo y los títulos de

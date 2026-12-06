@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -988,6 +989,58 @@ func TestApply(t *testing.T) {
 	partial := &Result{Files: []File{{Path: path("first.go"), Source: []byte("package a\n")}, {Path: filepath.Join(dir, "missing", "second.go"), Source: []byte("package a\n")}}}
 	if got, err := partial.Apply(); err == nil || !slices.Equal(got, []FileStatus{{path("first.go"), Written}}) {
 		t.Errorf("Apply that fails in its second file = %v, %v", got, err)
+	}
+}
+
+// TestDescribe checks that the Program of examples/basic, which uses every
+// feature that -inspect describes, has a value in each field of the types
+// of describe.go, somewhere. describe copies the analysis field by field: a
+// field that is added to Route, Param, API or Server and not copied there
+// would be empty in every application, and nothing else tells.
+func TestDescribe(t *testing.T) {
+	slow(t)
+	dir, _ := filepath.Abs(filepath.Join("..", "examples", "basic"))
+	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, NoVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.OK() {
+		t.Fatal(res.Diagnostics.Format(dir))
+	}
+	own := reflect.TypeFor[Program]().PkgPath()
+	set := make(map[string]bool) // by Type.Field; false when no value has it
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Pointer:
+			if !v.IsNil() {
+				walk(v.Elem())
+			}
+		case reflect.Slice:
+			for i := range v.Len() {
+				walk(v.Index(i))
+			}
+		case reflect.Struct:
+			if v.Type().PkgPath() != own {
+				return // the programs of newman and tagman are theirs
+			}
+			for i := range v.NumField() {
+				name := v.Type().Name() + "." + v.Type().Field(i).Name
+				set[name] = set[name] || !v.Field(i).IsZero()
+				walk(v.Field(i))
+			}
+		}
+	}
+	walk(reflect.ValueOf(res.Program))
+	for _, field := range []string{"Program.Package", "Route.Method", "Param.Field", "API.Title", "Server.File"} {
+		if _, seen := set[field]; !seen {
+			t.Errorf("the Program of examples/basic has no %s", field)
+		}
+	}
+	for name, ok := range set {
+		if !ok {
+			t.Errorf("no %s of examples/basic has a value: describe (gen/describe.go) does not fill it, or the example lost what it describes", name)
+		}
 	}
 }
 

@@ -71,7 +71,9 @@ type File struct {
 // is set.
 type Result struct {
 	// Files are those of tagman, newman and netman (netman_gen.go,
-	// openapi.json and netman_gen_test.go), in that order.
+	// openapi.json and netman_gen_test.go), in that order. A file to
+	// remove, with a nil Source, is among those of its generator: the ones
+	// of netman come last.
 	Files []File
 	// Diagnostics are those of the three generators, errors and warnings,
 	// sorted by position.
