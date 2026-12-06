@@ -582,13 +582,17 @@ trabajo necesario:
 5. **Si algo falla, sigue la versión anterior.** Cuando la generación o el
    build fallan, muestra el error y la versión anterior sigue atendiendo.
 6. **Apagado ordenado.** Detiene la versión anterior con SIGTERM, con el
-   apagado ordenado del servidor, antes de arrancar la nueva. Si `netman dev`
+   apagado ordenado del servidor, antes de arrancar la nueva. La espera 15
+   segundos, un plazo fijo que no sigue el `ShutdownTimeout` de
+   `NetmanConfig`: si no terminó, la mata y lo avisa. Si `netman dev`
    muere sin poder detenerla (un `kill -9`, por ejemplo), la aplicación lo
    nota y se apaga sola, sin quedarse con el socket. Un segundo Ctrl-C
    termina `netman dev` sin esperar a que la aplicación se apague.
 
-Pasar el socket solo funciona en macOS y Linux. Mientras no compiló ninguna
-versión, las peticiones esperan en el socket.
+Pasar el socket solo funciona en macOS y Linux: en Windows `netman dev`
+termina de inmediato con un error que lo dice (dentro de WSL es Linux, y
+funciona). Mientras no compiló ninguna versión, las peticiones esperan en el
+socket.
 
 ## Desarrollo
 

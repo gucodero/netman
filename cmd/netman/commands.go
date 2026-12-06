@@ -57,7 +57,7 @@ func runDev(cwd string, args []string, stderr io.Writer) int {
 	addr := fs.String("addr", "", "the address to serve on; \"\" is :$PORT, or :8080 without $PORT")
 	tags := fs.String("tags", "", "build tags, comma separated, added to those of GOFLAGS")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]\n\nServes the application of the current directory and restarts it on every\nchange, keeping the socket open so that requests wait meanwhile.")
+		fmt.Fprintf(stderr, "usage: netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]\n\nServes the application of the current directory and restarts it on every\nchange, keeping the socket open so that requests wait meanwhile. It stops\nthe application with SIGTERM and kills it if it has not stopped %s later.\nIt runs on macOS and Linux, not on Windows.\n", dev.StopTimeout)
 		fs.PrintDefaults()
 	}
 	var appArgs []string

@@ -8,11 +8,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gucodero/netman/gen"
 	"github.com/gucodero/netman/internal/project"
 	"github.com/gucodero/netman/internal/testmod"
 )
@@ -120,6 +123,17 @@ func (c *HelloController) Bye(ctx context.Context, in GreetIn) (Greeting, error)
 		t.Errorf("a new route did not generate the code\n%s", log.String())
 	}
 
+	// A warning of the generators has its lines in the log, apart from the
+	// messages of netman dev.
+	yaml, err := os.ReadFile(filepath.Join(dir, "newman.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "newman.yaml"), append(yaml, "  - structs: \"*Nothing\"\n    lifetime: auto\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("the warning of the rule", logs("(NM603)\nnetman dev: generated the code"))
+
 	// A route whose body does not compile is not generated, and fixing the
 	// body alone generates it.
 	edit("// Greet returns", `// Later says goodbye too.
@@ -167,6 +181,124 @@ func (c *HelloController) Later(ctx context.Context, in GreetIn) (Greeting, erro
 	ran <- nil // for the deferred function
 	if code, _ := get("/hello/ada"); code != 0 {
 		t.Errorf("the application still serves after Run: %d", code)
+	}
+	if strings.Contains(log.String(), "killed") {
+		t.Errorf("an application that stops on SIGTERM was killed\n%s", log.String())
+	}
+}
+
+// TestSupported checks that netman dev refuses to run on Windows, where it
+// cannot pass its socket, instead of failing in every cycle.
+func TestSupported(t *testing.T) {
+	if err := supported("windows"); err == nil || !strings.Contains(err.Error(), "does not run on Windows") {
+		t.Errorf("on windows: %v", err)
+	}
+	for _, goos := range []string{"darwin", "linux", "freebsd"} {
+		if err := supported(goos); err != nil {
+			t.Errorf("on %s: %v", goos, err)
+		}
+	}
+}
+
+// TestGenerated checks that the files that scan leaves out are the Go
+// files that the generators write. One that it does not know would pass
+// for a change of the user: every cycle would cancel itself and run twice.
+func TestGenerated(t *testing.T) {
+	dir, err := filepath.Abs(filepath.Join("..", "..", "examples", "basic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := gen.Run(context.Background(), gen.Config{Dir: dir, Patterns: []string{"./..."}, NoVerify: true})
+	if err != nil || !res.OK() {
+		t.Fatalf("generating examples/basic: %v\n%s", err, res.Diagnostics.Format(dir))
+	}
+	written := make(map[string]bool)
+	for _, f := range res.Files {
+		name := filepath.Base(f.Path)
+		if !strings.HasSuffix(name, ".go") {
+			continue
+		}
+		written[name] = true
+		if !generated[name] {
+			t.Errorf("the generators write %s, which netman dev takes for a file of the user: add it to generated", name)
+		}
+	}
+	for name := range generated {
+		if !written[name] {
+			t.Errorf("generated has %s, which the generators do not write in examples/basic", name)
+		}
+	}
+}
+
+// exclusive is a Writer that is not safe for several goroutines, and
+// tells: it notes a Write that begins during another one, and one that is
+// not whole lines.
+type exclusive struct {
+	busy                atomic.Bool
+	overlapped, partial atomic.Bool
+}
+
+func (w *exclusive) Write(p []byte) (int, error) {
+	if !w.busy.CompareAndSwap(false, true) {
+		w.overlapped.Store(true)
+	}
+	if !bytes.HasSuffix(p, []byte("\n")) {
+		w.partial.Store(true)
+	}
+	time.Sleep(100 * time.Microsecond)
+	w.busy.Store(false)
+	return len(p), nil
+}
+
+// TestLog checks what Options.Log promises: the cycle and the goroutine
+// that waits for the application write one at a time, whole lines.
+func TestLog(t *testing.T) {
+	var w exclusive
+	d := &runner{o: Options{Log: &w}}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 20 {
+				d.logf("generated the code (%d files changed)", 0)
+				d.print("newman.yaml:6:5: newman: warning: a rule matches no type (NM603)")
+			}
+		})
+	}
+	wg.Wait()
+	if w.overlapped.Load() {
+		t.Error("two goroutines wrote to Log at the same time")
+	}
+	if w.partial.Load() {
+		t.Error("a Write to Log did not end its line")
+	}
+}
+
+// TestBuildTags checks that the build has the tags that the generators
+// saw: those of -tags and those of GOFLAGS, which an explicit -tags
+// replaces.
+func TestBuildTags(t *testing.T) {
+	t.Setenv("GOFLAGS", "-tags=fromenv")
+	d := &runner{o: Options{Tags: []string{"one", "two"}}, dir: t.TempDir()}
+	if got, want := d.buildArgs("exe"), []string{"build", "-o", "exe", "-tags=one,two,fromenv", "."}; !slices.Equal(got, want) {
+		t.Errorf("go %s, want go %s", strings.Join(got, " "), strings.Join(want, " "))
+	}
+	// Without -tags the go command reads GOFLAGS by itself.
+	d.o.Tags = nil
+	if got, want := d.buildArgs("exe"), []string{"build", "-o", "exe", "."}; !slices.Equal(got, want) {
+		t.Errorf("without tags: go %s, want go %s", strings.Join(got, " "), strings.Join(want, " "))
+	}
+}
+
+// TestCycleError checks that an error of gen, which names its package,
+// goes to the log with the prefix of netman dev alone.
+func TestCycleError(t *testing.T) {
+	var log bytes.Buffer
+	d := &runner{o: Options{Log: &log, Patterns: []string{"./..."}}, dir: filepath.Join(t.TempDir(), "gone")}
+	if d.cycle(context.Background(), true) {
+		t.Error("the cycle generated the code of a directory that does not exist")
+	}
+	if got := log.String(); !strings.HasPrefix(got, "netman dev: loading packages: ") || strings.Count(got, "\n") != 1 {
+		t.Errorf("the log is\n%s", got)
 	}
 }
 
