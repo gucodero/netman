@@ -337,8 +337,12 @@ func (a *analyzer) request(r *Route) bool {
 		}
 		p := Param{Field: field, In: in[0], Key: key}
 		if !classify(&p, in[0] == "query" || in[0] == "header") {
-			a.diags.Report(diag.BadParamType, at, "netman cannot read field %s, of type %s, from the %s", f.Name(), types.TypeString(f.Type(), types.RelativeTo(f.Pkg())), in[0]).
-				Details = []string{"a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them"}
+			d := a.diags.Report(diag.BadParamType, at, "netman cannot read field %s, of type %s, from the %s", f.Name(), types.TypeString(f.Type(), types.RelativeTo(f.Pkg())), in[0])
+			d.Details = []string{"a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them"}
+			if sig, _ := unmarshalText(p.Elem); sig != nil {
+				d.Details = []string{fmt.Sprintf("the UnmarshalText of %s is %s; netman reads a parameter with UnmarshalText(text []byte) error",
+					types.TypeString(p.Elem, types.RelativeTo(f.Pkg())), types.TypeString(sig, types.RelativeTo(f.Pkg())))}
+			}
 			ok = false
 			continue
 		}
@@ -390,26 +394,45 @@ func jsonName(name string, tag reflect.StructTag) string {
 
 // hasValidate reports whether t or *t has Validate() error.
 func hasValidate(t types.Type) bool {
-	return hasMethod(t, "Validate", 0, false)
+	return takes(method(t, "Validate", false))
 }
 
-// hasMethod reports whether t or *t has a method name that takes params
-// arguments (a []byte for UnmarshalText) and returns only error.
-func hasMethod(t types.Type, name string, params int, pointerOnly bool) bool {
-	var ms *types.MethodSet
-	if pointerOnly {
-		ms = types.NewMethodSet(types.NewPointer(t))
-	} else if _, isPtr := t.(*types.Pointer); isPtr {
-		ms = types.NewMethodSet(t)
-	} else {
-		ms = types.NewMethodSet(types.NewPointer(t))
+// unmarshalText returns the UnmarshalText of *t, or nil, and whether the
+// generated code can call it: it is UnmarshalText([]byte) error.
+func unmarshalText(t types.Type) (sig *types.Signature, ok bool) {
+	sig = method(t, "UnmarshalText", true)
+	return sig, takes(sig, types.NewSlice(types.Typ[types.Byte]))
+}
+
+// method returns the signature of the method name of *t, which the
+// generated code calls on a variable or a field, or nil. If t is a pointer
+// it is the method of t, unless pointerOnly is set: then a pointer has no
+// such method, since netman does not allocate what it points to.
+func method(t types.Type, name string, pointerOnly bool) *types.Signature {
+	if _, isPtr := t.(*types.Pointer); pointerOnly || !isPtr {
+		t = types.NewPointer(t)
 	}
-	sel := ms.Lookup(nil, name)
+	sel := types.NewMethodSet(t).Lookup(nil, name)
 	if sel == nil {
+		return nil
+	}
+	return sel.Type().(*types.Signature)
+}
+
+// takes reports whether sig, which may be nil, is func(params...) error
+// for the generated code: it is not variadic, it returns only error, and a
+// call with values of the types params compiles.
+func takes(sig *types.Signature, params ...types.Type) bool {
+	if sig == nil || sig.Variadic() || sig.Params().Len() != len(params) ||
+		sig.Results().Len() != 1 || !isError(sig.Results().At(0).Type()) {
 		return false
 	}
-	sig := sel.Type().(*types.Signature)
-	return sig.Params().Len() == params && sig.Results().Len() == 1 && isError(sig.Results().At(0).Type())
+	for i, p := range params {
+		if !types.AssignableTo(p, sig.Params().At(i).Type()) {
+			return false
+		}
+	}
+	return true
 }
 
 // MarshalMethod says how t writes itself with the method name of a
@@ -439,17 +462,21 @@ func MarshalMethod(t types.Type, name string) string {
 	return ""
 }
 
-// classify sets how p is read; slices are allowed when many is set.
+// classify sets how p is read; slices are allowed when many is set. A type
+// with an UnmarshalText reads itself, and netman does not read it in
+// another way when that method is not the one it can call.
 func classify(p *Param, many bool) bool {
 	p.Elem = p.Type
 	if many {
-		if s, ok := p.Type.Underlying().(*types.Slice); ok && !hasMethod(p.Type, "UnmarshalText", 1, true) {
-			p.Elem, p.Slice = s.Elem(), true
+		if s, ok := p.Type.Underlying().(*types.Slice); ok {
+			if sig, _ := unmarshalText(p.Type); sig == nil {
+				p.Elem, p.Slice = s.Elem(), true
+			}
 		}
 	}
-	if hasMethod(p.Elem, "UnmarshalText", 1, true) {
+	if sig, ok := unmarshalText(p.Elem); sig != nil {
 		p.Kind = Text
-		return true
+		return ok
 	}
 	b, ok := p.Elem.Underlying().(*types.Basic)
 	if !ok {
@@ -563,7 +590,7 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 		obj = pkg.Types.Scope().Lookup(name)
 	}
 	switch obj := obj.(type) {
-	case *types.Func, *types.Var:
+	case *types.Func, *types.Var, *types.Const:
 		if !wraps(obj.Type()) {
 			a.diags.Report(diag.NotGuard, at, "%s is a %s of type %s; a middleware has type func(http.Handler) http.Handler", name, kindName(obj), obj.Type())
 			return nil, nil, false
@@ -604,17 +631,21 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 }
 
 func kindName(obj types.Object) string {
-	if _, ok := obj.(*types.Func); ok {
+	switch obj.(type) {
+	case *types.Func:
 		return "function"
+	case *types.Const:
+		return "constant"
 	}
 	return "variable"
 }
 
 // wraps reports whether t is func(http.Handler) http.Handler, or a type
-// whose underlying type it is, as netman.Middleware.
+// whose underlying type it is, as netman.Middleware. A generic function is
+// not: the generated code names it without type arguments.
 func wraps(t types.Type) bool {
 	sig, ok := t.Underlying().(*types.Signature)
-	return ok && sig.Params().Len() == 1 && sig.Results().Len() == 1 && !sig.Variadic() &&
+	return ok && sig.TypeParams().Len() == 0 && sig.Params().Len() == 1 && sig.Results().Len() == 1 && !sig.Variadic() &&
 		isHandler(sig.Params().At(0).Type()) && isHandler(sig.Results().At(0).Type())
 }
 

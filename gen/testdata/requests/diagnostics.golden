@@ -12,3 +12,9 @@ main.go:57:2: netman: embedded field Page: a request reads each field from one p
 main.go:62:2: netman: field Body is always the JSON of the body; remove its query tag (NT201)
 main.go:67:2: netman: field Empty: query:"" must name the parameter, as in query:"id" (NT201)
 main.go:68:2: netman: field Two: header:"X-A, X-B" must name the parameter, as in header:"id" (NT201)
+main.go:93:2: netman: netman cannot read field ID, of type WrongText, from the path (NT203)
+	the UnmarshalText of WrongText is func(s string) error; netman reads a parameter with UnmarshalText(text []byte) error
+main.go:94:2: netman: netman cannot read field Tags, of type []WrongText, from the query (NT203)
+	the UnmarshalText of WrongText is func(s string) error; netman reads a parameter with UnmarshalText(text []byte) error
+main.go:95:2: netman: netman cannot read field V, of type Variadic, from the header (NT203)
+	the UnmarshalText of Variadic is func(b ...byte) error; netman reads a parameter with UnmarshalText(text []byte) error

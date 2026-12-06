@@ -55,3 +55,13 @@ func (c *ItemsController) B(ctx context.Context, in In) (string, error) { return
 //netman:get /c
 //netman:use mw.Exported mw.Var mw.unexported
 func (c *ItemsController) C(ctx context.Context, in In) (string, error) { return "", nil }
+
+// generic takes a type argument, which //netman:use cannot give.
+func generic[T any](next http.Handler) http.Handler { return next }
+
+// limit has the name of nothing that //netman:use takes.
+const limit = 3
+
+//netman:get /d
+//netman:use generic limit
+func (c *ItemsController) D(ctx context.Context, in In) (string, error) { return "", nil }
