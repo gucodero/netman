@@ -14,6 +14,7 @@ import (
 // value per request, so newman makes it one per request too. Its answers
 // are not cached.
 //
+//netman:prefix /users
 //netman:use NoStoreMiddleware
 type UsersController struct {
 	users  *UsersRepository
@@ -53,7 +54,7 @@ type UserOut struct {
 
 // Get returns a user.
 //
-//netman:get /users/{id}
+//netman:get /{id}
 func (c *UsersController) Get(ctx context.Context, in GetUserIn) (UserOut, error) {
 	u, ok := c.users.Find(in.ID)
 	if !ok {
@@ -64,7 +65,7 @@ func (c *UsersController) Get(ctx context.Context, in GetUserIn) (UserOut, error
 
 // List returns the users with every tag, up to limit.
 //
-//netman:get /users
+//netman:get /
 //netman:use Deprecated
 func (c *UsersController) List(ctx context.Context, in ListUsersIn) ([]UserOut, error) {
 	return c.users.List(in.Tags, in.Limit), nil
@@ -72,7 +73,7 @@ func (c *UsersController) List(ctx context.Context, in ListUsersIn) ([]UserOut, 
 
 // Create adds a user.
 //
-//netman:post /users
+//netman:post /
 //netman:status 201
 func (c *UsersController) Create(ctx context.Context, in CreateUserIn) (UserOut, error) {
 	return c.users.Add(UserOut{Name: in.Body.Name, Email: in.Body.Email, Tags: in.Body.Tags, CreatedBy: c.caller.Name}), nil
@@ -80,7 +81,7 @@ func (c *UsersController) Create(ctx context.Context, in CreateUserIn) (UserOut,
 
 // Delete removes a user; only an admin can.
 //
-//netman:delete /users/{id}
+//netman:delete /{id}
 //netman:status 204
 //netman:use AdminGuard
 func (c *UsersController) Delete(ctx context.Context, in DeleteUserIn) (struct{}, error) {

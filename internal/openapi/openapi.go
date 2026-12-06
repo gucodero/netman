@@ -21,19 +21,13 @@ import (
 // Filename is the name of the file, next to netman_gen.go.
 const Filename = "openapi.json"
 
-// Info is the info object of the description.
-type Info struct {
-	Title   string
-	Version string
-}
-
 // object is a JSON object; encoding/json writes its keys sorted, so the
 // output is deterministic.
 type object = map[string]any
 
 // Generate returns openapi.json for prog. rules are the Validate methods
 // that tagman generated, whose rules become JSON Schema.
-func Generate(prog *analysis.Program, rules *tagman.Program, info Info) ([]byte, error) {
+func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, error) {
 	g := &generator{
 		out:     prog.Out,
 		schemas: object{"Problem": problemSchema()},
@@ -62,7 +56,7 @@ func Generate(prog *analysis.Program, rules *tagman.Program, info Info) ([]byte,
 	}
 	doc := object{
 		"openapi":    "3.1.0",
-		"info":       object{"title": info.Title, "version": info.Version},
+		"info":       info(prog.API),
 		"paths":      paths,
 		"components": object{"schemas": g.schemas},
 	}
@@ -74,6 +68,15 @@ func Generate(prog *analysis.Program, rules *tagman.Program, info Info) ([]byte,
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// info is the info object of the description.
+func info(api analysis.API) object {
+	o := object{"title": api.Title, "version": api.Version}
+	if api.Description != "" {
+		o["description"] = api.Description
+	}
+	return o
 }
 
 type generator struct {

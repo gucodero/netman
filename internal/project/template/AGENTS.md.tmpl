@@ -37,7 +37,11 @@ reflection.
   ```
 
   Verbs: get, post, put, patch, delete. Patterns are those of `net/http`
-  (`{id}`, `{path...}`, `{$}`).
+  (`{id}`, `{path...}`, `{$}`). `//netman:prefix /users` above the
+  controller type goes before every path of its routes.
+- The doc comment of the package of main describes the API in
+  `openapi.json`: its text, `//netman:title`, `//netman:version`, and
+  `//netman:openapi /openapi.json` to serve the file.
 - `In` is a struct: each field has one of the tags `path`, `query`, `header`
   or `cookie`, except a field named `Body`, decoded from JSON. Path fields
   match the wildcards of the pattern.

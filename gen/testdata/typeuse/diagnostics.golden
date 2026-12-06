@@ -1,2 +1,2 @@
 ../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
-main.go:22:1: netman: //netman:use above Lonely, which has no routes (NT101)
+main.go:22:1: netman: //netman directives above Lonely, which has no routes (NT101)

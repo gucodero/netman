@@ -1,6 +1,9 @@
 // Command basic is a small API with netman: users in memory, a guard, a
 // value per request, middlewares and the configuration of the server.
 //
+//netman:title Users API
+//netman:version 1.0.0
+//netman:openapi /openapi.json
 //go:generate go run github.com/gucodero/netman/cmd/netman ./...
 package main
 

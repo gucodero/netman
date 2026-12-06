@@ -10,6 +10,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -57,6 +58,22 @@ type Program struct {
 	Routes []*Route
 	// Config is NetmanConfig, if the output package declares it.
 	Config *ServerConfig
+	API    API
+}
+
+// API describes the application, from the doc comment of the package of
+// main: its text and the directives //netman:title, //netman:version and
+// //netman:openapi.
+type API struct {
+	// Title is the name of the API: the last element of the import path of
+	// main by default.
+	Title string
+	// Version is 0.0.0 by default.
+	Version     string
+	Description string
+	// OpenAPI is the path that serves openapi.json; "" is nowhere.
+	OpenAPI    string
+	OpenAPIPos token.Position
 }
 
 // ConfigName is the function with which an application configures the
@@ -183,7 +200,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 		return nil, diags, nil
 	}
 	a := &analyzer{cfg: cfg, fset: pkgs[0].Fset, diags: &diags, modules: modules(cfg.Newman), funcs: make(map[string]int),
-		typeUses: make(map[*types.TypeName]*typeUse), typeDocs: make(map[*ast.CommentGroup]bool)}
+		typeUses: make(map[*types.TypeName]*typeUse), typeDocs: make(map[*ast.CommentGroup]bool), seen: make(map[string]bool)}
 	a.out = a.outPackage(pkgs)
 	if a.out == nil {
 		return nil, diags, nil
@@ -200,8 +217,17 @@ func Load(cfg Config) (*Program, diag.List, error) {
 		diags.Report(diag.NoRoutes, token.Position{}, "no method has a //netman:get, post, put, patch or delete directive; serve() answers 404 to every request")
 	}
 	a.checkConflicts()
+	a.checkOpenAPI()
 	a.nameFuncs()
-	return &Program{Out: a.out.Types, Fset: a.fset, Routes: a.routes, Config: a.config()}, diags, nil
+	api := a.api
+	if api.Title == "" {
+		path := a.out.Types.Path()
+		api.Title = path[strings.LastIndexByte(path, '/')+1:]
+	}
+	if api.Version == "" {
+		api.Version = "0.0.0"
+	}
+	return &Program{Out: a.out.Types, Fset: a.fset, Routes: a.routes, Config: a.config(), API: api}, diags, nil
 }
 
 // CompileErrors reports the errors of loading pkgs, except the compiler
@@ -228,15 +254,20 @@ type analyzer struct {
 	// typeUses are the //netman:use of controllers, by the type name.
 	typeUses map[*types.TypeName]*typeUse
 	typeDocs map[*ast.CommentGroup]bool
+	api      API
+	seen     map[string]bool // the directives of the package of main
 }
 
-// typeUse is a //netman:use in the doc comment of a type.
+// typeUse are the directives in the doc comment of a type.
 type typeUse struct {
-	pkg  *packages.Package
-	file *ast.File
-	dirs []directive
-	used bool // a route of the type has it
-	// What the directives resolve to, once the first route asks.
+	pkg    *packages.Package
+	file   *ast.File
+	pos    token.Position // of the first directive
+	dirs   []directive    // //netman:use
+	prefix string
+	used   bool // a route of the type has them
+	// What dirs resolve to, once the first route asks.
+	resolved    bool
 	ok          bool
 	guards      []Access
 	middlewares []Middleware
@@ -320,6 +351,10 @@ func (a *analyzer) scan(pkg *packages.Package) {
 			continue
 		}
 		handled := make(map[*ast.CommentGroup]bool)
+		if file.Doc != nil {
+			handled[file.Doc] = true
+			a.packageDoc(pkg, file.Doc)
+		}
 		for _, decl := range file.Decls {
 			fd, ok := decl.(*ast.FuncDecl)
 			if !ok || fd.Recv == nil || fd.Doc == nil {
@@ -402,8 +437,74 @@ func (a *analyzer) short(p *types.Package) string {
 	return p.Name()
 }
 
-// scanTypes finds the //netman:use in the doc comments of types: they apply
-// to every route of the controller.
+// packageDoc reads the doc comment of a package: in the package of main,
+// it describes the API.
+func (a *analyzer) packageDoc(pkg *packages.Package, doc *ast.CommentGroup) {
+	dirs := directives(a.fset, doc)
+	if pkg.Types != a.out.Types {
+		for _, d := range dirs {
+			a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above a package, except //netman:title, version and openapi above the package of main", d.name)
+		}
+		return
+	}
+	if text := strings.TrimSpace(doc.Text()); text != "" && a.api.Description == "" {
+		a.api.Description = text
+	}
+	for _, d := range dirs {
+		arg := strings.Join(d.args, " ")
+		if a.seen[d.name] {
+			a.diags.Report(diag.BadDirective, d.pos, "the package of main has two //netman:%s", d.name)
+			continue
+		}
+		switch d.name {
+		case "title":
+			if arg == "" {
+				a.diags.Report(diag.BadDirective, d.pos, "//netman:title takes the name of the API, as in //netman:title Users API")
+			}
+			a.api.Title, a.seen[d.name] = arg, true
+		case "version":
+			if len(d.args) != 1 {
+				a.diags.Report(diag.BadDirective, d.pos, "//netman:version takes one version, as in //netman:version 1.2.0")
+			}
+			a.api.Version, a.seen[d.name] = arg, true
+		case "openapi":
+			if len(d.args) != 1 || !strings.HasPrefix(arg, "/") || strings.ContainsAny(arg, "{}") {
+				a.diags.Report(diag.BadDirective, d.pos, "//netman:openapi takes the path that serves openapi.json, without wildcards, as in //netman:openapi /openapi.json")
+				continue
+			}
+			a.api.OpenAPI, a.api.OpenAPIPos, a.seen[d.name] = arg, d.pos, true
+		default:
+			a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above the package of main; there go //netman:title, version and openapi", d.name)
+		}
+	}
+}
+
+// checkOpenAPI checks that the path of //netman:openapi does not conflict
+// with a route.
+func (a *analyzer) checkOpenAPI() {
+	if a.api.OpenAPI == "" {
+		return
+	}
+	mux := http.NewServeMux()
+	for _, r := range a.routes {
+		mux.Handle(r.Method+" "+r.Pattern, http.NotFoundHandler())
+	}
+	defer func() {
+		if e := recover(); e != nil {
+			msg := fmt.Sprint(e)
+			if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
+				msg = msg[i+1:]
+			}
+			a.diags.Report(diag.RouteConflict, a.api.OpenAPIPos, "//netman:openapi %s conflicts with a route: %s", a.api.OpenAPI, msg).
+				Details = []string{"openapi.json is served at GET " + a.api.OpenAPI + "; choose another path"}
+			a.api.OpenAPI = ""
+		}
+	}()
+	mux.Handle("GET "+a.api.OpenAPI, http.NotFoundHandler())
+}
+
+// scanTypes finds the //netman:use and //netman:prefix in the doc comments
+// of types: they apply to every route of the controller.
 func (a *analyzer) scanTypes(pkg *packages.Package) {
 	for _, file := range pkg.Syntax {
 		if a.cfg.Stubs[a.fset.Position(file.Pos()).Filename] {
@@ -429,18 +530,27 @@ func (a *analyzer) scanTypes(pkg *packages.Package) {
 				}
 				a.typeDocs[doc] = true
 				tn, _ := pkg.TypesInfo.Defs[ts.Name].(*types.TypeName)
-				u := &typeUse{pkg: pkg, file: file}
+				u := &typeUse{pkg: pkg, file: file, pos: dirs[0].pos}
 				for _, d := range dirs {
 					switch {
+					case d.name == "prefix":
+						switch p := strings.Join(d.args, " "); {
+						case u.prefix != "":
+							a.diags.Report(diag.BadDirective, d.pos, "%s has two //netman:prefix", ts.Name.Name)
+						case len(d.args) != 1 || !strings.HasPrefix(p, "/") || p == "/" || strings.HasSuffix(p, "/") || strings.Contains(p, "{$}"):
+							a.diags.Report(diag.BadDirective, d.pos, "//netman:prefix takes one path that starts with / and does not end with /, as in //netman:prefix /users")
+						default:
+							u.prefix = p
+						}
 					case d.name != "use":
-						a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above a type; above a controller, only //netman:use", d.name)
+						a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above a type; above a controller, only //netman:use and //netman:prefix", d.name)
 					case len(d.args) == 0:
 						a.diags.Report(diag.BadDirective, d.pos, "//netman:use takes the guards and middlewares of the routes, as in //netman:use AuthGuard")
 					default:
 						u.dirs = append(u.dirs, d)
 					}
 				}
-				if tn != nil && len(u.dirs) > 0 {
+				if tn != nil && (len(u.dirs) > 0 || u.prefix != "") {
 					a.typeUses[tn] = u
 				}
 			}
@@ -461,7 +571,7 @@ func (a *analyzer) checkTypeUses() {
 	}
 	slices.SortFunc(unused, func(x, y *types.TypeName) int { return cmp.Compare(x.Pos(), y.Pos()) })
 	for _, tn := range unused {
-		a.diags.Report(diag.BadDirective, a.typeUses[tn].dirs[0].pos, "//netman:use above %s, which has no routes", tn.Name())
+		a.diags.Report(diag.BadDirective, a.typeUses[tn].pos, "//netman directives above %s, which has no routes", tn.Name())
 	}
 }
 

@@ -185,6 +185,13 @@ newman crea uno por petición.
 | `//netman:status 201` | status de la respuesta correcta, de 200 a 299 (por defecto 200); con 204 el handler devuelve `struct{}` |
 | `//netman:use AdminGuard Gzip` | guards y middlewares de la ruta, en orden: un nombre del paquete del controller o `pkg.Nombre` |
 
+Sobre el tipo del controller van `//netman:prefix /users`, que se antepone a
+todas sus rutas, y `//netman:use`, que vale para todas. Con el prefijo,
+`//netman:get /{id}` es `GET /users/{id}`, y `//netman:get /` es `GET /users`.
+El prefijo puede tener wildcards, como `/orgs/{org}`, que los `In` de sus rutas
+leen con `path:"org"`. Las directivas del comentario del paquete de `main` se
+explican en [OpenAPI](#openapi).
+
 Van en el comentario de un método exportado con receptor puntero, de firma
 `func (c *X) Nombre(ctx context.Context, in In) (Out, error)`. `In` es un
 struct (`struct{}` si no lee nada) y `Out` se responde como JSON.
@@ -310,6 +317,25 @@ Al ser un `_test.go`, `httptest` no llega al binario.
 `openapi.json` describe la API en OpenAPI 3.1 y se versiona en el repo:
 `netman -check` en CI falla si quedó desactualizado.
 
+El comentario del paquete de `main` da `info`: su texto es la descripción, y
+las directivas dan el título, la versión y, si se quiere, la ruta en la que
+se sirve el archivo:
+
+```go
+// Command users administra los usuarios.
+//
+//netman:title Users API
+//netman:version 1.2.0
+//netman:openapi /openapi.json
+package main
+```
+
+- Sin `//netman:title`, el título es el último elemento de la ruta del paquete
+  de `main`. Sin `//netman:version`, la versión es `0.0.0`.
+- Con `//netman:openapi`, la app responde `GET /openapi.json` con el mismo
+  archivo, que va como constante en `netman_gen.go`. Pasa por los middlewares
+  de `NetmanConfig`, que pueden protegerlo. Si choca con una ruta, es NT103.
+
 - Cada ruta es una operación: `operationId` es `ControllerMétodo`, el tag es el
   controller sin `Controller`, y el comentario del handler da `summary` (su
   primera oración) y `description`.
@@ -375,8 +401,6 @@ err = res.Write()      // o res.Check(), como -check
 
 ### Límites de v0.1
 
-- `info` de `openapi.json` lleva el nombre del paquete de `main` como título y
-  la versión `0.0.0`.
 - netman corre desde el directorio del paquete de `main`, como hace
   `//go:generate`: en la primera generación, ahí declara `serve` para que
   `main` compile antes de que exista `netman_gen.go`.

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -139,5 +140,25 @@ func TestConfig(t *testing.T) {
 	var p *netman.Problem
 	if !errors.As(err, &p) || p.Status != http.StatusRequestEntityTooLarge {
 		t.Errorf("a body over 64 KiB: %v", err)
+	}
+}
+
+// TestOpenAPI checks that //netman:openapi serves openapi.json as it is on
+// disk.
+func TestOpenAPI(t *testing.T) {
+	srv := httptest.NewServer(netman.Handler(netman.Config{}, netmanHandler()))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	want, err := os.ReadFile("openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/json" || string(got) != string(want) {
+		t.Errorf("%d %s: %.80s", resp.StatusCode, resp.Header.Get("Content-Type"), got)
 	}
 }

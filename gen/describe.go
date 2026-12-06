@@ -17,6 +17,8 @@ type Program struct {
 	Package string `json:"package"`
 	// Routes are in the order of their files.
 	Routes []Route `json:"routes"`
+	// API comes from the doc comment of the package of main.
+	API API `json:"api"`
 	// Server is NetmanConfig, if the application declares it.
 	Server *Server         `json:"server,omitempty"`
 	Newman *newman.Program `json:"newman"`
@@ -51,6 +53,15 @@ type Route struct {
 	Client string `json:"client"`
 }
 
+// API describes the application, in openapi.json.
+type API struct {
+	Title       string `json:"title"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+	// OpenAPI is the path that serves openapi.json, if any.
+	OpenAPI string `json:"openapi,omitempty"`
+}
+
 // Server is the NetmanConfig of the application, which configures the
 // server.
 type Server struct {
@@ -70,7 +81,8 @@ type Param struct {
 }
 
 func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program) *Program {
-	p := &Program{Package: prog.Out.Path(), Routes: []Route{}, Newman: n, Tagman: t}
+	p := &Program{Package: prog.Out.Path(), Routes: []Route{}, Newman: n, Tagman: t,
+		API: API{Title: prog.API.Title, Version: prog.API.Version, Description: prog.API.Description, OpenAPI: prog.API.OpenAPI}}
 	str := func(t types.Type) string { return types.TypeString(t, nil) }
 	if c := prog.Config; c != nil {
 		p.Server = &Server{File: c.Pos.Filename, Line: c.Pos.Line, Column: c.Pos.Column, Params: c.Types}
