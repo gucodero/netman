@@ -134,8 +134,11 @@ El paquete `netman` es lo que usan los handlers y el código generado:
 
 - **Errores:** un handler devuelve `netman.NotFound("user %d does not exist", id)`,
   `BadRequest`, `Unauthorized`, `Forbidden`, `Conflict`, `Unprocessable`,
-  `TooManyRequests` o un `*netman.Problem` propio (status, `Type`, `Title`).
-  `WithCause(err)` agrega la causa, que queda en el log y no llega al cliente.
+  `TooManyRequests` o un `*netman.Problem` propio (`Status` de 400 a 599,
+  `Type`, `Title`); con otro status, o sin él, la respuesta es un 500.
+  `WithCause(err)` agrega la causa, que no llega al cliente y queda en la línea
+  de log de la petición, en el atributo `err`; un 4xx con causa sigue en nivel
+  `INFO`.
   Cualquier otro error es un 500 sin detalles, con el error en el log.
 
   ```json
@@ -219,7 +222,8 @@ explican en [OpenAPI](#openapi).
 
 Van en el comentario de un método exportado con receptor puntero, de firma
 `func (c *X) Nombre(ctx context.Context, in In) (Out, error)`. `In` es un
-struct (`struct{}` si no lee nada) y `Out` se responde como JSON.
+struct (`struct{}` si no lee nada) y `Out` se responde como JSON; si no se
+puede codificar, la respuesta es un 500 con el error en el log.
 
 ### Guards y middlewares
 
