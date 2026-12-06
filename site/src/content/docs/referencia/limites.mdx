@@ -21,6 +21,26 @@ no te sorprendan.
 
 El resto de netman (generar, compilar, probar) funciona en cualquier sistema.
 
+## Borrados durante go generate
+
+`go generate ./...` lista los paquetes y sus archivos antes de ejecutar
+las directivas. Si la generación borra un archivo de esa lista antes de
+que Go lo lea, el comando termina con código 1 y muestra
+`generate: open …: no such file or directory`. Los cambios del generador
+ya están escritos. Vuelve a correr `go generate ./...` para completar el
+recorrido.
+
+Puede ocurrir al mover `main` a un paquete que se recorre antes del
+anterior (por ejemplo, de `cmd/app` a la raíz), cuando se borran los
+archivos de netman y el `newman_gen.go` del paquete anterior. También puede
+ocurrir cuando un paquete pierde su último tag `validate` y se borra
+`tagman_gen.go`, o cuando pierde sus módulos desde structs y se borra
+`newman_structs_gen.go`.
+
+netman conserva sus propios archivos en el paquete de salida. Con
+[NT010](/netman/referencia/diagnosticos/#nt010), `netman_scope_gen.go`
+queda con la cabecera, la cláusula `package` y un comentario.
+
 ## El arranque
 
 `main` es `func main() { netman.Run() }`, que corre lo que `netman_gen.go`

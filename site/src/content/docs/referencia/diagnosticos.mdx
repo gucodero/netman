@@ -123,15 +123,14 @@ encaja con eso. Las salidas son reales, de la app del
 
 | Código | Severidad | Qué lo provoca | Qué hacer |
 |---|---|---|---|
-| [NT010](/netman/referencia/diagnosticos/#nt010) | aviso | la app declara `NewmanScope` en el paquete de salida, como el `main.go` de netman v0.4; netman usa ese y no escribe `netman_scope_gen.go` | bórralo, con su comentario |
+| [NT010](/netman/referencia/diagnosticos/#nt010) | aviso | la app declara `NewmanScope` en el paquete de salida, como el `main.go` de netman v0.4; netman usa ese y escribe `netman_scope_gen.go` sin declaraciones | bórralo, con su comentario |
 | [NT011](/netman/referencia/diagnosticos/#nt011) | aviso | el código usa `serve()`, obsoleto, en el paquete de salida o en sus pruebas | `main` llama a `netman.Run()`; las pruebas usan `newNetmanClient()` o `netmanHandler()` |
 | [NT012](/netman/referencia/diagnosticos/#nt012) | error | ningún paquete `main` de los analizados llama a `netman.Run`, o lo llaman varios | escribe `func main() { netman.Run() }`; corre netman desde el directorio de `main` o desde la raíz del módulo; con dos aplicaciones, nombra los paquetes de una |
 | [NT013](/netman/referencia/diagnosticos/#nt013) | error | la app declara `NewmanScope` en un paquete que no es el de `main`: newman vería dos | bórralo |
 | [NT014](/netman/referencia/diagnosticos/#nt014) | error | la app usa `netman.Register` o `netman.App`, del código generado: un segundo registro haría `panic` | bórralo: `netman_gen.go` ya registra la aplicación |
 
-Con el `main.go` de netman v0.4.1 (`NewmanScope` y `os.Exit(serve())`) en
-la app del paso 1, `go run github.com/gucodero/netman/cmd/netman ./...`
-genera, con dos avisos, y borra el `netman_scope_gen.go` que la app tenía:
+Al regenerar una app del paso 1 con los archivos de netman v0.4.1,
+`go generate ./...` termina con 0 y emite NT010 y NT011:
 
 ```
 main.go:14:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
@@ -141,16 +140,13 @@ main.go:14:6: netman: warning: NewmanScope is declared by netman, in netman_scop
 main.go:16:23: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
 	write main as: func main() { netman.Run() }
 	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
-netman: removed netman_scope_gen.go
+netman: written netman_gen.go
+netman: written netman_gen_test.go
+netman: written netman_scope_gen.go
 ```
 
-Con `go generate ./...`, a esas líneas les sigue un error de `go generate`
-(`generate: open …/netman_scope_gen.go: no such file or directory`): netman
-borró el archivo mientras `go generate` recorría los del paquete. Es
-inofensivo, y la siguiente generación termina con 0. Una app de netman
-v0.4.1, que no tenía `netman_scope_gen.go`, no imprime la línea `removed`:
-imprime los dos avisos, `netman: written netman_gen.go` y
-`netman: written netman_gen_test.go`.
+`netman_scope_gen.go` lleva la cabecera, la cláusula `package` y un
+comentario mientras la app declare su propio `NewmanScope`.
 
 Con `os.Exit(serve())` y sin `NewmanScope`, o al correr netman en `hello/`,
 donde `./...` no llega a `main`, no sabe dónde generar:
