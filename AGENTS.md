@@ -41,7 +41,9 @@ stub).
   `internal/dev`.
 - `examples/basic`: el ejemplo del README, con sus archivos generados en el
   repo.
-- `doc/diseno-generadores.md`: el diseño y lo que cambió al implementarlo.
+- `doc/diseno-generadores.md`: el plan original, como registro histórico, y
+  lo que cambió al implementarlo. El plan no se actualiza; lo que se aparta
+  de él se anota en «Cambios al implementar».
 
 ## Pruebas y goldens
 

@@ -6,14 +6,15 @@ services, repositories y guards, con la inyección de dependencias de
 [tagman](https://github.com/gucodero/tagman). Todo se genera al compilar: sin
 reflection en runtime.
 
-> **Estado: versión 0.x, anterior a 1.0.** Está implementado todo el
-> [diseño](doc/diseno-generadores.md): el runtime (errores, binding y
-> servidor), el [generador](#generador) (rutas, binding, validación, guards y
-> middlewares, `serve()`, [OpenAPI](#openapi), el
+> **Estado: versión 0.x, anterior a 1.0.** Está implementado el runtime
+> (errores, binding y servidor), el [generador](#generador) (rutas, binding,
+> validación, guards y middlewares, `serve()`, [OpenAPI](#openapi), el
 > [cliente de pruebas](#pruebas-netmanclient) e `-inspect`),
 > [`netman init`](#empezar-netman-init) y
-> [`netman dev`](#desarrollo-con-recarga-netman-dev). Mientras la versión sea
-> 0.x, una versión menor puede traer cambios incompatibles: ver
+> [`netman dev`](#desarrollo-con-recarga-netman-dev). Este README es la
+> referencia: el [diseño original](doc/diseno-generadores.md) queda como
+> registro histórico, y no cubre lo que se agregó desde v0.2.0. Mientras la
+> versión sea 0.x, una versión menor puede traer cambios incompatibles: ver
 > [Versiones](#versiones). Las restricciones conocidas están en
 > [Límites](#límites).
 

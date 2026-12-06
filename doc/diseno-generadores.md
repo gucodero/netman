@@ -1,8 +1,17 @@
 # Diseño: netman sobre newman y tagman
 
-> Diseño acordado el 2026-12-05. Implementado en tagman v0.2.0, newman v0.6.0 y
-> netman v0.1.0; los cambios respecto de este documento, y lo que netman agregó
-> después (hasta v0.3), están en [Cambios al implementar](#cambios-al-implementar).
+> **Registro histórico.** Es el plan acordado el 2026-12-05, antes de escribir
+> el código, que se implementó en tagman v0.2.0, newman v0.6.0 y netman
+> v0.1.0. La referencia vigente es el [README](../README.md).
+>
+> - **El plan** va de «Lo que necesita netman» a «Decisiones tomadas». Habla
+>   en presente de lo que entonces faltaba («hoy newman y tagman solo existen
+>   como comandos») y no se actualiza. Donde nombra algo que al final se llamó
+>   de otra forma o no se hizo, lo dice una nota **[entre corchetes]**.
+> - **Lo implementado** está en
+>   [Cambios al implementar](#cambios-al-implementar): en qué se apartó el
+>   código del plan, y lo que netman agregó después (v0.2.0 y v0.3.0), que el
+>   plan no cubre.
 
 ## Lo que necesita netman
 
@@ -73,7 +82,9 @@ type Diagnostic struct { // misma forma JSON en los dos, la de newman -json
   `Diagnostics`. Hoy los dos los mezclan en el `error`.
 - **`Program` de newman:** el que ya imprime `-inspect`, con un campo nuevo por
   módulo, `Accessor`: la expresión que lo obtiene (`newmanInstance.dbSingleton()`
-  o `s.usersControllerScoped()`). Así netman no adivina nombres.
+  o `s.usersControllerScoped()`). Así netman no adivina nombres. **[El campo
+  `Accessor` no existe: el `Program` ya traía `method`, `inScope` y `field`,
+  y con ellos netman arma la expresión.]**
 - **`Program` de tagman:** los structs con `Validate` y, por campo, su ruta
   JSON, sus reglas con argumentos y si valida elementos o un valor anidado. De
   ahí sale el esquema de OpenAPI.
@@ -101,21 +112,24 @@ Write() de los tres, o Check() con -check
 ## 3. Cómo netman usa el contenedor
 
 - **Controllers, services, repositories y guards son módulos de newman**
-  desde structs: `netman init` escribe un `newman.yaml` con
-  `structs: ["*Controller", "*Service", "*Repository", "*Guard"]`, y
-  `lifetime: auto` decide si cada uno es singleton o uno por petición.
+  desde structs: `netman init` escribe un `newman.yaml` con una regla
+  `structs` por sufijo (`*Controller`, `*Service`, `*Repository` y `*Guard`),
+  y `lifetime: auto` decide si cada uno es singleton o uno por petición.
+  **[Desde v0.2.0 hay una quinta regla, `*Middleware`. El archivo, como se
+  escribe, está en el [README](../README.md#newmanyaml).]**
 - **`NewmanScope` lo declara el usuario** en `main.go` (lo escribe `netman
   init`): `func NewmanScope(ctx context.Context, r *http.Request) {}`. netman
   lee sus parámetros en el `Program` de newman y acepta solo esos dos tipos
   (otro parámetro es un diagnóstico NT con la explicación).
 - **`serve()`** (en `netman_gen.go`, paquete `main`) abre un scope por
   petición con `newmanBeginScope(r.Context(), r)`, obtiene el controller con su
-  `Accessor`, hace el binding, llama a `Validate`, al handler, y cierra el
-  scope con `End(err)`.
+  `Accessor` **[con `newmanInstance.<method>()` o `s.<method>()`]**, hace el
+  binding, llama a `Validate`, al handler, y cierra el scope con `End(err)`.
 - **Sin `NewmanApplication`** en una app de netman: el punto de entrada es
   `serve()`. Para eso newman genera además `newmanStart()` (construye los
-  singletons `eager`) y `newmanStop()` (cierra los singletons), y `runApp` pasa
-  a usarlos. netman rechaza un `NewmanApplication` con un diagnóstico.
+  singletons `eager`) y `newmanStop()` (cierra los singletons) **[se llama
+  `newmanClose()`, que newman ya generaba]**, y `runApp` pasa a usarlos.
+  netman rechaza un `NewmanApplication` con un diagnóstico.
 - **Pruebas:** el cliente tipado de netman usa los `newmanReplace` que newman
   ya genera para sustituir módulos.
 
@@ -164,11 +178,23 @@ regla por regla, está en el [README](../README.md#openapi).
 ## 6. Orden de trabajo
 
 1. **tagman v0.2.0:** paquete `gen`, `-json`, `Program` y segmentos de ruta.
-2. **newman v0.6.0:** paquete `gen`, `Accessor` en el `Program`, overlay en vez
-   del tag `newmangen`, `newmanStart`/`newmanStop`.
+2. **newman v0.6.0:** paquete `gen`, `Accessor` en el `Program` **[no se
+   agregó]**, overlay en vez del tag `newmangen`, `newmanStart`/`newmanStop`
+   **[`newmanClose`]**.
 3. **netman v0.1.0:** análisis de controllers y rutas, binding, `serve()`,
    errores RFC 9457, `generate` con `-check` y `-json`. Después OpenAPI, el
-   cliente tipado, `inspect`, `init` y `dev`.
+   cliente tipado, `inspect` **[es el flag `-inspect`, no un comando]**,
+   `init` y `dev`.
+
+## Decisiones tomadas
+
+- **`FieldError.Path` como segmentos** (sección 4), con el cambio incompatible
+  en tagman v0.2.0 (implementado en gucodero/tagman#4).
+- **Sin `NewmanApplication` en apps de netman** (sección 3): `serve()` es la
+  entrada, y newman genera `newmanStart` y `newmanClose` **[en el plan,
+  `newmanStop`]**.
+- **El paquete se llama `gen`** y no va en la raíz del módulo, para que el
+  runtime que importa cada proyecto no arrastre `go/packages`.
 
 ## Cambios al implementar
 
@@ -195,27 +221,20 @@ regla por regla, está en el [README](../README.md#openapi).
   constante de `netman_gen.go`, sin `go:embed`, para no depender del overlay.
 - **`netman generate`** es también el comando sin subcomando:
   `netman [flags] ./...`.
-- **`netman dev` no separa por generador:** con cada cambio revisa si solo
-  cambiaron cuerpos de funciones, comparando cada archivo sin esos cuerpos. En
-  ese caso no genera, salvo que la última generación haya fallado: esa queda
-  pendiente y se reintenta con el siguiente cambio. Si no, corre la cadena
-  entera, que tarda alrededor de un segundo. La caché de compilación de Go se encarga del resto.
+- **`netman dev` corre la cadena entera o nada:** el plan no decía cómo
+  decide `netman dev` qué volver a generar, y no lo hace por generador. Con
+  cada cambio revisa si solo cambiaron cuerpos de funciones, comparando cada
+  archivo sin esos cuerpos. En ese caso no genera, salvo que la última
+  generación haya fallado: esa queda pendiente y se reintenta con el
+  siguiente cambio. Si no, corre la cadena entera, que tarda alrededor de un
+  segundo. La caché de compilación de Go se encarga del resto.
 - **`netman init`** agrega netman, newman y tagman en las versiones con las que
   se compiló el netman que corre, y escribe un `AGENTS.md` en inglés, como los
   comentarios del código generado.
-- **Después de v0.1, fuera de este diseño:** v0.2.0 agregó los middlewares
+- **Después de v0.1.0, fuera del plan:** v0.2.0 agregó los middlewares
   (`//netman:use` acepta además un módulo con `Wrap` o una función
   `func(http.Handler) http.Handler`, en una ruta o sobre el tipo del
   controller, y `netman init` suma la regla `*Middleware` a `newman.yaml`) y
   `NetmanConfig`, que configura el servidor con módulos de newman. v0.3.0
   agregó `//netman:prefix` sobre el tipo del controller: con él, la ruta de
   cada handler es relativa al prefijo.
-
-## Decisiones tomadas
-
-- **`FieldError.Path` como segmentos** (sección 4), con el cambio incompatible
-  en tagman v0.2.0 (implementado en gucodero/tagman#4).
-- **Sin `NewmanApplication` en apps de netman** (sección 3): `serve()` es la
-  entrada, y newman genera `newmanStart`/`newmanStop`.
-- **El paquete se llama `gen`** y no va en la raíz del módulo, para que el
-  runtime que importa cada proyecto no arrastre `go/packages`.
