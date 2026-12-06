@@ -48,7 +48,7 @@ func golden(t *testing.T, path, got string) {
 // TestDiagnostics runs netman on one fixture per kind of problem and
 // compares its diagnostics with diagnostics.golden.
 func TestDiagnostics(t *testing.T) {
-	for _, name := range []string{"scopeparams", "hasapp", "reserved", "noroutes", "directives", "routes", "handlers", "requests", "guards", "middlewares", "typeuse", "configsig", "configparams", "apidoc", "prefix", "unexported"} {
+	for _, name := range []string{"scopeparams", "hasapp", "reserved", "noroutes", "directives", "routes", "handlers", "requests", "guards", "middlewares", "typeuse", "configsig", "configparams", "apidoc", "prefix", "unexported", "openapiconflict", "noscope"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := fixture(name)

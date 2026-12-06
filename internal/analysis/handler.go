@@ -108,35 +108,47 @@ func (a *analyzer) checkPattern(r *Route) (ok bool) {
 	return true
 }
 
-// checkConflicts reports routes that match the same requests, which
-// net/http would refuse when serve() starts.
+// checkConflicts reports the routes that match the same requests, which
+// net/http would refuse when serve() starts, and removes them. Then it
+// checks the path of //netman:openapi in the same mux, against the routes
+// that are left.
 func (a *analyzer) checkConflicts() {
 	mux := http.NewServeMux()
 	kept := a.routes[:0]
 	for _, r := range a.routes {
-		if a.register(mux, r) {
-			kept = append(kept, r)
+		if msg := conflict(mux, r.Method+" "+r.Pattern); msg != "" {
+			a.diags.Report(diag.RouteConflict, r.Pos, "route %s %s conflicts with another one: %s", r.Method, r.Pattern, msg).
+				Details = []string{"net/http would refuse both when serve() starts; change one of the paths"}
+			continue
 		}
+		kept = append(kept, r)
 	}
 	a.routes = kept
+	if a.api.OpenAPI == "" {
+		return
+	}
+	if msg := conflict(mux, "GET "+a.api.OpenAPI); msg != "" {
+		a.diags.Report(diag.RouteConflict, a.api.OpenAPIPos, "//netman:openapi %s conflicts with a route: %s", a.api.OpenAPI, msg).
+			Details = []string{"openapi.json is served at GET " + a.api.OpenAPI + "; choose another path"}
+		a.api.OpenAPI = ""
+	}
 }
 
-func (a *analyzer) register(mux *http.ServeMux, r *Route) (ok bool) {
+// conflict registers pattern in mux as serve() will, and returns why
+// net/http refuses it, or "".
+func conflict(mux *http.ServeMux, pattern string) (msg string) {
 	defer func() {
 		if e := recover(); e != nil {
 			// net/http says where each pattern was registered, in netman;
 			// its last line says how they conflict.
-			msg := fmt.Sprint(e)
+			msg = fmt.Sprint(e)
 			if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 				msg = msg[i+1:]
 			}
-			a.diags.Report(diag.RouteConflict, r.Pos, "route %s %s conflicts with another one: %s", r.Method, r.Pattern, msg).
-				Details = []string{"net/http would refuse both when serve() starts; change one of the paths"}
-			ok = false
 		}
 	}()
-	mux.Handle(r.Method+" "+r.Pattern, http.NotFoundHandler())
-	return true
+	mux.Handle(pattern, http.NotFoundHandler())
+	return ""
 }
 
 // wildcards returns the names of the wildcards of a pattern.
