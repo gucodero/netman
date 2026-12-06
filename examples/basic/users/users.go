@@ -11,7 +11,10 @@ import (
 )
 
 // UsersController handles the routes of users. It depends on Caller, a
-// value per request, so newman makes it one per request too.
+// value per request, so newman makes it one per request too. Its answers
+// are not cached.
+//
+//netman:use NoStoreMiddleware
 type UsersController struct {
 	users  *UsersRepository
 	caller *Caller
@@ -62,6 +65,7 @@ func (c *UsersController) Get(ctx context.Context, in GetUserIn) (UserOut, error
 // List returns the users with every tag, up to limit.
 //
 //netman:get /users
+//netman:use Deprecated
 func (c *UsersController) List(ctx context.Context, in ListUsersIn) ([]UserOut, error) {
 	return c.users.List(in.Tags, in.Limit), nil
 }
@@ -161,4 +165,24 @@ func (r *UsersRepository) Remove(id int64) bool {
 	_, ok := r.byID[id]
 	delete(r.byID, id)
 	return ok
+}
+
+// NoStoreMiddleware tells clients not to cache the answers of the routes
+// that use it. It is a module of newman, built once with the router.
+type NoStoreMiddleware struct{}
+
+func (m *NoStoreMiddleware) Wrap(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Deprecated is a middleware that is a function: it marks the route as
+// deprecated (RFC 9745).
+func Deprecated(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Deprecation", "@1767225600") // 2026-01-01
+		next.ServeHTTP(w, r)
+	})
 }

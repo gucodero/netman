@@ -4,11 +4,13 @@
 package analysis
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -79,7 +81,10 @@ type Route struct {
 	BodyValidate bool
 	Out          types.Type
 	Status       int
-	Guards       []Access
+	// Guards run in the scope, before the handler; Middlewares wrap the
+	// whole request, those of the controller first.
+	Guards      []Access
+	Middlewares []Middleware
 	// Doc is the doc comment of the handler, without its directives.
 	Doc string
 }
@@ -89,6 +94,15 @@ type Route struct {
 type Access struct {
 	Method  string
 	InScope bool
+}
+
+// Middleware is a middleware of a route: a module with Wrap, or a function
+// or variable of type func(http.Handler) http.Handler.
+type Middleware struct {
+	// Name is how //netman:use wrote it.
+	Name   string
+	Module *Access
+	Func   types.Object // *types.Func or *types.Var
 }
 
 // Field is a field of a request struct.
@@ -151,15 +165,20 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if diags.HasErrors() {
 		return nil, diags, nil
 	}
-	a := &analyzer{cfg: cfg, fset: pkgs[0].Fset, diags: &diags, modules: modules(cfg.Newman), funcs: make(map[string]int)}
+	a := &analyzer{cfg: cfg, fset: pkgs[0].Fset, diags: &diags, modules: modules(cfg.Newman), funcs: make(map[string]int),
+		typeUses: make(map[*types.TypeName]*typeUse), typeDocs: make(map[*ast.CommentGroup]bool)}
 	a.out = a.outPackage(pkgs)
 	if a.out == nil {
 		return nil, diags, nil
 	}
 	a.checkProgram()
 	for _, pkg := range pkgs {
+		a.scanTypes(pkg)
+	}
+	for _, pkg := range pkgs {
 		a.scan(pkg)
 	}
+	a.checkTypeUses()
 	if len(a.routes) == 0 && !diags.HasErrors() {
 		diags.Report(diag.NoRoutes, token.Position{}, "no method has a //netman:get, post, put, patch or delete directive; serve() answers 404 to every request")
 	}
@@ -189,6 +208,21 @@ type analyzer struct {
 	modules map[string]newman.Module // by type, the default instance
 	routes  []*Route
 	funcs   map[string]int
+	// typeUses are the //netman:use of controllers, by the type name.
+	typeUses map[*types.TypeName]*typeUse
+	typeDocs map[*ast.CommentGroup]bool
+}
+
+// typeUse is a //netman:use in the doc comment of a type.
+type typeUse struct {
+	pkg  *packages.Package
+	file *ast.File
+	dirs []directive
+	used bool // a route of the type has it
+	// What the directives resolve to, once the first route asks.
+	ok          bool
+	guards      []Access
+	middlewares []Middleware
 }
 
 // modules indexes the modules of newman that the output package can get
@@ -282,13 +316,76 @@ func (a *analyzer) scan(pkg *packages.Package) {
 			a.handler(pkg, file, fd, dirs)
 		}
 		for _, cg := range file.Comments {
-			if handled[cg] {
+			if handled[cg] || a.typeDocs[cg] {
 				continue
 			}
 			for _, d := range directives(a.fset, cg) {
-				a.diags.Report(diag.BadDirective, d.pos, "//netman:%s must be in the doc comment of a method of a controller", d.name)
+				a.diags.Report(diag.BadDirective, d.pos, "//netman:%s must be in the doc comment of a method of a controller (or //netman:use, of a controller)", d.name)
 			}
 		}
+	}
+}
+
+// scanTypes finds the //netman:use in the doc comments of types: they apply
+// to every route of the controller.
+func (a *analyzer) scanTypes(pkg *packages.Package) {
+	for _, file := range pkg.Syntax {
+		if a.cfg.Stubs[a.fset.Position(file.Pos()).Filename] {
+			continue
+		}
+		for _, decl := range file.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				ts := spec.(*ast.TypeSpec)
+				doc := ts.Doc
+				if doc == nil && len(gd.Specs) == 1 {
+					doc = gd.Doc
+				}
+				if doc == nil {
+					continue
+				}
+				dirs := directives(a.fset, doc)
+				if len(dirs) == 0 {
+					continue
+				}
+				a.typeDocs[doc] = true
+				tn, _ := pkg.TypesInfo.Defs[ts.Name].(*types.TypeName)
+				u := &typeUse{pkg: pkg, file: file}
+				for _, d := range dirs {
+					switch {
+					case d.name != "use":
+						a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above a type; above a controller, only //netman:use", d.name)
+					case len(d.args) == 0:
+						a.diags.Report(diag.BadDirective, d.pos, "//netman:use takes the guards and middlewares of the routes, as in //netman:use AuthGuard")
+					default:
+						u.dirs = append(u.dirs, d)
+					}
+				}
+				if tn != nil && len(u.dirs) > 0 {
+					a.typeUses[tn] = u
+				}
+			}
+		}
+	}
+}
+
+// checkTypeUses reports a //netman:use above a type without routes.
+func (a *analyzer) checkTypeUses() {
+	if a.diags.HasErrors() {
+		return // a route with errors is not counted
+	}
+	var unused []*types.TypeName
+	for tn, u := range a.typeUses {
+		if !u.used {
+			unused = append(unused, tn)
+		}
+	}
+	slices.SortFunc(unused, func(x, y *types.TypeName) int { return cmp.Compare(x.Pos(), y.Pos()) })
+	for _, tn := range unused {
+		a.diags.Report(diag.BadDirective, a.typeUses[tn].dirs[0].pos, "//netman:use above %s, which has no routes", tn.Name())
 	}
 }
 

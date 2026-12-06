@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -22,7 +23,15 @@ func serve() int {
 		}
 		return 1
 	}
-	code := netman.Main(netman.Config{}, netmanHandler())
+	h, err := netmanRouter()
+	if err != nil {
+		slog.Error("netman: building the router", "err", err)
+		if err := newmanClose(); err != nil {
+			slog.Error("netman: closing the application", "err", err)
+		}
+		return 1
+	}
+	code := netman.Main(netman.Config{}, h)
 	if err := newmanClose(); err != nil {
 		slog.Error("netman: closing the application", "err", err)
 		code = 1
@@ -31,14 +40,30 @@ func serve() int {
 }
 
 // netmanHandler routes each request to its handler. Tests can serve it
-// with net/http/httptest, wrapped by netman.Handler as serve does.
+// with net/http/httptest, wrapped by netman.Handler as serve does. If a
+// middleware cannot be built, every request is a 500 with the error in the
+// log; serve uses netmanRouter, and does not start.
 func netmanHandler() http.Handler {
+	h, err := netmanRouter()
+	if err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { netman.WriteError(w, r, err) })
+	}
+	return h
+}
+
+// netmanRouter builds the middlewares, once, and routes each request to
+// its handler through them.
+func netmanRouter() (http.Handler, error) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /users/{id}", netmanUsersControllerGet)
-	mux.HandleFunc("GET /users", netmanUsersControllerList)
-	mux.HandleFunc("POST /users", netmanUsersControllerCreate)
-	mux.HandleFunc("DELETE /users/{id}", netmanUsersControllerDelete)
-	return mux
+	mw0, err := newmanInstance.noStoreMiddleware()
+	if err != nil {
+		return nil, fmt.Errorf("middleware NoStoreMiddleware: %w", err)
+	}
+	mux.Handle("GET /users/{id}", mw0.Wrap(http.HandlerFunc(netmanUsersControllerGet)))
+	mux.Handle("GET /users", mw0.Wrap(users.Deprecated(http.HandlerFunc(netmanUsersControllerList))))
+	mux.Handle("POST /users", mw0.Wrap(http.HandlerFunc(netmanUsersControllerCreate)))
+	mux.Handle("DELETE /users/{id}", mw0.Wrap(http.HandlerFunc(netmanUsersControllerDelete)))
+	return mux, nil
 }
 
 // netmanUsersControllerGet serves GET /users/{id} with users.UsersController.Get.

@@ -25,11 +25,16 @@ type netmanClient struct {
 	h      http.Handler
 }
 
-// newNetmanClient returns a client whose requests are not logged.
+// newNetmanClient returns a client whose requests are not logged. It
+// panics if a middleware cannot be built.
 func newNetmanClient() *netmanClient {
+	h, err := netmanRouter()
+	if err != nil {
+		panic("netman: building the router: " + err.Error())
+	}
 	return &netmanClient{
 		Header: http.Header{},
-		h:      netman.Handler(netman.Config{Logger: slog.New(slog.DiscardHandler)}, netmanHandler()),
+		h:      netman.Handler(netman.Config{Logger: slog.New(slog.DiscardHandler)}, h),
 	}
 }
 

@@ -131,8 +131,11 @@ El paquete `netman` es lo que usan los handlers y el código generado:
 - **Cuerpo JSON estricto:** `Content-Type` JSON (415 si no), un solo valor, sin
   campos desconocidos y con tipos correctos (400 con el campo), y límite de
   tamaño (413).
-- **Guards:** un struct con `Allow(ctx, r) error` (`netman.Guard`), módulo de
-  newman como los demás, que devuelve `nil` o el error con el que responder.
+- **Guards y middlewares:** un guard es un struct con `Allow(ctx, r) error`
+  (`netman.Guard`), módulo de newman como los demás, que devuelve `nil` o el
+  error con el que responder. Un middleware es un módulo con `Wrap`
+  (`netman.Wrapper`) o una función `netman.Middleware`. Ver
+  [Guards y middlewares](#guards-y-middlewares).
 - **Servidor:** `netman.Config` con defaults: `:8080` o `$PORT`, body de 1 MiB,
   timeouts (5 s de cabeceras, 30 s de lectura y escritura, 2 min ocioso) y
   apagado ordenado de 10 s al recibir SIGINT o SIGTERM. Cada petición lleva un
@@ -178,11 +181,46 @@ newman crea uno por petición.
 |---|---|
 | `//netman:get /users/{id}` | ruta del handler: `get`, `post`, `put`, `patch` o `delete`, con un patrón de `net/http` |
 | `//netman:status 201` | status de la respuesta correcta, de 200 a 299 (por defecto 200); con 204 el handler devuelve `struct{}` |
-| `//netman:use AdminGuard` | guards de la ruta, en orden: un tipo del paquete del controller o `pkg.Tipo` |
+| `//netman:use AdminGuard Gzip` | guards y middlewares de la ruta, en orden: un nombre del paquete del controller o `pkg.Nombre` |
 
 Van en el comentario de un método exportado con receptor puntero, de firma
 `func (c *X) Nombre(ctx context.Context, in In) (Out, error)`. `In` es un
 struct (`struct{}` si no lee nada) y `Out` se responde como JSON.
+
+### Guards y middlewares
+
+`//netman:use` acepta dos cosas:
+
+- **Guard:** un módulo de newman con `Allow(ctx, r) error`. Corre dentro del
+  scope de la petición, antes de leer `In`.
+- **Middleware:** un módulo con `Wrap(next http.Handler) http.Handler`
+  (`netman.Wrapper`), o una función o variable de tipo
+  `func(http.Handler) http.Handler` (`netman.Middleware`). Así sirve cualquier
+  middleware estándar.
+
+Un middleware envuelve la petición entera, antes de los guards. netman lo
+construye una sola vez, al armar el router: un módulo tiene que ser singleton
+(NT303). Si no se puede construir, `serve()` no arranca.
+
+En el comentario del controller, `//netman:use` vale para todas sus rutas, y
+va por fuera de los de cada ruta:
+
+```go
+// UsersController no deja cachear sus respuestas.
+//
+//netman:use NoStoreMiddleware
+type UsersController struct{ ... }
+
+//netman:get /users
+//netman:use Deprecated
+func (c *UsersController) List(ctx context.Context, in ListUsersIn) ([]UserOut, error)
+```
+
+Aquí `GET /users` pasa por `NoStoreMiddleware`, después por `Deprecated` y
+después por el handler. Para un `pkg.Nombre`, el archivo importa el paquete;
+si solo lo nombra la directiva, el import va con `_` y se busca por el nombre
+del paquete. Para registrar los middlewares como módulos, la regla de
+`newman.yaml` es `structs: "*Middleware"`, como la que escribe `netman init`.
 
 ### La petición: `In`
 
@@ -202,6 +240,8 @@ struct (`struct{}` si no lee nada) y `Out` se responde como JSON.
 - `serve() int`: construye los singletons eager (`newmanStart`), sirve con
   `netman.Main` hasta SIGINT o SIGTERM, y cierra los singletons
   (`newmanClose`).
+- `netmanRouter() (http.Handler, error)`: construye los middlewares y arma el
+  router; `serve()` lo usa y no arranca si falla.
 - `netmanHandler() http.Handler`: el router, para probar con `httptest`:
   `netman.Handler(netman.Config{}, netmanHandler())`.
 - Por cada ruta, una función que abre el scope de la petición
@@ -305,7 +345,6 @@ err = res.Write()      // o res.Check(), como -check
 
 - La configuración del servidor es la de `netman.Config{}` (puerto de `$PORT`
   o `:8080`).
-- Todavía no hay middleware por ruta.
 - `info` de `openapi.json` lleva el nombre del paquete de `main` como título y
   la versión `0.0.0`.
 - netman corre desde el directorio del paquete de `main`, como hace
@@ -340,8 +379,9 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT203 | Tipo de parámetro que netman no sabe leer |
 | NT204 | Body en un método que no lleva cuerpo |
 | NT205 | El código generado no puede nombrar el tipo o el campo |
-| NT301 | Guard desconocido en //netman:use |
-| NT302 | El guard no es un módulo de newman con Allow(ctx, r) error |
+| NT301 | Nombre desconocido en //netman:use |
+| NT302 | Lo de //netman:use no es un guard ni un middleware |
+| NT303 | Un middleware se construye con el router: no puede ser scoped |
 | NT901 | Error interno de netman |
 <!-- diagnostics:end -->
 

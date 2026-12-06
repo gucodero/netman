@@ -10,7 +10,7 @@ import (
 type Code string
 
 // The codes, by stage: NT0xx the program, NT1xx routes and handlers, NT2xx
-// request structs, NT3xx guards, NT9xx bugs in netman. Diagnostics of tagman
+// request structs, NT3xx guards and middlewares, NT9xx bugs in netman. Diagnostics of tagman
 // (TMxxx) and newman (NMxxx) keep their codes.
 const (
 	CompileError   Code = "NT001"
@@ -32,6 +32,7 @@ const (
 	Unexported     Code = "NT205"
 	UnknownGuard   Code = "NT301"
 	NotGuard       Code = "NT302"
+	ScopedWrapper  Code = "NT303"
 	Internal       Code = "NT901"
 )
 
@@ -65,8 +66,9 @@ var registry = []Info{
 	{BadParamType, Error, "Tipo de parámetro que netman no sabe leer"},
 	{BodyNotAllowed, Error, "Body en un método que no lleva cuerpo"},
 	{Unexported, Error, "El código generado no puede nombrar el tipo o el campo"},
-	{UnknownGuard, Error, "Guard desconocido en //netman:use"},
-	{NotGuard, Error, "El guard no es un módulo de newman con Allow(ctx, r) error"},
+	{UnknownGuard, Error, "Nombre desconocido en //netman:use"},
+	{NotGuard, Error, "Lo de //netman:use no es un guard ni un middleware"},
+	{ScopedWrapper, Error, "Un middleware se construye con el router: no puede ser scoped"},
 	{Internal, Error, "Error interno de netman"},
 }
 

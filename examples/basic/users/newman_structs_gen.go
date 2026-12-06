@@ -8,6 +8,12 @@ func NewAdminGuard() *AdminGuard {
 	return &AdminGuard{}
 }
 
+// NewNoStoreMiddleware returns a new NoStoreMiddleware with its fields set. newman generates it
+// for the struct module NoStoreMiddleware.
+func NewNoStoreMiddleware() *NoStoreMiddleware {
+	return &NoStoreMiddleware{}
+}
+
 // NewUsersController returns a new UsersController with its fields set. newman generates it
 // for the struct module UsersController.
 func NewUsersController(users *UsersRepository, caller *Caller) *UsersController {

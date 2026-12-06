@@ -95,3 +95,23 @@ func TestClient(t *testing.T) {
 		t.Error("the replaced repository still has bob")
 	}
 }
+
+// TestMiddlewares checks the middleware of the controller, on every route,
+// and the one of List, also through the client.
+func TestMiddlewares(t *testing.T) {
+	srv := httptest.NewServer(netman.Handler(netman.Config{}, netmanHandler()))
+	defer srv.Close()
+	for path, deprecated := range map[string]bool{"/users": true, "/users/1": false} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control %q", path, got)
+		}
+		if got := resp.Header.Get("Deprecation") != ""; got != deprecated {
+			t.Errorf("%s: Deprecation %v, want %v", path, got, deprecated)
+		}
+	}
+}

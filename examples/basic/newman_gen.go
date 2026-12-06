@@ -15,8 +15,9 @@ import (
 // modules are cached in lazily initialized slots; factory modules are
 // rebuilt on every resolution.
 type newmanModules struct {
-	usersRepositoryLazy newman.Lazy[*users.UsersRepository]
-	adminGuardLazy      newman.Lazy[*users.AdminGuard]
+	usersRepositoryLazy   newman.Lazy[*users.UsersRepository]
+	noStoreMiddlewareLazy newman.Lazy[*users.NoStoreMiddleware]
+	adminGuardLazy        newman.Lazy[*users.AdminGuard]
 	// replacements is nil outside tests; see newmanReplace.
 	replacements  *newmanReplacements
 	containerOnce sync.Once
@@ -27,10 +28,11 @@ type newmanModules struct {
 // for a singleton whose Lazy slot holds a replacement, the replacement
 // function for the others.
 type newmanReplacements struct {
-	usersRepository bool
-	callerScoped    func() (*users.Caller, error)
-	usersController func() (*users.UsersController, error)
-	adminGuard      bool
+	usersRepository   bool
+	callerScoped      func() (*users.Caller, error)
+	usersController   func() (*users.UsersController, error)
+	noStoreMiddleware bool
+	adminGuard        bool
 }
 
 // newmanInstance holds every module. Its zero value is ready to use:
@@ -49,6 +51,7 @@ func (m *newmanModules) setup() *newman.Container {
 // its first lookup. Registering a module does not build it.
 func (m *newmanModules) register(*newman.Container) {
 	newman.Bind[*users.UsersRepository](m.container, newman.ScopeSingleton, m.usersRepository)
+	newman.Bind[*users.NoStoreMiddleware](m.container, newman.ScopeSingleton, m.noStoreMiddleware)
 	newman.Bind[*users.AdminGuard](m.container, newman.ScopeSingleton, m.adminGuard)
 }
 
@@ -121,6 +124,20 @@ func (r newmanReplacer) UsersController(v func() (*users.UsersController, error)
 	m.replacements.usersController = v
 	r.t.Cleanup(func() {
 		m.replacements.usersController = nil
+	})
+}
+
+// NoStoreMiddleware replaces the *users.NoStoreMiddleware module
+// (users.NewNoStoreMiddleware) with v until the test ends. The value it replaces, if
+// already built, is closed if it has a Close method; v is never closed.
+// Singletons that keep it are built again.
+func (r newmanReplacer) NoStoreMiddleware(v *users.NoStoreMiddleware) {
+	m := r.modules()
+	m.noStoreMiddlewareLazy.Set(v)
+	m.replacements.noStoreMiddleware = true
+	r.t.Cleanup(func() {
+		m.replacements.noStoreMiddleware = false
+		m.noStoreMiddlewareLazy.Reset()
 	})
 }
 
@@ -218,6 +235,16 @@ func (s *newmanScope) buildUsersController() (out *users.UsersController, err er
 		return out, err
 	}
 	return users.NewUsersController(p0, p1), nil
+}
+
+// noStoreMiddleware provides *users.NoStoreMiddleware (singleton) using users.NewNoStoreMiddleware.
+func (m *newmanModules) noStoreMiddleware() (*users.NoStoreMiddleware, error) {
+	return m.noStoreMiddlewareLazy.Get(m.buildNoStoreMiddleware)
+}
+
+// buildNoStoreMiddleware calls users.NewNoStoreMiddleware. It runs at most once successfully.
+func (m *newmanModules) buildNoStoreMiddleware() (out *users.NoStoreMiddleware, err error) {
+	return users.NewNoStoreMiddleware(), nil
 }
 
 // adminGuard provides *users.AdminGuard (singleton) using users.NewAdminGuard.

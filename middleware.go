@@ -13,8 +13,18 @@ import (
 )
 
 // Middleware wraps a handler: it runs code before and after the requests
-// that reach it, or answers them itself.
+// that reach it, or answers them itself. A function or variable of this
+// type goes in //netman:use, like a Wrapper.
 type Middleware func(http.Handler) http.Handler
+
+// Wrapper is a middleware that is a module of newman, so it can depend on
+// services: //netman:use puts it in front of a route, or of every route of
+// a controller. netman builds it once, with the router, so it is a
+// singleton; Wrap runs once per route, and the handler it returns, on every
+// request.
+type Wrapper interface {
+	Wrap(next http.Handler) http.Handler
+}
 
 // Handler wraps h with what every request of netman goes through, outermost
 // first: a request ID, the log of the request, recovering from a panic as a

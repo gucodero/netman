@@ -42,6 +42,9 @@ type Route struct {
 	Validate bool `json:"validate,omitempty"`
 	// Guards are the modules of newman that run first, by their method.
 	Guards []string `json:"guards,omitempty"`
+	// Middlewares wrap the request, outermost first, as //netman:use wrote
+	// them.
+	Middlewares []string `json:"middlewares,omitempty"`
 	// Client is the method of netmanClient that calls the route in tests.
 	Client string `json:"client"`
 }
@@ -72,6 +75,9 @@ func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program) *Pro
 		}
 		for _, g := range r.Guards {
 			d.Guards = append(d.Guards, g.Method)
+		}
+		for _, m := range r.Middlewares {
+			d.Middlewares = append(d.Middlewares, m.Name)
 		}
 		p.Routes = append(p.Routes, d)
 	}
