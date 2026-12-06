@@ -69,6 +69,9 @@ func TestREADMERules(t *testing.T) {
 // example names, and its newman.yaml is a copy, because newman reads it
 // from the disk.
 func TestREADMEExample(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the generators on the example of the README")
+	}
 	blocks := goBlocks(readmeSection(t, "## Cómo se ve"))
 	if len(blocks) != 2 {
 		t.Fatalf("the example of the README has %d go blocks, want the package of the controller and the one of main", len(blocks))
