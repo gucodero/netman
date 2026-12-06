@@ -7,7 +7,7 @@
 //	res, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}})
 //	if err != nil { ... }    // the environment failed: no go command, cancelled
 //	if !res.OK() { ... }     // problems in the code: res.Diagnostics
-//	err = res.Write()        // or res.Check()
+//	err = res.Write()        // or res.Apply(), or res.Check()
 package gen
 
 import (
@@ -71,7 +71,9 @@ type File struct {
 // is set.
 type Result struct {
 	// Files are those of tagman, newman and netman (netman_gen.go,
-	// openapi.json and netman_gen_test.go), in that order.
+	// openapi.json and netman_gen_test.go), in that order. A file to
+	// remove, with a nil Source, is among those of its generator: the ones
+	// of netman come last.
 	Files []File
 	// Diagnostics are those of the three generators, errors and warnings,
 	// sorted by position.
@@ -154,8 +156,14 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if adiags.HasErrors() {
 		return failed(diags), nil
 	}
-	path := filepath.Join(filepath.Dir(nres.Path), analysis.Filename)
-	outDir := filepath.Dir(path)
+	// The files of netman go next to the file of newman.
+	outDir := filepath.Dir(nres.Path)
+	switch d, err := foreignSpec(filepath.Join(outDir, openapi.Filename), cfg.Overlay); {
+	case err != nil:
+		return nil, err
+	case d != nil:
+		return failed(append(diags, fromList(d)...)), nil
+	}
 	// The tests of the output package are compiled with netman_gen.go and
 	// netman_gen_test.go: what they declare is taken too.
 	taken, tdiags := testNames(outDir, prog.Out.Name(), cfg.Overlay)
@@ -163,20 +171,11 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if tdiags.HasErrors() {
 		return failed(diags), nil
 	}
-	spec, err := openapi.Generate(prog, tres.Program)
-	if err != nil {
-		return nil, err
+	files, odiags, bug := netmanFiles(prog, tres.Program, taken, outDir)
+	diags = append(diags, odiags...)
+	if bug != nil {
+		return failed(append(diags, *bug)), nil
 	}
-	src, err := codegen.Generate(prog, spec, taken)
-	if err != nil {
-		return nil, err
-	}
-	client, err := codegen.GenerateClient(prog, taken)
-	if err != nil {
-		return nil, err
-	}
-	files := []File{{Path: path, Source: src}, {Path: filepath.Join(outDir, openapi.Filename), Source: spec},
-		{Path: filepath.Join(outDir, codegen.TestFilename), Source: client}}
 	for _, f := range own.netman {
 		if filepath.Dir(f) != outDir {
 			files = append(files, File{Path: f}) // stale: in another package
@@ -205,6 +204,88 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	res.Diagnostics = sorted(diags)
 	return res, nil
 }
+
+// generate are the generators of netman. A test replaces one to see what
+// Run does when it fails, which no application is known to cause.
+var generate = struct {
+	openapi func(*analysis.Program, *tagman.Program) ([]byte, diag.List, error)
+	code    func(*analysis.Program, []byte, []string) ([]byte, error)
+	client  func(*analysis.Program, []string) ([]byte, error)
+}{openapi.Generate, codegen.Generate, codegen.GenerateClient}
+
+// netmanFiles generates the files of netman in dir: netman_gen.go,
+// openapi.json and netman_gen_test.go. A generator that fails is a bug in
+// netman, like its code that does not compile: it is the diagnostic, with
+// the file that it was writing.
+func netmanFiles(prog *analysis.Program, rules *tagman.Program, taken []string, dir string) ([]File, Diagnostics, *Diagnostic) {
+	code, spec, client := filepath.Join(dir, analysis.Filename), filepath.Join(dir, openapi.Filename), filepath.Join(dir, codegen.TestFilename)
+	specSrc, odiags, err := generate.openapi(prog, rules)
+	warnings := fromList(odiags) // what openapi.json leaves out
+	if err != nil {
+		return nil, warnings, internalError(spec, err)
+	}
+	codeSrc, err := generate.code(prog, specSrc, taken)
+	if err != nil {
+		return nil, warnings, internalError(code, err)
+	}
+	clientSrc, err := generate.client(prog, taken)
+	if err != nil {
+		return nil, warnings, internalError(client, err)
+	}
+	return []File{{Path: code, Source: codeSrc}, {Path: spec, Source: specSrc}, {Path: client, Source: clientSrc}}, warnings, nil
+}
+
+// reportIt is the last line of the details of a bug in netman.
+const reportIt = "please report it at https://github.com/gucodero/netman/issues"
+
+// internalError is the diagnostic of a generator of netman that could not
+// write the file at path. An error of codegen has the position and the
+// lines of the source that go/format rejects, which is not written
+// anywhere.
+func internalError(path string, err error) *Diagnostic {
+	d := &Diagnostic{File: path, Severity: diag.Error.String(), Code: string(diag.Internal), Doc: diag.DocURL}
+	if e := (*codegen.Error)(nil); errors.As(err, &e) {
+		d.Line, d.Column, d.Message, d.Details = e.Line, e.Column, e.Message, slices.Clone(e.Details)
+	} else {
+		d.Message = "netman could not generate " + filepath.Base(path) + ": " + strings.TrimPrefix(err.Error(), "netman: ")
+	}
+	d.Details = append(d.Details, reportIt)
+	return d
+}
+
+// foreignSpec reports the openapi.json at path if netman did not generate
+// it, since Write would replace a file of the application. A generated
+// netman_gen.go next to it does not make it one of netman. Whose file it is
+// is not known of one that cannot be read: that is the error.
+func foreignSpec(path string, overlay map[string][]byte) (diag.List, error) {
+	src, ok := overlay[path]
+	if !ok {
+		var err error
+		switch src, err = os.ReadFile(path); {
+		case errors.Is(err, os.ErrNotExist):
+			return nil, nil
+		case err != nil:
+			return nil, fmt.Errorf("netman: %w", err)
+		}
+	}
+	if ownSpec(src) {
+		return nil, nil
+	}
+	var l diag.List
+	l.Report(diag.ForeignSpec, token.Position{Filename: path}, "%s was not generated by netman, which writes the description of the API there; move it or rename it", openapi.Filename).
+		Details = []string{
+		`netman replaces only an openapi.json that it generated: one with its mark at the root, "x-generator": "netman"`,
+		`or one of netman v0.3.0 or earlier, which has no mark: openapi, info, paths and components at the root and nothing else, with "openapi": "3.1.0" and the Problem schema of netman in components.schemas`,
+		"if netman generated it and it was edited since, delete it: netman writes it again",
+	}
+	return l, nil
+}
+
+// ownSpec reports whether src is an openapi.json that netman generated, the
+// only one that it replaces or removes: it has the mark of netman, or it is
+// one of v0.3.0 or earlier, which has no mark and is known by its content
+// (see openapi.IsLegacy). The next Write gives that one the mark.
+func ownSpec(src []byte) bool { return openapi.IsGenerated(src) || openapi.IsLegacy(src) }
 
 // undefinedNewman matches the error of the compiler for an identifier that
 // newman_gen.go declares.
@@ -247,8 +328,9 @@ func merge(overlays ...map[string][]byte) map[string][]byte {
 
 // own describes the files of newman and netman on disk.
 type own struct {
-	// netman are the paths of the files of netman: netman_gen.go, and the
-	// netman_gen_test.go and openapi.json next to it.
+	// netman are the paths of the files of netman on disk: each
+	// netman_gen.go with its header, and next to it the netman_gen_test.go
+	// with the header and the openapi.json that netman generated (ownSpec).
 	netman []string
 	// stubs replace each netman_gen.go, and add one in the package of Dir,
 	// with a serve that does nothing, so that the code that calls it
@@ -344,11 +426,14 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 			case base == analysis.Filename && bytes.HasPrefix(read(f), []byte(analysis.Header+"\n")):
 				o.netman = append(o.netman, f)
 				stub(f, p)
-				// The client and the description go with it.
-				for _, other := range []string{codegen.TestFilename, openapi.Filename} {
-					if g := filepath.Join(filepath.Dir(f), other); bytes.HasPrefix(read(g), []byte(analysis.Header+"\n")) || other == openapi.Filename && len(read(g)) > 0 {
-						o.netman = append(o.netman, g)
-					}
+				// The client goes with it, if it has the header, and the
+				// description, if netman generated it: any other
+				// openapi.json there is a file of the application.
+				if g := filepath.Join(filepath.Dir(f), codegen.TestFilename); bytes.HasPrefix(read(g), []byte(analysis.Header+"\n")) {
+					o.netman = append(o.netman, g)
+				}
+				if g := filepath.Join(filepath.Dir(f), openapi.Filename); ownSpec(read(g)) {
+					o.netman = append(o.netman, g)
 				}
 			}
 		}
@@ -525,10 +610,9 @@ func verify(ctx context.Context, cfg Config, tags string, files []File) (Diagnos
 			d.Code, d.Doc = newmanInternal, newmanInternalDoc
 			d.Message = "newman generated code that does not compile: " + d.Message
 		case base == analysis.Filename || base == codegen.TestFilename:
-			info, _ := diag.Explain(diag.Internal)
-			d.Code, d.Doc = string(info.Code), diag.DocURL
+			d.Code, d.Doc = string(diag.Internal), diag.DocURL
 			d.Message = "netman generated code that does not compile: " + d.Message
-			d.Details = append(d.Details, "please report it at https://github.com/gucodero/netman/issues")
+			d.Details = append(d.Details, reportIt)
 		}
 		out = append(out, d)
 	}
@@ -562,7 +646,7 @@ func (r *Result) Overlay() map[string][]byte {
 // errNotGenerated is the error of Write and Check on a Result with errors.
 var errNotGenerated = errors.New("netman: there are errors; nothing was generated")
 
-// Status is what Check finds for a file.
+// Status is what Check finds for a file, or what Apply did with it.
 type Status string
 
 const (
@@ -570,6 +654,10 @@ const (
 	OutOfDate Status = "out-of-date"
 	Missing   Status = "missing"
 	Stale     Status = "stale" // no longer generated, and it still exists
+	// Written and Removed are of Apply: the file did not have its content,
+	// or was no longer generated.
+	Written Status = "written"
+	Removed Status = "removed"
 )
 
 // FileStatus is the status of a generated file.
@@ -578,7 +666,9 @@ type FileStatus struct {
 	Status Status
 }
 
-// Check compares the files of r with those on disk, without writing.
+// Check compares the files of r with those on disk, without writing. It
+// lists every file of r, in the order of Files: one that is no longer
+// generated and is already gone is UpToDate.
 func (r *Result) Check() ([]FileStatus, error) {
 	if !r.OK() {
 		return nil, errNotGenerated
@@ -605,24 +695,39 @@ func (r *Result) Check() ([]FileStatus, error) {
 
 // Write writes the files of r and removes those no longer generated. A file
 // that already holds its content is not touched, which keeps the build
-// cache of its package.
+// cache of its package. Apply does the same and says what it did.
 func (r *Result) Write() error {
+	_, err := r.Apply()
+	return err
+}
+
+// Apply writes the files of r as Write does, and returns what it did with
+// each one, in the order of Files: Written, Removed, or UpToDate for a file
+// that already held its content. A file that is no longer generated and was
+// already gone is not listed. When it fails, it returns what it did before
+// the error with it.
+func (r *Result) Apply() ([]FileStatus, error) {
 	if !r.OK() {
-		return errNotGenerated
+		return nil, errNotGenerated
 	}
+	done := make([]FileStatus, 0, len(r.Files))
 	for _, f := range r.Files {
 		if f.Source == nil {
-			if err := os.Remove(f.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
+			switch err := os.Remove(f.Path); {
+			case err == nil:
+				done = append(done, FileStatus{f.Path, Removed})
+			case !errors.Is(err, os.ErrNotExist):
+				return done, err
 			}
 			continue
 		}
 		if current, err := os.ReadFile(f.Path); err == nil && bytes.Equal(current, f.Source) {
+			done = append(done, FileStatus{f.Path, UpToDate})
 			continue
 		}
 		tmp, err := os.CreateTemp(filepath.Dir(f.Path), "."+filepath.Base(f.Path)+".*")
 		if err != nil {
-			return err
+			return done, err
 		}
 		_, werr := tmp.Write(f.Source)
 		if cerr := tmp.Close(); werr == nil {
@@ -636,10 +741,11 @@ func (r *Result) Write() error {
 		}
 		if werr != nil {
 			_ = os.Remove(tmp.Name())
-			return werr
+			return done, werr
 		}
+		done = append(done, FileStatus{f.Path, Written})
 	}
-	return nil
+	return done, nil
 }
 
 func sorted(ds Diagnostics) Diagnostics {

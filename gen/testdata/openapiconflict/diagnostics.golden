@@ -1,3 +1,2 @@
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
 main.go:31:27: netman: route GET /items/{name} conflicts with another one: GET /items/{name} matches the same requests as GET /items/{id} (NT103)
 	net/http would refuse both when serve() starts; change one of the paths

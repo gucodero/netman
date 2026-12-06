@@ -8,18 +8,25 @@ import (
 )
 
 // TestNames runs a fixture with three controllers of the same name, two of
-// them in packages of the same name, and a //netman:use that names a
-// package by the alias of its import.
+// them in packages of the same name, three more whose names are one
+// another's with the prefixes of the generated code, and a //netman:use
+// that names a package by the alias of its import.
 func TestNames(t *testing.T) { runFixture(t, "names") }
 
 // TestBodyValidate runs a fixture whose request struct has no Validate, and
 // its Body does, and one with a parameter whose json tag renames it.
 func TestBodyValidate(t *testing.T) { runFixture(t, "bodyvalidate") }
 
+// TestAliases runs a fixture that names context.Context, *http.Request,
+// http.Handler and netman.Config by aliases, in a handler, a guard, a
+// middleware and NetmanConfig.
+func TestAliases(t *testing.T) { runFixture(t, "aliases") }
+
 // TestOverlayDiagnostics adds one file, in memory, to the fixture noroutes,
 // for the problems that do not fit in a fixture: a package has one
 // NetmanConfig, and code that does not compile cannot be in the tree.
 func TestOverlayDiagnostics(t *testing.T) {
+	slow(t)
 	dir := fixture("noroutes")
 	const want = "declare func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman (NT007)"
 	const imports = "package main\n\nimport \"github.com/gucodero/netman\"\n\n"
@@ -61,6 +68,7 @@ func TestOverlayDiagnostics(t *testing.T) {
 // TestNoPackages checks who reports patterns that match no package: tagman,
 // which loads them first, not netman with NT002.
 func TestNoPackages(t *testing.T) {
+	slow(t)
 	dir := fixture("noroutes")
 	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./nothing/..."}})
 	if err != nil {

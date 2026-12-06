@@ -1,10 +1,8 @@
 package codegen
 
 import (
-	"bytes"
 	"fmt"
 	"go/types"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -16,9 +14,10 @@ const TestFilename = "netman_gen_test.go"
 
 // GenerateClient returns the source of netman_gen_test.go: netmanClient,
 // with a method per route that calls it in memory. reserved are the names
-// that the tests of the output package declare, as in Generate.
+// that the tests of the output package declare, and the error an *Error, as
+// in Generate.
 func GenerateClient(prog *analysis.Program, reserved []string) ([]byte, error) {
-	g := newGenerator(prog, locals, []string{"req", "rec", "body", "path", "p", "e"}, reserved)
+	g := newGenerator(prog, locals, clientLocals, reserved)
 	g.client()
 	for _, r := range prog.Routes {
 		g.clientMethod(r)
@@ -26,12 +25,7 @@ func GenerateClient(prog *analysis.Program, reserved []string) ([]byte, error) {
 	if g.usesText {
 		g.textHelper()
 	}
-	var src bytes.Buffer
-	src.WriteString(analysis.Header + "\n\n")
-	fmt.Fprintf(&src, "package %s\n\n", prog.Out.Name())
-	g.writeImports(&src)
-	src.Write(g.buf.Bytes())
-	return formatted(TestFilename, src.Bytes())
+	return g.source(TestFilename)
 }
 
 func (g *generator) client() {
@@ -105,8 +99,6 @@ func netmanBody(v any) *%[6]s.Reader {
 `, http, netman, slog, httptest, json, bytes)
 }
 
-var segment = regexp.MustCompile(`\{([^{}]*)\}`)
-
 func (g *generator) clientMethod(r *analysis.Route) {
 	url := func() string { return g.pkg("net/url", "url") }
 	httptest := g.pkg("net/http/httptest", "httptest")
@@ -121,19 +113,17 @@ func (g *generator) clientMethod(r *analysis.Route) {
 	// The path, with each wildcard replaced by its field.
 	var parts []string
 	last := 0
-	for _, loc := range segment.FindAllStringSubmatchIndex(r.Pattern, -1) {
-		if loc[0] > last {
-			parts = append(parts, strconv.Quote(r.Pattern[last:loc[0]]))
+	for _, w := range analysis.Wildcards(r.Pattern) {
+		if w.Start > last {
+			parts = append(parts, strconv.Quote(r.Pattern[last:w.Start]))
 		}
-		name := r.Pattern[loc[2]:loc[3]]
-		last = loc[1]
-		if name == "$" {
+		last = w.End
+		if w.Anchor {
 			continue
 		}
-		many := strings.HasSuffix(name, "...")
-		p := params[strings.TrimSuffix(name, "...")]
+		p := params[w.Name]
 		v := g.text(p, "in."+p.Name)
-		if many {
+		if w.Multi {
 			strings := g.pkg("strings", "strings")
 			parts = append(parts, fmt.Sprintf("%s.ReplaceAll(%s.PathEscape(%s), \"%%2F\", \"/\")", strings, url(), v))
 		} else {
@@ -167,12 +157,15 @@ func (g *generator) clientMethod(r *analysis.Route) {
 	}
 	for _, p := range r.Params {
 		switch p.In {
+		case "path", "query": // in the path, above
 		case "header":
 			g.add(p, func(v string) string { return fmt.Sprintf("req.Header.Add(%q, %s)", p.Key, v) })
 		case "cookie":
 			g.add(p, func(v string) string {
 				return fmt.Sprintf("req.AddCookie(&%s.Cookie{Name: %q, Value: %s})", g.pkg("net/http", "http"), p.Key, v)
 			})
+		default:
+			g.failf("the field %s is sent in %q, and clientMethod of internal/codegen has no case for it", p.Name, p.In)
 		}
 	}
 	g.printf("return netmanDo[%s](c, req)\n}\n\n", g.typ(r.Out))
@@ -218,16 +211,19 @@ func (g *generator) text(p analysis.Param, v string) string {
 		return strconv() + ".FormatUint(uint64(" + v + "), 10)"
 	case analysis.Float:
 		return fmt.Sprintf("%s.FormatFloat(float64(%s), 'g', -1, %d)", strconv(), v, p.Bits)
+	case analysis.Text:
+		switch analysis.MarshalMethod(p.Elem, "MarshalText") {
+		case "value":
+			g.usesText = true
+			return "netmanText(" + v + ")"
+		case "pointer":
+			g.usesText = true
+			return "netmanText(&" + v + ")"
+		}
+		return g.pkg("fmt", "fmt") + ".Sprint(" + v + ")"
 	}
-	switch analysis.MarshalMethod(p.Elem, "MarshalText") {
-	case "value":
-		g.usesText = true
-		return "netmanText(" + v + ")"
-	case "pointer":
-		g.usesText = true
-		return "netmanText(&" + v + ")"
-	}
-	return g.pkg("fmt", "fmt") + ".Sprint(" + v + ")"
+	g.failf("the field %s has the kind %d, and text of internal/codegen has no case for it", p.Name, p.Kind)
+	return v
 }
 
 // textHelper writes netmanText, for the parameters with MarshalText.

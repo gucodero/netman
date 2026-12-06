@@ -30,6 +30,17 @@ func (c *Color) UnmarshalText(b []byte) error {
 // MarshalText lets the client of the tests write it.
 func (c Color) MarshalText() ([]byte, error) { return []byte(c.Name), nil }
 
+// Slug has an UnmarshalText that is not the one of a parameter, since it
+// returns nothing: netman does not call it, and reads the string. So does
+// it with Codes, a list whose UnmarshalText takes two arguments.
+type Slug string
+
+func (s *Slug) UnmarshalText(b []byte) { *s = "from UnmarshalText" }
+
+type Codes []int
+
+func (c *Codes) UnmarshalText(b []byte, strict bool) error { return errors.New("not called") }
+
 type In struct {
 	Verbose bool    `query:"verbose"`
 	Count   uint16  `query:"count"`
@@ -42,6 +53,8 @@ type In struct {
 	Session string  `cookie:"session"`
 	Name    Name    `path:"name"`
 	Rest    string  `path:"rest"`
+	Slug    Slug    `query:"slug"`
+	Codes   Codes   `header:"X-Code"`
 }
 
 type Name string

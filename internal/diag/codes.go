@@ -10,7 +10,9 @@ import (
 type Code string
 
 // The codes, by stage: NT0xx the program, NT1xx routes and handlers, NT2xx
-// request structs, NT3xx guards and middlewares, NT9xx bugs in netman. Diagnostics of tagman
+// request structs, and NT205 whatever the generated code cannot name (a
+// handler, a type, a field or a middleware that is not exported), NT3xx
+// guards and middlewares, NT9xx bugs in netman. Diagnostics of tagman
 // (TMxxx) and newman (NMxxx) keep their codes.
 const (
 	CompileError   Code = "NT001"
@@ -21,25 +23,29 @@ const (
 	NoRoutes       Code = "NT006"
 	BadConfig      Code = "NT007"
 	NotAnalyzed    Code = "NT008"
+	ForeignSpec    Code = "NT009"
 	BadDirective   Code = "NT101"
 	BadRoute       Code = "NT102"
 	RouteConflict  Code = "NT103"
 	BadHandler     Code = "NT104"
 	NotModule      Code = "NT105"
 	BadStatus      Code = "NT106"
+	SameOperation  Code = "NT107"
 	BadSource      Code = "NT201"
 	PathMismatch   Code = "NT202"
 	BadParamType   Code = "NT203"
 	BodyNotAllowed Code = "NT204"
 	Unexported     Code = "NT205"
 	NoMarshalText  Code = "NT206"
+	UncalledText   Code = "NT207"
 	UnknownGuard   Code = "NT301"
 	NotGuard       Code = "NT302"
 	ScopedWrapper  Code = "NT303"
 	Internal       Code = "NT901"
 )
 
-// DocURL is the address of the documentation of the codes.
+// DocURL is the address of the documentation of the codes: the heading of
+// their table in the README, which TestREADME requires.
 const DocURL = "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos"
 
 // Info documents a code.
@@ -60,18 +66,21 @@ var registry = []Info{
 	{NoRoutes, Warning, "Ningún método tiene una directiva de ruta"},
 	{BadConfig, Error, "NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error)"},
 	{NotAnalyzed, Warning, "Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven"},
+	{ForeignSpec, Error, "Donde va openapi.json hay un archivo que netman no generó"},
 	{BadDirective, Error, "Directiva //netman mal escrita o fuera de lugar"},
 	{BadRoute, Error, "Ruta inválida"},
 	{RouteConflict, Error, "Dos rutas coinciden con las mismas peticiones"},
 	{BadHandler, Error, "El handler no tiene la firma func (c *T) M(ctx context.Context, in In) (Out, error)"},
 	{NotModule, Error, "El controller no es un módulo de newman"},
 	{BadStatus, Error, "Status inválido para la respuesta"},
+	{SameOperation, Warning, "Dos rutas son la misma operación en OpenAPI, que no tiene {name...} ni {$}: openapi.json describe solo la última"},
 	{BadSource, Error, "Campo de In sin origen, con varios o mal escrito"},
 	{PathMismatch, Error, "Los parámetros de la ruta no coinciden con los campos path de In"},
 	{BadParamType, Error, "Tipo de parámetro que netman no sabe leer"},
 	{BodyNotAllowed, Error, "Body en un método que no lleva cuerpo"},
 	{Unexported, Error, "El código generado no puede nombrar el tipo o el campo"},
 	{NoMarshalText, Warning, "Un parámetro con UnmarshalText no tiene MarshalText: el cliente de pruebas no sabe escribirlo"},
+	{UncalledText, Warning, "Un parámetro tiene un UnmarshalText con otra firma: netman no lo llama, y lee el parámetro por su tipo de base"},
 	{UnknownGuard, Error, "Nombre desconocido en //netman:use"},
 	{NotGuard, Error, "Lo de //netman:use no es un guard ni un middleware"},
 	{ScopedWrapper, Error, "Un middleware se construye con el router: no puede ser scoped"},

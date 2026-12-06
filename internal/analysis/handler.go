@@ -96,19 +96,47 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 	}
 }
 
-// wildcard matches the wildcards of a pattern of net/http.
+// Wildcard is a wildcard of a pattern of net/http: pattern[Start:End] is
+// {name}, {name...} or {$}.
+type Wildcard struct {
+	Start, End int
+	// Name is the name of the wildcard, without its "...".
+	Name string
+	// Multi says that the wildcard is {name...}, which matches the rest of
+	// the path.
+	Multi bool
+	// Anchor says that the wildcard is {$}, which matches the end of the
+	// path and has no name.
+	Anchor bool
+}
+
 var wildcard = regexp.MustCompile(`\{([^{}]*)\}`)
 
-// checkPattern checks the pattern of r as net/http does.
-func (a *analyzer) checkPattern(r *Route) (ok bool) {
-	defer func() {
-		if e := recover(); e != nil {
-			a.diags.Report(diag.BadRoute, r.Pos, "route %s %s: %v", r.Method, r.Pattern, e).
-				Details = []string{"the path is a pattern of net/http: segments, wildcards such as {id}, {path...} at the end, or {$}"}
-			ok = false
+// Wildcards returns the wildcards of a pattern of net/http, in order. It is
+// the one reading of a pattern: the request struct is checked against it,
+// and the client of the tests and openapi.json write their paths from it.
+func Wildcards(pattern string) []Wildcard {
+	var out []Wildcard
+	for _, loc := range wildcard.FindAllStringSubmatchIndex(pattern, -1) {
+		w := Wildcard{Start: loc[0], End: loc[1]}
+		if name := pattern[loc[2]:loc[3]]; name == "$" {
+			w.Anchor = true
+		} else {
+			w.Name, w.Multi = strings.CutSuffix(name, "...")
 		}
-	}()
-	http.NewServeMux().Handle(r.Method+" "+r.Pattern, http.NotFoundHandler())
+		out = append(out, w)
+	}
+	return out
+}
+
+// checkPattern checks the pattern of r as net/http does: alone in a mux,
+// it is refused only when it is not a pattern.
+func (a *analyzer) checkPattern(r *Route) bool {
+	if msg := refusal(http.NewServeMux(), r.Method+" "+r.Pattern); msg != "" {
+		a.diags.Report(diag.BadRoute, r.Pos, "route %s %s: %s", r.Method, r.Pattern, msg).
+			Details = []string{"the path is a pattern of net/http: segments, wildcards such as {id}, {path...} at the end, or {$}"}
+		return false
+	}
 	return true
 }
 
@@ -120,7 +148,7 @@ func (a *analyzer) checkConflicts() {
 	mux := http.NewServeMux()
 	kept := a.routes[:0]
 	for _, r := range a.routes {
-		if msg := conflict(mux, r.Method+" "+r.Pattern); msg != "" {
+		if msg := refusal(mux, r.Method+" "+r.Pattern); msg != "" {
 			a.diags.Report(diag.RouteConflict, r.Pos, "route %s %s conflicts with another one: %s", r.Method, r.Pattern, msg).
 				Details = []string{"net/http would refuse both when serve() starts; change one of the paths"}
 			continue
@@ -131,20 +159,22 @@ func (a *analyzer) checkConflicts() {
 	if a.api.OpenAPI == "" {
 		return
 	}
-	if msg := conflict(mux, "GET "+a.api.OpenAPI); msg != "" {
-		a.diags.Report(diag.RouteConflict, a.api.OpenAPIPos, "//netman:openapi %s conflicts with a route: %s", a.api.OpenAPI, msg).
+	if msg := refusal(mux, "GET "+a.api.OpenAPI); msg != "" {
+		a.diags.Report(diag.RouteConflict, a.openAPIPos, "//netman:openapi %s conflicts with a route: %s", a.api.OpenAPI, msg).
 			Details = []string{"openapi.json is served at GET " + a.api.OpenAPI + "; choose another path"}
 		a.api.OpenAPI = ""
 	}
 }
 
-// conflict registers pattern in mux as serve() will, and returns why
-// net/http refuses it, or "".
-func conflict(mux *http.ServeMux, pattern string) (msg string) {
+// refusal registers pattern in mux as serve() will, and returns why
+// net/http refuses it, or "": it is the one place that asks net/http, whose
+// words go in the diagnostics and their goldens.
+func refusal(mux *http.ServeMux, pattern string) (msg string) {
 	defer func() {
 		if e := recover(); e != nil {
-			// net/http says where each pattern was registered, in netman;
-			// its last line says how they conflict.
+			// A pattern that net/http cannot parse has one line. For a
+			// conflict, net/http says first where each pattern was
+			// registered, in netman; its last line says how they conflict.
 			msg = fmt.Sprint(e)
 			if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 				msg = msg[i+1:]
@@ -158,16 +188,17 @@ func conflict(mux *http.ServeMux, pattern string) (msg string) {
 // wildcards returns the names of the wildcards of a pattern.
 func wildcards(pattern string) []string {
 	var out []string
-	for _, m := range wildcard.FindAllStringSubmatch(pattern, -1) {
-		if name := strings.TrimSuffix(m[1], "..."); name != "$" {
-			out = append(out, name)
+	for _, w := range Wildcards(pattern) {
+		if !w.Anchor {
+			out = append(out, w.Name)
 		}
 	}
 	return out
 }
 
 // signature checks that fn is func (c *T) M(ctx context.Context, in In)
-// (Out, error), with T a newman module.
+// (Out, error), with T a newman module, and fills r with what it finds:
+// Type, Controller, In and Out, and, with request, the fields of In.
 func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bool {
 	sig := fn.Type().(*types.Signature)
 	bad := func(format string, args ...any) bool {
@@ -192,13 +223,13 @@ func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bo
 		return false
 	}
 	params, results := sig.Params(), sig.Results()
-	if params.Len() != 2 || params.At(0).Type().String() != "context.Context" {
+	if params.Len() != 2 || !isNamed(params.At(0).Type(), "context", "Context") {
 		return bad("handler %s must take (ctx context.Context, in In)", fn.Name())
 	}
 	if _, isStruct := params.At(1).Type().Underlying().(*types.Struct); !isStruct || sig.Variadic() {
-		return bad("the request of %s must be a struct, not %s", fn.Name(), types.TypeString(params.At(1).Type(), types.RelativeTo(pkg.Types)))
+		return bad("the request of %s must be a struct, not %s", fn.Name(), a.typ(params.At(1).Type()))
 	}
-	if results.Len() != 2 || !types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type()) {
+	if results.Len() != 2 || !isError(results.At(1).Type()) {
 		return bad("handler %s must return (Out, error)", fn.Name())
 	}
 	r.In, r.Out = params.At(1).Type(), results.At(0).Type()
@@ -213,9 +244,9 @@ func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bo
 		a.diags.Report(diag.BadStatus, r.Pos, "a 204 response has no body: %s must return (struct{}, error)", fn.Name())
 		ok = false
 	}
-	m, found := a.modules[types.TypeString(sig.Recv().Type(), nil)]
+	m, found := a.modules[moduleKey(sig.Recv().Type())]
 	if !found {
-		a.diags.Report(diag.NotModule, r.Pos, "controller %s is not a module of newman", types.TypeString(sig.Recv().Type(), types.RelativeTo(a.out.Types))).
+		a.diags.Report(diag.NotModule, r.Pos, "controller %s is not a module of newman", a.typ(sig.Recv().Type())).
 			Details = []string{`add a rule to newman.yaml, such as: structs: "*Controller", lifetime: auto`}
 		ok = false
 	} else {
@@ -335,16 +366,36 @@ func (a *analyzer) request(r *Route) bool {
 			continue
 		}
 		p := Param{Field: field, In: in[0], Key: key}
-		if !classify(&p, in[0] == "query" || in[0] == "header") {
-			a.diags.Report(diag.BadParamType, at, "netman cannot read field %s, of type %s, from the %s", f.Name(), types.TypeString(f.Type(), types.RelativeTo(f.Pkg())), in[0]).
-				Details = []string{"a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them"}
+		readable := classify(&p, in[0] == "query" || in[0] == "header")
+		// The type of the field and, in a list, the one of its elements.
+		read := []types.Type{p.Type}
+		if p.Slice {
+			read = append(read, p.Elem)
+		}
+		if !readable {
+			d := a.diags.Report(diag.BadParamType, at, "netman cannot read field %s, of type %s, from the %s", f.Name(), a.typ(f.Type()), in[0])
+			d.Details = []string{"a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them"}
+			for _, t := range read {
+				if sig, _, _ := unmarshalText(t); sig != nil {
+					d.Details = []string{fmt.Sprintf("the UnmarshalText of %s is %s; netman reads a parameter with UnmarshalText(text []byte) error",
+						a.typ(t), a.typ(sig))}
+				}
+			}
 			ok = false
 			continue
+		}
+		for _, t := range read {
+			sig, text, _ := unmarshalText(t)
+			if key := (textField{f.Pos(), types.TypeString(t, nil)}); sig != nil && !text && !a.uncalled[key] {
+				a.uncalled[key] = true
+				a.diags.Report(diag.UncalledText, at, "field %s: netman does not call the UnmarshalText of %s, %s: it reads %s as its underlying type, %s", f.Name(), a.typ(t), a.typ(sig), a.typ(t), a.typ(t.Underlying())).
+					Details = []string{"netman reads a parameter with UnmarshalText(text []byte) error; give the method that signature, or another name"}
+			}
 		}
 		if p.Kind == Text && MarshalMethod(p.Elem, "MarshalText") == "" {
 			if key := (textField{f.Pos(), types.TypeString(p.Elem, nil)}); !a.noMarshal[key] {
 				a.noMarshal[key] = true
-				a.diags.Report(diag.NoMarshalText, at, "field %s: type %s reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read", f.Name(), types.TypeString(p.Elem, types.RelativeTo(f.Pkg()))).
+				a.diags.Report(diag.NoMarshalText, at, "field %s: type %s reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read", f.Name(), a.typ(p.Elem)).
 					Details = []string{"declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads"}
 			}
 		}
@@ -353,7 +404,7 @@ func (a *analyzer) request(r *Route) bool {
 	want := wildcards(r.Pattern)
 	for _, w := range want {
 		if !path[w] {
-			a.diags.Report(diag.PathMismatch, r.Pos, "route %s %s has {%s}, and no field of %s has path:%q", r.Method, r.Pattern, w, types.TypeString(r.In, types.RelativeTo(a.out.Types)), w)
+			a.diags.Report(diag.PathMismatch, r.Pos, "route %s %s has {%s}, and no field of %s has path:%q", r.Method, r.Pattern, w, a.typ(r.In), w)
 			ok = false
 		}
 	}
@@ -389,34 +440,57 @@ func jsonName(name string, tag reflect.StructTag) string {
 
 // hasValidate reports whether t or *t has Validate() error.
 func hasValidate(t types.Type) bool {
-	return hasMethod(t, "Validate", 0, false)
+	return takes(method(t, "Validate", false))
 }
 
-// hasMethod reports whether t or *t has a method name that takes params
-// arguments (a []byte for UnmarshalText) and returns only error.
-func hasMethod(t types.Type, name string, params int, pointerOnly bool) bool {
-	var ms *types.MethodSet
-	if pointerOnly {
-		ms = types.NewMethodSet(types.NewPointer(t))
-	} else if _, isPtr := t.(*types.Pointer); isPtr {
-		ms = types.NewMethodSet(t)
-	} else {
-		ms = types.NewMethodSet(types.NewPointer(t))
+// unmarshalText returns the UnmarshalText of *t, or nil, and what it is
+// for netman. With text, t reads itself with it: it has one parameter and
+// returns only an error. With ok, the generated code can call it, as
+// x.UnmarshalText([]byte(v)): it is UnmarshalText([]byte) error, or takes
+// the []byte in another parameter, as an any. A text that is not ok is a
+// type that netman cannot read; an UnmarshalText that is not a text is
+// another method, and netman reads t as if it did not have it.
+func unmarshalText(t types.Type) (sig *types.Signature, text, ok bool) {
+	sig = method(t, "UnmarshalText", true)
+	if sig == nil || sig.Params().Len() != 1 || sig.Results().Len() != 1 || !isError(sig.Results().At(0).Type()) {
+		return sig, false, false
 	}
-	sel := ms.Lookup(nil, name)
-	if sel == nil {
-		for i := range ms.Len() {
-			if ms.At(i).Obj().Name() == name && ms.At(i).Obj().Exported() {
-				sel = ms.At(i)
-			}
-		}
+	param := sig.Params().At(0).Type()
+	if sig.Variadic() {
+		param = param.(*types.Slice).Elem() // the call gives it one value
 	}
+	return sig, true, types.AssignableTo(types.NewSlice(types.Typ[types.Byte]), param)
+}
+
+// method returns the signature of the method name of *t, which the
+// generated code calls on a variable or a field, or nil. If t is a pointer
+// it is the method of t, unless pointerOnly is set: then a pointer has no
+// such method, since netman does not allocate what it points to.
+func method(t types.Type, name string, pointerOnly bool) *types.Signature {
+	if _, isPtr := t.(*types.Pointer); pointerOnly || !isPtr {
+		t = types.NewPointer(t)
+	}
+	sel := types.NewMethodSet(t).Lookup(nil, name)
 	if sel == nil {
+		return nil
+	}
+	return sel.Type().(*types.Signature)
+}
+
+// takes reports whether sig, which may be nil, is func(params...) error
+// for the generated code: it is not variadic, it returns only error, and a
+// call with values of the types params compiles.
+func takes(sig *types.Signature, params ...types.Type) bool {
+	if sig == nil || sig.Variadic() || sig.Params().Len() != len(params) ||
+		sig.Results().Len() != 1 || !isError(sig.Results().At(0).Type()) {
 		return false
 	}
-	sig := sel.Type().(*types.Signature)
-	return sig.Params().Len() == params && sig.Results().Len() == 1 &&
-		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("error").Type())
+	for i, p := range params {
+		if !types.AssignableTo(p, sig.Params().At(i).Type()) {
+			return false
+		}
+	}
+	return true
 }
 
 // MarshalMethod says how t writes itself with the method name of a
@@ -438,7 +512,7 @@ func MarshalMethod(t types.Type, name string) string {
 		sig := sel.Type().(*types.Signature)
 		if sig.Params().Len() != 0 || sig.Results().Len() != 2 ||
 			!types.Identical(sig.Results().At(0).Type(), types.NewSlice(types.Typ[types.Byte])) ||
-			!types.Identical(sig.Results().At(1).Type(), types.Universe.Lookup("error").Type()) {
+			!isError(sig.Results().At(1).Type()) {
 			return ""
 		}
 		return on
@@ -446,17 +520,23 @@ func MarshalMethod(t types.Type, name string) string {
 	return ""
 }
 
-// classify sets how p is read; slices are allowed when many is set.
+// classify sets how p is read; slices are allowed when many is set. A type
+// that reads itself with UnmarshalText is not read in another way, also
+// when that method is not one that the generated code can call. With an
+// UnmarshalText of another shape, as one that returns nothing, a type is
+// read as its underlying type: request warns about it.
 func classify(p *Param, many bool) bool {
 	p.Elem = p.Type
 	if many {
-		if s, ok := p.Type.Underlying().(*types.Slice); ok && !hasMethod(p.Type, "UnmarshalText", 1, true) {
-			p.Elem, p.Slice = s.Elem(), true
+		if s, ok := p.Type.Underlying().(*types.Slice); ok {
+			if _, text, _ := unmarshalText(p.Type); !text {
+				p.Elem, p.Slice = s.Elem(), true
+			}
 		}
 	}
-	if hasMethod(p.Elem, "UnmarshalText", 1, true) {
+	if _, text, ok := unmarshalText(p.Elem); text {
 		p.Kind = Text
-		return true
+		return ok
 	}
 	b, ok := p.Elem.Underlying().(*types.Basic)
 	if !ok {
@@ -570,9 +650,9 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 		obj = pkg.Types.Scope().Lookup(name)
 	}
 	switch obj := obj.(type) {
-	case *types.Func, *types.Var:
+	case *types.Func, *types.Var, *types.Const:
 		if !wraps(obj.Type()) {
-			a.diags.Report(diag.NotGuard, at, "%s is a %s of type %s; a middleware has type func(http.Handler) http.Handler", name, kindName(obj), obj.Type())
+			a.diags.Report(diag.NotGuard, at, "%s is a %s of type %s; a middleware has type func(http.Handler) http.Handler", name, kindName(obj), a.typ(obj.Type()))
 			return nil, nil, false
 		}
 		if !obj.Exported() && obj.Pkg() != a.out.Types {
@@ -582,7 +662,7 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 		return nil, &Middleware{Name: name, Func: obj}, true
 	case *types.TypeName:
 		for _, t := range []types.Type{types.NewPointer(obj.Type()), obj.Type()} {
-			m, found := a.modules[types.TypeString(t, nil)]
+			m, found := a.modules[moduleKey(t)]
 			if !found {
 				continue
 			}
@@ -611,57 +691,100 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 }
 
 func kindName(obj types.Object) string {
-	if _, ok := obj.(*types.Func); ok {
+	switch obj.(type) {
+	case *types.Func:
 		return "function"
+	case *types.Const:
+		return "constant"
 	}
 	return "variable"
 }
 
 // wraps reports whether t is func(http.Handler) http.Handler, or a type
-// whose underlying type it is, as netman.Middleware.
+// whose underlying type it is, as netman.Middleware. A generic function is
+// not: the generated code names it without type arguments.
 func wraps(t types.Type) bool {
 	sig, ok := t.Underlying().(*types.Signature)
-	return ok && sig.Params().Len() == 1 && sig.Results().Len() == 1 && !sig.Variadic() &&
+	return ok && sig.TypeParams().Len() == 0 && sig.Params().Len() == 1 && sig.Results().Len() == 1 && !sig.Variadic() &&
 		isHandler(sig.Params().At(0).Type()) && isHandler(sig.Results().At(0).Type())
 }
 
-func isHandler(t types.Type) bool { return types.TypeString(t, nil) == "net/http.Handler" }
+func isHandler(t types.Type) bool { return isNamed(t, "net/http", "Handler") }
 
-// hasWrap reports whether t implements netman.Wrapper.
+// hasWrap reports whether t has the method of netman.Wrapper. It checks the
+// shape, Wrap(http.Handler) http.Handler, not the interface: the package
+// of t may not import netman, and the generated code calls Wrap on t.
 func hasWrap(t types.Type) bool {
 	sel := types.NewMethodSet(t).Lookup(nil, "Wrap")
 	return sel != nil && wraps(sel.Type())
 }
 
-// allows reports whether t implements netman.Guard.
+// allows reports whether t has the method of netman.Guard. As hasWrap, it
+// checks the shape, Allow(context.Context, *http.Request) error.
 func allows(t types.Type) bool {
 	sel := types.NewMethodSet(t).Lookup(nil, "Allow")
 	if sel == nil {
 		return false
 	}
 	sig := sel.Type().(*types.Signature)
-	return sig.Params().Len() == 2 && sig.Params().At(0).Type().String() == "context.Context" &&
-		sig.Params().At(1).Type().String() == "*net/http.Request" && sig.Results().Len() == 1 &&
-		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("error").Type())
+	if sig.Params().Len() != 2 || sig.Results().Len() != 1 {
+		return false
+	}
+	req, isPtr := types.Unalias(sig.Params().At(1).Type()).(*types.Pointer)
+	return isNamed(sig.Params().At(0).Type(), "context", "Context") &&
+		isPtr && isNamed(req.Elem(), "net/http", "Request") && isError(sig.Results().At(0).Type())
 }
 
-// nameFuncs gives each route a unique name for its generated functions.
+// derived are the prefixes of what codegen declares for a route besides
+// netman<Func>: netmanCall<Func> and netmanParams<Func>. TestGeneratedNames
+// ties the list to the generated code.
+var derived = []string{"Call", "Params"}
+
+// nameFuncs gives each route a unique name for its generated functions:
+// the controller and the handler, with the package before when two
+// controllers share both, and a number after when that is not enough. A
+// name is taken also when the two would share a derived name, as the
+// controllers Users and CallUsers do: the netmanCall<Func> of one is the
+// netman<Func> of the other. Only the names that codegen declares count,
+// so that a name changes only where the generated code would not compile:
+// ParamsUsers and Users keep theirs when the route of Users does not
+// validate.
 func (a *analyzer) nameFuncs() {
 	count := make(map[string]int)
 	for _, r := range a.routes {
 		count[r.Type.Obj().Name()+r.Handler]++
 	}
-	used := make(map[string]bool)
+	used := make(map[string]*Route)
+	// declares reports whether the route owner, which may be nil, declares
+	// netman<prefix><Func>: every route has a netmanCall, and only one that
+	// validates has a netmanParams, as codegen writes them.
+	declares := func(owner *Route, prefix string) bool {
+		return owner != nil && (prefix != "Params" || owner.Validate || owner.BodyValidate)
+	}
+	taken := func(r *Route, name string) bool {
+		if used[name] != nil {
+			return true
+		}
+		for _, prefix := range derived {
+			if used[prefix+name] != nil && declares(r, prefix) {
+				return true
+			}
+			if rest, ok := strings.CutPrefix(name, prefix); ok && declares(used[rest], prefix) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, r := range a.routes {
 		name := upper(r.Type.Obj().Name()) + r.Handler
 		if count[r.Type.Obj().Name()+r.Handler] > 1 {
 			name = upper(r.Type.Obj().Pkg().Name()) + name
 		}
 		base := name
-		for i := 2; used[name]; i++ {
+		for i := 2; taken(r, name); i++ {
 			name = base + strconv.Itoa(i)
 		}
-		used[name] = true
+		used[name] = r
 		r.Func = name
 	}
 }

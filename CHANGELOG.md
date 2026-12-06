@@ -1,0 +1,260 @@
+# Registro de cambios
+
+Lo que cambia en netman para quien lo usa, por versión. El formato es el de
+[Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/), y las versiones
+siguen el [versionado semántico](https://semver.org/lang/es/): mientras la
+versión sea 0.x, una versión menor puede traer cambios incompatibles, que aquí
+van marcados con **Incompatible**. Qué es API y cómo actualizar está en
+[Versiones](README.md#versiones), en el README.
+
+## [Sin publicar]
+
+Al actualizar hay que volver a generar con `go generate ./...`: cambian
+`netman_gen.go` y `openapi.json`, que ahora lleva la marca `x-generator`.
+`netman_gen_test.go` cambia solo si importa un paquete de la aplicación que se
+llama como una variable del código generado (ver «Arreglado»). El código
+generado por v0.3.0 sigue compilando con este runtime.
+
+### Agregado
+
+- **NT008** (aviso): un paquete con directivas `//netman` quedó fuera de los
+  patrones, y los paquetes analizados lo importan o está bajo el directorio.
+  Sus rutas no se sirven; antes se perdían sin aviso, por ejemplo al correr
+  `netman` sin `./...` en una aplicación con rutas en subpaquetes.
+- **NT206** (aviso): un parámetro con `UnmarshalText` no tiene `MarshalText`,
+  y el cliente de pruebas no sabe escribirlo.
+- `netman.Respond`, que llama el código generado para escribir la respuesta.
+  Si `Out` no se puede codificar (un `NaN`, un `MarshalJSON` que falla), la
+  respuesta es un 500 con el error en el log; antes era un 200 vacío.
+- `netman.ParentEnv` (`NETMAN_PARENT_FD`): la aplicación que arranca
+  `netman dev` se apaga sola si `netman dev` muere sin detenerla (un
+  `kill -9`), en lugar de quedarse con el socket.
+- `netman dev` y `netman init`: un segundo Ctrl-C termina sin esperar.
+- `netman init` declara el generador como herramienta del módulo (la línea
+  `tool` de `go.mod`).
+- El README dice qué versión de Go hace falta, cómo sumar netman a un módulo
+  que ya existe, la política de versiones y cómo actualizar, y la forma y la
+  compatibilidad del JSON de `-json` e `-inspect`. Este registro de cambios.
+- Para quien trabaja en netman: `AGENTS.md` en la raíz y CI (`gofmt`,
+  `go vet` y las pruebas en cada push a `main` y en cada pull request).
+- **NT107** (aviso): dos rutas que `net/http` distingue son el mismo path y
+  método en OpenAPI (`GET /files/{path}` y `GET /files/{path...}`, o
+  `GET /u/{$}` y `GET /u/`). `openapi.json` describe una sola, y netman dice
+  cuál deja fuera; la aplicación sirve las dos.
+- **NT009**: donde netman escribe `openapi.json` hay un archivo que no generó.
+  No lo reemplaza ni genera nada, tampoco si está junto a un `netman_gen.go`
+  generado. Para reconocer el suyo, `openapi.json` lleva
+  `"x-generator": "netman"` en la raíz. El que escribió v0.3.0 o anterior, que
+  no tiene la marca, se reconoce por su contenido: solo `openapi`, `info`,
+  `paths` y `components` en la raíz, `"openapi": "3.1.0"` y el esquema de
+  `netman.Problem` en `components.schemas.Problem`.
+- **NT207** (aviso): un parámetro cuyo tipo tiene un `UnmarshalText` de otra
+  forma, que no recibe un solo argumento o no devuelve solo `error` (por
+  ejemplo `UnmarshalText([]byte)` sin resultado). netman no llama a ese método
+  y lee el parámetro por su tipo de base, como hacía v0.3.0; ahora lo avisa.
+- `gen.Result.Apply`, que escribe como `Write` y devuelve qué hizo con cada
+  archivo (`gen.Written`, `gen.Removed` o al día). `Write` y `Check` no
+  cambian.
+- **Runtime:** el `http.ResponseWriter` que reciben los middlewares y los
+  handlers implementa `http.Flusher` y `FlushError`.
+- `netman -h` lista los tres comandos (`generate`, `init` y `dev`) y dice que
+  `-json` e `-inspect` también escriben los archivos, salvo con `-check`, y
+  que `-dry-run` no se combina con `-check`, `-json` ni `-inspect`.
+- Para quien trabaja en netman: `go test -short ./...` tarda segundos y salta
+  las pruebas que corren los generadores.
+
+### Cambiado
+
+- **Incompatible.** **NT005** cubre también `newNetmanClient` y los
+  identificadores reservados que declaran las pruebas del paquete de `main`
+  (`serve`, `newNetmanClient` y los que empiezan con `netman`), y se informa
+  antes de correr tagman. Uno que chocaba con el código generado ya fallaba,
+  con un TM001 (`serve` en `main.go`) o con un NT901 (`netmanDo` en una
+  prueba). Uno declarado en las pruebas que no chocaba, como un helper
+  `netmanHelper`, se aceptaba: ahora hay que cambiarle el nombre.
+- **Incompatible. Runtime:** un `*netman.Problem` con un `Status` fuera de
+  400 a 599 se responde como un 500 sin detalles, con el problema original en
+  el log. Antes se escribía con ese status: sin `Status`, el cliente recibía
+  un 200 vacío, y con 200 o 302 el error salía como un éxito. Un handler que
+  devolvía un `Problem` con un status que no es de error tiene que responder
+  de otra forma.
+- **Runtime:** los 400 de un cuerpo JSON cambian de texto y de puntero. Un
+  cuerpo entero del tipo equivocado lleva el puntero `#` (antes `#/`). El
+  error del `UnmarshalJSON` o del `UnmarshalText` de un tipo responde «the
+  body has a value that cannot be read» (antes «the body is not valid JSON»),
+  y un error al leer el cuerpo, «the body could not be read». Los punteros
+  escapan `~` y `/`, no incluyen el nombre Go de un struct embebido, y un
+  campo desconocido va como una sola clave.
+- **Runtime:** la causa de un `Problem` 4xx (`WithCause`) queda en la línea de
+  log de la petición, en el atributo `err`, en nivel `INFO` y hasta 1 KiB.
+  Antes solo se registraba la de un 5xx.
+- **OpenAPI:** un parámetro se describe por cómo lo lee netman: `string` si
+  su tipo tiene `UnmarshalText` (`time.Time` conserva `format: date-time`), o
+  su tipo de base. Antes seguía a `MarshalJSON` y `MarshalText`.
+- **OpenAPI:** los campos de un struct siguen las reglas de `encoding/json`:
+  la opción `string` del tag da `string`, `json:"-,"` es la clave `-`, y entre
+  dos campos con el mismo nombre queda el menos profundo. `required` ya no
+  repite nombres.
+- **OpenAPI:** las reglas de tagman de un campo valen todas a la vez. De dos
+  cotas queda la más estricta (`min=3,required` es `minLength: 3`) y dos
+  reglas con la misma palabra clave van en `allOf`. `required` en un puntero
+  deja de admitir `null` y ya no agrega `minLength: 1`; en un `bool` es
+  `const: true`; en un struct ya no agrega `minProperties: 1`. Las reglas de
+  lo que apunta un puntero dejan pasar `null`. `alpha` y `alphanum` ya no
+  aceptan la cadena vacía.
+- **OpenAPI:** el `summary` de una operación es la primera oración del
+  comentario aunque termine en un fin de línea; antes era el párrafo entero.
+- Los mensajes de **NT101** dicen dónde va una directiva que está fuera de
+  lugar: «//netman:get goes in the doc comment of a method of a controller,
+  not of the package of main».
+- A un TM001 `undefined: newmanStart` (u otro identificador de
+  `newman_gen.go` usado fuera de las pruebas) netman le agrega el porqué y el
+  enlace a [Límites](README.md#límites).
+- `netman dev` también vuelve a generar cuando cambia lo que declaran las
+  pruebas del paquete de `main`.
+- `netman init`, con un netman compilado en su repositorio fuera de un commit
+  etiquetado o con cambios sin confirmar, agrega la última versión publicada
+  en lugar de una pseudo-versión que puede no existir.
+- **Incompatible. Runtime:** `Config.ShutdownTimeout` negativo espera sin
+  plazo a las peticiones en curso. Antes `Serve` devolvía «shutting down:
+  context deadline exceeded» en cuanto había una. Ahora `MaxBodyBytes` y todos
+  los plazos siguen una sola regla: 0 es el valor por defecto y un negativo es
+  ninguno.
+- **Runtime:** un panic que llega con la respuesta ya empezada se registra
+  como `ERROR` y corta la conexión; antes el cliente recibía la respuesta a
+  medias como si fuera completa. Un flush cuenta como respuesta empezada.
+- `openapi.json` lleva `"x-generator": "netman"`. Después de actualizar,
+  `netman -check` da `openapi.json` y `netman_gen.go` por desactualizados una
+  vez; `go generate ./...` lo arregla, también si el `openapi.json` de v0.3.0
+  no tiene al lado su `netman_gen.go` (un repo que versiona `openapi.json` y
+  no los archivos Go).
+- Al borrar un `netman_gen.go` que quedó en otro paquete, netman borra el
+  `openapi.json` de al lado solo si lo generó él (con la marca, o el de v0.3.0
+  o anterior); antes borraba cualquiera. El de la aplicación se queda donde
+  está.
+- El `newman.yaml` de `netman init` trae activa solo la regla `*Controller`.
+  Las de `*Service`, `*Repository`, `*Guard` y `*Middleware` van comentadas y
+  se activan con el primer tipo de cada clase: la aplicación nueva genera sin
+  avisos NM603.
+- `netman init` agrega los módulos antes de escribir sus archivos, y si un
+  paso posterior falla quita lo que escribió: se puede volver a ejecutar.
+- `netman -h`, `netman init -h` y `netman dev -h` terminan con 0, no con 2.
+- Sin `-check`, netman se detiene con un error si un archivo generado existe y
+  no se puede leer; antes lo reemplazaba.
+- `netman dev` en Windows termina de inmediato con un error que lo dice, en
+  lugar de fallar en cada ciclo.
+- `netman dev` avisa cuando mata la aplicación por no terminar 15 segundos
+  después de `SIGTERM`.
+- Se aceptan alias de `context.Context`, `*http.Request`, `http.Handler` y
+  `netman.Config` en handlers, guards, middlewares y `NetmanConfig`.
+- Los mensajes escriben los tipos con el nombre de su paquete
+  (`http.Handler`, `api.Level`), no con la ruta de import entera. Un paquete
+  de la aplicación que se llama `http`, `context` o `netman` sale con su ruta
+  de import, para no confundirlo con el que el mensaje pide.
+- Dos casos que terminaban en NT901 «please report it» tienen su diagnóstico.
+  Un parámetro cuyo tipo tiene un `UnmarshalText` que devuelve `error` y no
+  recibe un `[]byte` (`UnmarshalText(string) error`, o con `...byte`) es
+  NT203. `//netman:use` con una función genérica es NT302.
+- `//netman:use` con una constante es NT302, que dice qué es; antes era NT301,
+  «nothing named», de un nombre que existe.
+- Un fallo interno del generador sale como NT901 con el archivo y la posición;
+  antes era un error sin código.
+
+### Arreglado
+
+- `netman init`: `go mod tidy` quitaba de `go.sum` las dependencias del
+  generador, y `go run github.com/gucodero/netman/cmd/netman` fallaba con
+  `missing go.sum entry`. Una aplicación creada con v0.3.0 o anterior se
+  arregla con `go get -tool github.com/gucodero/netman/cmd/netman@versión`.
+- El `AGENTS.md` que escribe `netman init` mostraba un ejemplo de ruta con
+  comentarios después de las directivas, que copiado tal cual daba NT106 y
+  NT301.
+- Un controller de un paquete sin tipos propios daba NT901.
+- Un helper de las pruebas del paquete de `main` llamado `url`, `json` o
+  `strconv` chocaba con los imports del código generado (NT901); también con
+  una prueba a medio escribir.
+- **OpenAPI:** cada instancia de un tipo genérico tiene su componente
+  (`Page_User`, `Page_UserList`, `Page_NullableUser`), y dos tipos con el
+  mismo nombre en paquetes distintos ya no se pisan.
+- **OpenAPI:** un tipo que se contiene a sí mismo sin ser un struct
+  (`type Tree map[string]Tree`) o un struct que se embebe a sí mismo
+  terminaban el generador con un desborde de pila.
+- `//netman:openapi` con una ruta que choca con otras dos terminaba en un
+  panic de `net/http`.
+- `netman dev` no generaba cuando cambiaba el comentario del paquete
+  (`//netman:title`, `//netman:version`, `//netman:openapi`) o un
+  `//go:build`. Tampoco reintentaba una generación fallida si el cambio
+  siguiente solo tocaba el cuerpo de una función.
+- **Runtime:** una carrera de datos al registrar el error de un handler que
+  responde después del plazo de un `http.TimeoutHandler`.
+- Si netman genera código que `gofmt` no acepta, que es un bug de netman, el
+  error muestra el archivo y las líneas alrededor.
+- Dos controllers cuyos nombres generados chocaban daban NT901: `Controller`
+  y `CallController` con el mismo método, o `Controller` y `ParamsController`
+  si la ruta del primero valida. Ahora la segunda ruta lleva un número en su
+  `operationId` y en el método del cliente (`CallControllerGet2`). Los nombres
+  de una aplicación que ya generaba no cambian.
+- Un paquete de la aplicación llamado como una variable numerada del código
+  generado daba NT901: `mw0` con un middleware función, o `g0` con el tipo de
+  un request. Ahora se importa con otro nombre (`mw0pkg`), y también los
+  llamados `cfg`, `h`, `k` o `T`, que no fallaban (`cfg2`).
+- **Runtime:** `json.Marshal` de un `netman.Problem` por valor (también dentro
+  de un slice o de un map) escribía los campos Go y la causa, no el cuerpo
+  `problem+json`.
+- **Runtime:** un status informativo (1xx, como 103 Early Hints) quedaba como
+  el status de la línea de log, y un panic después de él no se respondía.
+- `netman dev -tags x` compilaba sin los tags de `GOFLAGS`, con los que sí
+  generaba.
+- `netman init -dir app` sin `go.mod` ni ruta de módulo dejaba creado el
+  directorio vacío.
+- En el log de `netman dev`, los avisos de la generación se pegaban a la línea
+  «generated the code».
+
+## [0.3.0] - 2026-12-05
+
+### Agregado
+
+- El `info` de OpenAPI sale del comentario del paquete de `main`: su texto es
+  la descripción, y `//netman:title` y `//netman:version` dan el título y la
+  versión.
+- `//netman:openapi /openapi.json` sirve el `openapi.json` desde la
+  aplicación.
+- `//netman:prefix` sobre el tipo del controller: la ruta de cada handler es
+  relativa al prefijo.
+
+## [0.2.0] - 2026-12-05
+
+### Agregado
+
+- Middlewares por ruta y por controller: `//netman:use` acepta, además de
+  guards, un módulo con `Wrap(next http.Handler) http.Handler`
+  (`netman.Wrapper`) o una función `func(http.Handler) http.Handler`
+  (`netman.Middleware`), y también va sobre el tipo del controller.
+  `netman init` suma la regla `*Middleware` a `newman.yaml`.
+- `NetmanConfig`: la aplicación configura el servidor con módulos de newman.
+  `Config.Middlewares` envuelve todas las rutas.
+- **NT007** (`NetmanConfig` sin la forma esperada) y **NT303** (un middleware
+  no puede ser scoped).
+
+### Cambiado
+
+- **NT301** y **NT302** valen también para los middlewares: un nombre
+  desconocido en `//netman:use`, y uno que no es un guard ni un middleware.
+
+## [0.1.0] - 2026-12-05
+
+### Agregado
+
+- El runtime: errores RFC 9457 (`netman.Problem`), binding, validación con
+  422 por campo, y el servidor con sus defaults.
+- El generador: rutas, binding, validación, guards y `serve()`, encadenando
+  tagman, newman y netman en memoria, con `-check`, `-dry-run`, `-json` y
+  `-explain`.
+- `openapi.json` en OpenAPI 3.1, con las reglas de tagman como JSON Schema.
+- El cliente de pruebas (`newNetmanClient`) e `-inspect`.
+- `netman init` y `netman dev`.
+
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/gucodero/netman/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/gucodero/netman/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/gucodero/netman/releases/tag/v0.1.0

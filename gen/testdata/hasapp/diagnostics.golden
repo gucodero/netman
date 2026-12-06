@@ -1,3 +1,2 @@
 main.go:13:6: netman: a netman application has no NewmanApplication: generated serve() is its entry point; call it from main as os.Exit(serve()) (NT004)
 ../newman.yaml:3:5: newman: warning: rule structs: "*Controller" of newman.yaml matches no type of the scanned packages (NM603)
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)

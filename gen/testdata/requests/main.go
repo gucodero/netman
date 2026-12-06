@@ -76,3 +76,31 @@ func (c *ItemsController) G(ctx context.Context, in TaggedBody) (string, error) 
 
 //netman:get /h
 func (c *ItemsController) H(ctx context.Context, in NoKey) (string, error) { return "", nil }
+
+// WrongText has an UnmarshalText that is not the one of
+// encoding.TextUnmarshaler: netman cannot call it, and does not read the
+// string below it either.
+type WrongText string
+
+func (w *WrongText) UnmarshalText(s string) error { return nil }
+
+// Variadic takes any number of bytes, not a []byte.
+type Variadic struct{}
+
+func (v *Variadic) UnmarshalText(b ...byte) error { return nil }
+
+type TextIn struct {
+	ID   WrongText   `path:"id"`
+	Tags []WrongText `query:"tag"`
+	V    Variadic    `header:"X-V"`
+	N    NoError     `query:"n"`
+}
+
+//netman:get /i/{id}
+func (c *ItemsController) I(ctx context.Context, in TextIn) (string, error) { return "", nil }
+
+// NoError has an UnmarshalText that returns nothing, which netman does not
+// look at: it is the struct below it that netman cannot read.
+type NoError struct{}
+
+func (n *NoError) UnmarshalText(b []byte) {}

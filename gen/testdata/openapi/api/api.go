@@ -147,6 +147,8 @@ type LevelsIn struct {
 	Level  Level   `path:"level" validate:"oneof=1 2"`
 	Levels []Level `query:"l" validate:"required"`
 	Since  Stamp   `query:"since" validate:"min=1"`
+	Slug   Slug    `query:"slug"`
+	Codes  Codes   `header:"X-Code"`
 }
 
 type LevelsOut struct {
@@ -310,5 +312,43 @@ func (c *ItemsController) Delete(ctx context.Context, in struct {
 	return struct{}{}, nil
 }
 
+// OpenAPI has neither {name...} nor {$}: of two routes that are the same
+// path and method there, openapi.json describes the last one.
+
+//netman:get /docs/{name...}
+func (c *ItemsController) DocTree(ctx context.Context, in struct {
+	Name string `path:"name"`
+}) (string, error) {
+	return "", nil
+}
+
+//netman:get /docs/{name}
+func (c *ItemsController) Doc(ctx context.Context, in struct {
+	Name string `path:"name"`
+}) (string, error) {
+	return "", nil
+}
+
+//netman:get /tree/{$}
+func (c *ItemsController) TreeRoot(ctx context.Context, in struct{}) (string, error) {
+	return "", nil
+}
+
+//netman:get /tree/
+func (c *ItemsController) Tree(ctx context.Context, in struct{}) (string, error) {
+	return "", nil
+}
+
 // ItemAlias is Item: Page[ItemAlias] is the component of Page[Item].
 type ItemAlias = Item
+
+// Slug and Codes have an UnmarshalText that is not the one of a parameter:
+// netman does not call it, which is a warning, and a parameter is the
+// string or the list of integers that it is.
+type Slug string
+
+func (s *Slug) UnmarshalText(b []byte) {}
+
+type Codes []int
+
+func (c *Codes) UnmarshalText(b []byte, strict bool) error { return nil }

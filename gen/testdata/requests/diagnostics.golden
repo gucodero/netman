@@ -1,4 +1,3 @@
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
 main.go:14:2: netman: field Name has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
 main.go:18:2: netman: field Name has several sources; a field is read from one place (NT201)
 main.go:22:2: netman: field ID has path:"key", and route GET /c/{id} has no {key} (NT202)
@@ -12,3 +11,11 @@ main.go:57:2: netman: embedded field Page: a request reads each field from one p
 main.go:62:2: netman: field Body is always the JSON of the body; remove its query tag (NT201)
 main.go:67:2: netman: field Empty: query:"" must name the parameter, as in query:"id" (NT201)
 main.go:68:2: netman: field Two: header:"X-A, X-B" must name the parameter, as in header:"id" (NT201)
+main.go:93:2: netman: netman cannot read field ID, of type WrongText, from the path (NT203)
+	the UnmarshalText of WrongText is func(s string) error; netman reads a parameter with UnmarshalText(text []byte) error
+main.go:94:2: netman: netman cannot read field Tags, of type []WrongText, from the query (NT203)
+	the UnmarshalText of WrongText is func(s string) error; netman reads a parameter with UnmarshalText(text []byte) error
+main.go:95:2: netman: netman cannot read field V, of type Variadic, from the header (NT203)
+	the UnmarshalText of Variadic is func(b ...byte) error; netman reads a parameter with UnmarshalText(text []byte) error
+main.go:96:2: netman: netman cannot read field N, of type NoError, from the query (NT203)
+	the UnmarshalText of NoError is func(b []byte); netman reads a parameter with UnmarshalText(text []byte) error

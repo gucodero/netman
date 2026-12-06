@@ -1,11 +1,17 @@
 package openapi
 
 import (
+	"encoding/json"
+	"fmt"
+	"go/token"
 	"go/types"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gucodero/netman/internal/analysis"
+	"github.com/gucodero/netman/internal/diag"
 )
 
 func TestFirstSentence(t *testing.T) {
@@ -41,6 +47,70 @@ func TestOpenAPIPath(t *testing.T) {
 		if got := openapiPath(pattern); got != want {
 			t.Errorf("openapiPath(%q) = %q, want %q", pattern, got, want)
 		}
+	}
+}
+
+// TestSameOperation checks that a route is not lost in silence: two routes
+// that net/http tells apart and that are the same path and method in
+// OpenAPI are one operation, that of the last one, and a warning names the
+// route that is left out, at its position.
+func TestSameOperation(t *testing.T) {
+	pkg := types.NewPackage("example.com/app", "main")
+	controller := types.NewNamed(types.NewTypeName(0, pkg, "FilesController", nil), types.NewStruct(nil, nil), nil)
+	route := func(method, pattern, handler string, line int) *analysis.Route {
+		return &analysis.Route{
+			Method: method, Pattern: pattern, Pos: token.Position{Filename: "main.go", Line: line},
+			Type: controller, Handler: handler, Func: "FilesController" + handler,
+			In: types.NewStruct(nil, nil), Out: types.Typ[types.String], Status: 200,
+		}
+	}
+	spec, diags, err := Generate(&analysis.Program{Out: pkg, Routes: []*analysis.Route{
+		route("GET", "/files/{path}", "One", 1),
+		route("GET", "/files/{path...}", "Tree", 2),
+		route("GET", "/u/{$}", "Root", 3),
+		route("GET", "/u/", "Under", 4),
+		// Another method, or another path, is another operation.
+		route("POST", "/u/", "Create", 5),
+		route("GET", "/u", "List", 6),
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			OperationID string `json:"operationId"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(spec, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]string)
+	for path, item := range doc.Paths {
+		for method, op := range item {
+			got[method+" "+path] = op.OperationID
+		}
+	}
+	want := map[string]string{
+		"get /files/{path}": "FilesControllerTree",
+		"get /u/":           "FilesControllerUnder",
+		"post /u/":          "FilesControllerCreate",
+		"get /u":            "FilesControllerList",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the operations are %v, want %v", got, want)
+	}
+	var warned []string
+	for _, d := range diags {
+		if d.Code != diag.SameOperation || d.Severity != diag.Warning {
+			t.Errorf("unexpected diagnostic: %s", d)
+		}
+		warned = append(warned, fmt.Sprintf("%d: %s", d.Pos.Line, d.Message))
+	}
+	if want := []string{
+		"1: route GET /files/{path} is left out of openapi.json: GET /files/{path...} is the same path and method there",
+		"3: route GET /u/{$} is left out of openapi.json: GET /u/ is the same path and method there",
+	}; !slices.Equal(warned, want) {
+		t.Errorf("the warnings are %q, want %q", warned, want)
 	}
 }
 
