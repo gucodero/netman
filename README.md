@@ -1,8 +1,8 @@
 <h1 align="center"><img src="doc/gopher-logo.svg" alt="netman" width="200"></h1>
 
 Framework para APIs REST en Go inspirado en NestJS y Angular: controllers,
-services, repositories y guards, con la inyección de dependencias de
-[newman](https://github.com/gucodero/newman) por detrás y la validación de
+services, repositories, guards y middlewares, con la inyección de dependencias
+de [newman](https://github.com/gucodero/newman) por detrás y la validación de
 [tagman](https://github.com/gucodero/tagman). Todo se genera al compilar: sin
 reflection en runtime.
 
@@ -698,4 +698,6 @@ go test ./...
 
 ## Licencia
 
-MIT
+[MIT](LICENSE). El gopher del logo y de la ilustración está basado en el Go
+Gopher de Renée French, con licencia
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
