@@ -71,8 +71,8 @@ func (c Config) withDefaults() Config {
 }
 
 // Main serves h until the process gets SIGINT or SIGTERM, and returns the
-// exit status: the serve function that netman generates returns it from
-// main.
+// exit status. Generated code calls it: the serve function that netman
+// generates returns that status from main.
 func Main(cfg Config, h http.Handler) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -86,7 +86,9 @@ func Main(cfg Config, h http.Handler) int {
 // ListenerEnv names the variable with which netman dev passes its socket to
 // the process it starts: the number of an open file descriptor. Serve takes
 // requests on it instead of listening on cfg.Addr, so that they wait while
-// the process restarts.
+// the process restarts. The first call to Serve takes the socket, closes
+// that descriptor and unsets the variable, so that the processes that the
+// application starts do not see it: a later call listens on its cfg.Addr.
 const ListenerEnv = "NETMAN_LISTENER_FD"
 
 // Serve listens on cfg.Addr, or on the socket of netman dev (see

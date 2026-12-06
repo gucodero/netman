@@ -117,7 +117,8 @@ func (st *requestState) get() (err error, fault bool) {
 
 // RequestID returns the ID of the request of ctx: the X-Request-ID header
 // of the request when it has a valid one, or a random one. The response
-// carries it in the same header.
+// carries it in the same header. It is "" when ctx is not that of a request
+// that went through Handler.
 func RequestID(ctx context.Context) string {
 	if st, ok := ctx.Value(stateKey{}).(*requestState); ok {
 		return st.id

@@ -15,11 +15,12 @@ import (
 	"github.com/gucodero/tagman"
 )
 
-// DecodeJSON reads the body of r into v, strictly: it must be JSON (by its
-// Content-Type), hold one value, and name no field that v lacks. Its
-// failures are Problems: 415 for another media type, 413 past the body
-// limit of the server, and 400 for malformed JSON, a value of the wrong
-// type or one that its type cannot read. Generated code calls it.
+// DecodeJSON reads the body of r into v, strictly: it must be JSON by its
+// Content-Type, hold one value, and name no field that v lacks. A request
+// without a Content-Type is read as JSON. Its failures are Problems: 415
+// for another media type, 413 past the body limit of the server, and 400
+// for malformed JSON, a value of the wrong type or one that its type cannot
+// read. Generated code calls it.
 //
 // A value of the wrong type and a field that v lacks are an InvalidParam
 // with the Pointer that encoding/json allows: "#" for the root, the names
@@ -244,7 +245,8 @@ func writeJSON(w http.ResponseWriter, status int, body []byte) error {
 // not from 400 to 599. The log of the request records, in its attribute
 // err, the error of a 5xx, as an ERROR, and up to 1 KiB of that of any
 // other problem with a Cause, without changing the level of the line.
-// Generated code calls it.
+// Generated code calls it, and so does a Middleware that answers with a
+// problem of its own.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var p *Problem
 	switch {

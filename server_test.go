@@ -167,6 +167,56 @@ func (l *watched) Close() error {
 	return l.Listener.Close()
 }
 
+// TestServeAddr checks that Serve, without the socket of netman dev,
+// listens on the address of its Config and serves through Handler until
+// its context is done.
+func TestServeAddr(t *testing.T) {
+	t.Setenv(ListenerEnv, "")
+	t.Setenv(ParentEnv, "")
+	log := make(logLines, 16)
+	cfg := Config{Addr: "127.0.0.1:0", Logger: slog.New(slog.NewTextHandler(log, nil))}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { Respond(w, r, 200, "ok") })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, cfg, h) }()
+	var url string
+	select {
+	case line := <-log:
+		_, addr, ok := strings.Cut(strings.TrimSpace(line), "addr=")
+		if !ok || !strings.Contains(line, "netman: listening") {
+			t.Fatalf("the first line of the log does not say where it listens: %s", line)
+		}
+		url = "http://" + addr + "/"
+	case err := <-served:
+		t.Fatalf("Serve: %v", err)
+	}
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "\"ok\"\n" || resp.Header.Get("X-Request-ID") == "" {
+		t.Errorf("response: %d %v %s", resp.StatusCode, resp.Header, body)
+	}
+	if line := <-log; !strings.Contains(line, "msg=request method=GET path=/ status=200") {
+		t.Errorf("the log of the request: %s", line)
+	}
+	cancel()
+	if err := <-served; err != nil {
+		t.Errorf("Serve: %v", err)
+	}
+}
+
+// logLines gets each line that a logger writes.
+type logLines chan string
+
+func (l logLines) Write(p []byte) (int, error) {
+	l <- string(p)
+	return len(p), nil
+}
+
 // TestWatchParent checks that the context of Serve is done when netman dev,
 // which holds the other end of the pipe of ParentEnv, exits.
 func TestWatchParent(t *testing.T) {
