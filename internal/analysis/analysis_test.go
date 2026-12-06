@@ -2,9 +2,12 @@ package analysis
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,17 +54,88 @@ func TestLoadErrors(t *testing.T) {
 	}
 }
 
+// TestParsePos has the cases of newman, where parsePos comes from: only
+// the numbers at the end are a line and a column.
 func TestParsePos(t *testing.T) {
 	for in, want := range map[string]token.Position{
 		"main.go:3:14":              {Filename: "main.go", Line: 3, Column: 14},
 		"/app/users/users.go:120:2": {Filename: "/app/users/users.go", Line: 120, Column: 2},
 		`C:\app\main.go:3:14`:       {Filename: `C:\app\main.go`, Line: 3, Column: 14},
+		`C:\app\main.go:12`:         {Filename: `C:\app\main.go`, Line: 12},
 		"main.go:3":                 {Filename: "main.go", Line: 3},
+		"go.mod":                    {Filename: "go.mod"},
+		"a.go:x:3":                  {Filename: "a.go:x", Line: 3},
+		"a.go:x":                    {Filename: "a.go:x"},
+		"a.go:1:2:3":                {Filename: "a.go:1", Line: 2, Column: 3},
+		"7":                         {Filename: "7"},
 		"":                          {},
 		"-":                         {},
 	} {
-		if got := ParsePos(in); got != want {
-			t.Errorf("ParsePos(%q) = %+v, want %+v", in, got, want)
+		if got := parsePos(in); got != want {
+			t.Errorf("parsePos(%q) = %+v, want %+v", in, got, want)
+		}
+	}
+}
+
+// TestGeneratedNames ties what this package knows of the names that codegen
+// declares to the generated files of examples/basic, which
+// TestExamplesUpToDate of gen keeps up to date. Every name of package level
+// is reserved, so that checkProgram reports the application that declares
+// it. And what netman declares for a route is netman, nothing or a prefix
+// of derived, and the Func of the route: nameFuncs keeps the routes apart
+// with those prefixes only.
+func TestGeneratedNames(t *testing.T) {
+	var names, funcs []string // of package level, and the methods of the client: a Func each
+	for _, name := range []string{Filename, "netman_gen_test.go"} {
+		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "..", "examples", "basic", name), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				switch {
+				case d.Recv == nil:
+					names = append(names, d.Name.Name)
+				case d.Name.IsExported():
+					funcs = append(funcs, d.Name.Name)
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch spec := spec.(type) {
+					case *ast.TypeSpec:
+						names = append(names, spec.Name.Name)
+					case *ast.ValueSpec:
+						for _, id := range spec.Names {
+							names = append(names, id.Name)
+						}
+					}
+				}
+			}
+		}
+	}
+	if len(names) == 0 || len(funcs) == 0 {
+		t.Fatalf("examples/basic declares %d names and %d methods of the client", len(names), len(funcs))
+	}
+	seen := make(map[string]bool)
+	for _, name := range names {
+		if !IsReserved(name) {
+			t.Errorf("netman declares %s, which IsReserved does not reserve: an application that declares it gets code that does not compile", name)
+		}
+		for _, fn := range funcs {
+			if !strings.Contains(name, fn) {
+				continue
+			}
+			prefix, ok := strings.CutPrefix(strings.TrimSuffix(name, fn), "netman")
+			if !ok || !strings.HasSuffix(name, fn) || prefix != "" && !slices.Contains(derived, prefix) {
+				t.Errorf("netman declares %s for the route %s: nameFuncs does not know that name; add its prefix to derived", name, fn)
+			}
+			seen[prefix] = true
+		}
+	}
+	for _, prefix := range append([]string{""}, derived...) {
+		if !seen[prefix] {
+			t.Errorf("no route of examples/basic declares netman%s<Func>; if codegen does not either, remove it from derived", prefix)
 		}
 	}
 }

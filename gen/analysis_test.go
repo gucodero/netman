@@ -8,13 +8,19 @@ import (
 )
 
 // TestNames runs a fixture with three controllers of the same name, two of
-// them in packages of the same name, and a //netman:use that names a
-// package by the alias of its import.
+// them in packages of the same name, three more whose names are one
+// another's with the prefixes of the generated code, and a //netman:use
+// that names a package by the alias of its import.
 func TestNames(t *testing.T) { runFixture(t, "names") }
 
 // TestBodyValidate runs a fixture whose request struct has no Validate, and
 // its Body does, and one with a parameter whose json tag renames it.
 func TestBodyValidate(t *testing.T) { runFixture(t, "bodyvalidate") }
+
+// TestAliases runs a fixture that names context.Context, *http.Request,
+// http.Handler and netman.Config by aliases, in a handler, a guard, a
+// middleware and NetmanConfig.
+func TestAliases(t *testing.T) { runFixture(t, "aliases") }
 
 // TestOverlayDiagnostics adds one file, in memory, to the fixture noroutes,
 // for the problems that do not fit in a fixture: a package has one

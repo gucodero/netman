@@ -20,6 +20,17 @@ func TestNames(t *testing.T) {
 			t.Errorf("%q, %v; want %q", got, err, want)
 		}
 	}
+	// The first keeps its name, and the two whose names are its
+	// netmanCall and its netmanParams take a number.
+	for want, get := range map[string]func(Query) (string, error){
+		"plain":  c.ControllerGet,
+		"call":   c.CallControllerGet2,
+		"params": c.ParamsControllerGet2,
+	} {
+		if got, err := get(Query{}); err != nil || got != want {
+			t.Errorf("%q, %v; want %q", got, err, want)
+		}
+	}
 	w := httptest.NewRecorder()
 	netmanHandler().ServeHTTP(w, httptest.NewRequest("GET", "/admin/users", nil))
 	if w.Header().Get(admin.Header) != "yes" {
