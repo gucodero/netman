@@ -40,7 +40,7 @@ func golden(t *testing.T, path, got string) {
 // TestDiagnostics runs netman on one fixture per kind of problem and
 // compares its diagnostics with diagnostics.golden.
 func TestDiagnostics(t *testing.T) {
-	for _, name := range []string{"scopeparams", "hasapp", "reserved", "noroutes", "directives", "routes", "handlers", "requests", "guards", "middlewares", "typeuse", "unexported"} {
+	for _, name := range []string{"scopeparams", "hasapp", "reserved", "noroutes", "directives", "routes", "handlers", "requests", "guards", "middlewares", "typeuse", "configsig", "configparams", "unexported"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := fixture(name)
@@ -127,6 +127,10 @@ func TestParams(t *testing.T) { runFixture(t, "params") }
 // TestRouterError runs a fixture whose middleware cannot be built: serve
 // fails to start, and netmanHandler answers 500.
 func TestRouterError(t *testing.T) { runFixture(t, "routererr") }
+
+// TestConfigError runs a fixture whose NetmanConfig fails: serve does not
+// start, and the client panics.
+func TestConfigError(t *testing.T) { runFixture(t, "configerr") }
 
 // runFixture generates the code of a fixture in memory and runs its tests
 // with it.

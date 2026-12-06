@@ -55,6 +55,23 @@ type Program struct {
 	Out    *types.Package
 	Fset   *token.FileSet
 	Routes []*Route
+	// Config is NetmanConfig, if the output package declares it.
+	Config *ServerConfig
+}
+
+// ConfigName is the function with which an application configures the
+// server.
+const ConfigName = "NetmanConfig"
+
+// ServerConfig is the NetmanConfig of the application.
+type ServerConfig struct {
+	Pos token.Position
+	// Params are the modules it receives, singletons of newman.
+	Params []Access
+	// Types are the types of Params, for -inspect.
+	Types []string
+	// Err says that it returns an error too.
+	Err bool
 }
 
 // Route is a handler and how to call it.
@@ -184,7 +201,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	}
 	a.checkConflicts()
 	a.nameFuncs()
-	return &Program{Out: a.out.Types, Fset: a.fset, Routes: a.routes}, diags, nil
+	return &Program{Out: a.out.Types, Fset: a.fset, Routes: a.routes, Config: a.config()}, diags, nil
 }
 
 // CompileErrors reports the errors of loading pkgs, except the compiler
@@ -324,6 +341,65 @@ func (a *analyzer) scan(pkg *packages.Package) {
 			}
 		}
 	}
+}
+
+// config checks NetmanConfig, if the output package declares it.
+func (a *analyzer) config() *ServerConfig {
+	obj := a.out.Types.Scope().Lookup(ConfigName)
+	if obj == nil {
+		return nil
+	}
+	at := a.fset.Position(obj.Pos())
+	want := "func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman"
+	fn, ok := obj.(*types.Func)
+	if !ok {
+		a.diags.Report(diag.BadConfig, at, "NetmanConfig is not a function; declare %s", want)
+		return nil
+	}
+	sig := fn.Type().(*types.Signature)
+	res := sig.Results()
+	isConfig := func(t types.Type) bool { return types.TypeString(t, nil) == "github.com/gucodero/netman.Config" }
+	isError := func(t types.Type) bool { return types.Identical(t, types.Universe.Lookup("error").Type()) }
+	switch {
+	case sig.TypeParams().Len() > 0 || sig.Variadic():
+		a.diags.Report(diag.BadConfig, at, "NetmanConfig cannot be generic or variadic; declare %s", want)
+		return nil
+	case !(res.Len() == 1 && isConfig(res.At(0).Type())) && !(res.Len() == 2 && isConfig(res.At(0).Type()) && isError(res.At(1).Type())):
+		a.diags.Report(diag.BadConfig, at, "NetmanConfig returns %s; declare %s", types.TypeString(res, a.short), want)
+		return nil
+	}
+	c := &ServerConfig{Pos: at, Err: res.Len() == 2}
+	ok = true
+	for i := range sig.Params().Len() {
+		p := sig.Params().At(i)
+		t := types.TypeString(p.Type(), nil)
+		m, found := a.modules[t]
+		switch {
+		case !found:
+			a.diags.Report(diag.BadConfig, a.fset.Position(p.Pos()), "parameter %s of NetmanConfig: %s is not a module of newman", p.Name(), types.TypeString(p.Type(), a.short)).
+				Details = []string{"its parameters are modules of newman, as a constructor's are: declare a constructor such as NewSettingsSingleton, or a rule in newman.yaml"}
+			ok = false
+		case m.InScope:
+			a.diags.Report(diag.BadConfig, a.fset.Position(p.Pos()), "parameter %s of NetmanConfig: %s is scoped, but the server is configured once, before the first request", p.Name(), types.TypeString(p.Type(), a.short))
+			ok = false
+		default:
+			c.Params = append(c.Params, Access{Method: m.Method})
+			c.Types = append(c.Types, t)
+		}
+	}
+	if !ok {
+		return nil
+	}
+	return c
+}
+
+// short names the packages by their names, and the output package not at
+// all, for messages.
+func (a *analyzer) short(p *types.Package) string {
+	if p == a.out.Types {
+		return ""
+	}
+	return p.Name()
 }
 
 // scanTypes finds the //netman:use in the doc comments of types: they apply

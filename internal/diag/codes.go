@@ -19,6 +19,7 @@ const (
 	HasApplication Code = "NT004"
 	Reserved       Code = "NT005"
 	NoRoutes       Code = "NT006"
+	BadConfig      Code = "NT007"
 	BadDirective   Code = "NT101"
 	BadRoute       Code = "NT102"
 	RouteConflict  Code = "NT103"
@@ -55,6 +56,7 @@ var registry = []Info{
 	{HasApplication, Error, "Una app de netman no declara NewmanApplication: su entrada es serve()"},
 	{Reserved, Error, "El paquete de salida declara un identificador reservado para netman"},
 	{NoRoutes, Warning, "Ningún método tiene una directiva de ruta"},
+	{BadConfig, Error, "NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error)"},
 	{BadDirective, Error, "Directiva //netman mal escrita o fuera de lugar"},
 	{BadRoute, Error, "Ruta inválida"},
 	{RouteConflict, Error, "Dos rutas coinciden con las mismas peticiones"},

@@ -141,8 +141,10 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   apagado ordenado de 10 s al recibir SIGINT o SIGTERM. Cada petición lleva un
   `X-Request-ID` (el del cliente si es seguro, o uno nuevo;
   `netman.RequestID(ctx)`), una línea de log con `slog` y recover de panics
-  como 500. Con `NETMAN_LISTENER_FD` (`netman.ListenerEnv`), que pone
-  `netman dev`, atiende en ese socket heredado en lugar de `Addr`.
+  como 500. `Config.Middlewares` envuelve todas las rutas, dentro del log y
+  del recover. Con `NETMAN_LISTENER_FD` (`netman.ListenerEnv`), que pone
+  `netman dev`, atiende en ese socket heredado en lugar de `Addr`. La app
+  configura el servidor con [`NetmanConfig`](#configuración-del-servidor-netmanconfig).
 
 ## Generador
 
@@ -240,6 +242,8 @@ del paquete. Para registrar los middlewares como módulos, la regla de
 - `serve() int`: construye los singletons eager (`newmanStart`), sirve con
   `netman.Main` hasta SIGINT o SIGTERM, y cierra los singletons
   (`newmanClose`).
+- `netmanConfig() (netman.Config, error)`: llama a `NetmanConfig` con sus
+  módulos, o devuelve `netman.Config{}` si la app no la declara.
 - `netmanRouter() (http.Handler, error)`: construye los middlewares y arma el
   router; `serve()` lo usa y no arranca si falla.
 - `netmanHandler() http.Handler`: el router, para probar con `httptest`:
@@ -249,6 +253,34 @@ del paquete. Para registrar los middlewares como módulos, la regla de
   llama al handler y cierra el scope con su error (`End(err)`) antes de
   responder: una transacción del scope se confirma o se deshace antes de que
   el cliente vea la respuesta.
+
+### Configuración del servidor: `NetmanConfig`
+
+Sin más, el servidor usa los defaults de `netman.Config`. Para cambiarlos, la
+app declara `NetmanConfig` en el paquete de `main`. Sus parámetros son módulos
+de newman, como los de un constructor, y tienen que ser singletons, porque el
+servidor se configura una sola vez:
+
+```go
+func NewSettingsSingleton() (*Settings, error) { ... } // lee el entorno
+
+func NetmanConfig(s *Settings) netman.Config {
+	return netman.Config{
+		Addr:         s.Addr,
+		MaxBodyBytes: s.MaxBodyBytes,
+		Middlewares:  []netman.Middleware{cors.Default().Handler},
+	}
+}
+```
+
+Puede devolver `(netman.Config, error)`. `serve()` la llama después de
+`newmanStart()`; si devuelve un error, no arranca.
+
+- `Middlewares` envuelve todas las rutas, por fuera de los middlewares de cada
+  ruta. Un módulo middleware entra por aquí como su método: `m.Wrap`.
+- `newNetmanClient()` usa la misma configuración, salvo el logger: las pruebas
+  ven los middlewares globales y el límite del cuerpo.
+- Con `netman dev`, el socket es el de `-addr`, y `Addr` no se usa.
 
 ### Pruebas: netmanClient
 
@@ -343,8 +375,6 @@ err = res.Write()      // o res.Check(), como -check
 
 ### Límites de v0.1
 
-- La configuración del servidor es la de `netman.Config{}` (puerto de `$PORT`
-  o `:8080`).
 - `info` de `openapi.json` lleva el nombre del paquete de `main` como título y
   la versión `0.0.0`.
 - netman corre desde el directorio del paquete de `main`, como hace
@@ -368,6 +398,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT004 | Una app de netman no declara NewmanApplication: su entrada es serve() |
 | NT005 | El paquete de salida declara un identificador reservado para netman |
 | NT006 | Ningún método tiene una directiva de ruta |
+| NT007 | NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error) |
 | NT101 | Directiva //netman mal escrita o fuera de lugar |
 | NT102 | Ruta inválida |
 | NT103 | Dos rutas coinciden con las mismas peticiones |

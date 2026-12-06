@@ -30,6 +30,7 @@ func Generate(prog *analysis.Program) ([]byte, error) {
 		g.taken[n] = true
 	}
 	g.serve()
+	g.config()
 	g.router()
 	for _, r := range prog.Routes {
 		g.route(r)
@@ -125,11 +126,20 @@ func (g *generator) typ(t types.Type) string {
 func (g *generator) serve() {
 	netman, slog := g.pkg("github.com/gucodero/netman", "netman"), g.pkg("log/slog", "slog")
 	g.printf(`// serve runs the application: it builds the eager singletons of newman,
-// serves the routes until the process gets SIGINT or SIGTERM, and closes the
-// singletons. It returns the exit status: call it as os.Exit(serve()).
+// configures the server, serves the routes until the process gets SIGINT
+// or SIGTERM, and closes the singletons. It returns the exit status: call
+// it as os.Exit(serve()).
 func serve() int {
 	if err := newmanStart(); err != nil {
 		%[2]s.Error("netman: starting the application", "err", err)
+		if err := newmanClose(); err != nil {
+			%[2]s.Error("netman: closing the application", "err", err)
+		}
+		return 1
+	}
+	cfg, err := netmanConfig()
+	if err != nil {
+		%[2]s.Error("netman: configuring the server", "err", err)
 		if err := newmanClose(); err != nil {
 			%[2]s.Error("netman: closing the application", "err", err)
 		}
@@ -143,7 +153,7 @@ func serve() int {
 		}
 		return 1
 	}
-	code := %[1]s.Main(%[1]s.Config{}, h)
+	code := %[1]s.Main(cfg, h)
 	if err := newmanClose(); err != nil {
 		%[2]s.Error("netman: closing the application", "err", err)
 		code = 1
@@ -152,6 +162,32 @@ func serve() int {
 }
 
 `, netman, slog)
+}
+
+// config writes netmanConfig, which calls NetmanConfig if the application
+// declares it.
+func (g *generator) config() {
+	netman := g.pkg("github.com/gucodero/netman", "netman")
+	c := g.prog.Config
+	if c == nil {
+		g.printf("// netmanConfig is the configuration of the server: the defaults of\n// netman.Config, since the application declares no NetmanConfig.\n")
+		g.printf("func netmanConfig() (%[1]s.Config, error) {\nreturn %[1]s.Config{}, nil\n}\n\n", netman)
+		return
+	}
+	g.printf("// netmanConfig is the configuration of the server: it calls NetmanConfig\n// with its modules.\n")
+	g.printf("func netmanConfig() (%s.Config, error) {\n", netman)
+	var args []string
+	for i, p := range c.Params {
+		v := "p" + strconv.Itoa(i)
+		args = append(args, v)
+		g.printf("%s, err := newmanInstance.%s()\nif err != nil {\nreturn %s.Config{}, err\n}\n", v, p.Method, netman)
+	}
+	call := analysis.ConfigName + "(" + strings.Join(args, ", ") + ")"
+	if c.Err {
+		g.printf("return %s\n}\n\n", call)
+	} else {
+		g.printf("return %s, nil\n}\n\n", call)
+	}
 }
 
 func (g *generator) router() {

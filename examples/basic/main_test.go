@@ -115,3 +115,29 @@ func TestMiddlewares(t *testing.T) {
 		}
 	}
 }
+
+// TestConfig checks NetmanConfig: its middleware, on every route, and its
+// body limit, which the client applies too.
+func TestConfig(t *testing.T) {
+	cfg, err := netmanConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(netman.Handler(cfg, netmanHandler()))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options %q", got)
+	}
+
+	big := users.CreateUserIn{Body: users.CreateUserBody{Name: strings.Repeat("x", 70<<10), Email: "a@example.com"}}
+	_, err = newNetmanClient().UsersControllerCreate(big)
+	var p *netman.Problem
+	if !errors.As(err, &p) || p.Status != http.StatusRequestEntityTooLarge {
+		t.Errorf("a body over 64 KiB: %v", err)
+	}
+}
