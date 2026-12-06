@@ -59,7 +59,7 @@ var registry = []Info{
 	{Reserved, Error, "El paquete de salida declara un identificador reservado para netman"},
 	{NoRoutes, Warning, "Ningún método tiene una directiva de ruta"},
 	{BadConfig, Error, "NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error)"},
-	{NotAnalyzed, Error, "Un paquete con directivas //netman que los analizados importan quedó fuera de los patrones"},
+	{NotAnalyzed, Warning, "Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven"},
 	{BadDirective, Error, "Directiva //netman mal escrita o fuera de lugar"},
 	{BadRoute, Error, "Ruta inválida"},
 	{RouteConflict, Error, "Dos rutas coinciden con las mismas peticiones"},

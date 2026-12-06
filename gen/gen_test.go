@@ -341,26 +341,87 @@ func TestStub(t *testing.T) {
 	}
 }
 
-// TestUnanalyzed checks that a package with routes that the package of main
-// imports, and that the patterns leave out, stops the run: without patterns
-// netman analyzes "." alone, and the routes of users would be lost without
-// a word.
+// TestUnanalyzed checks that a package of the module with routes that the
+// patterns leave out is a warning that names it, and that the run goes on
+// without its routes: the application may use only its types. netman finds
+// it because an analyzed package imports it, as the newman_gen.go of a run
+// with ./... does, or because it is below Dir, where nothing imports it
+// before the first run.
 func TestUnanalyzed(t *testing.T) {
-	dir, _ := filepath.Abs(filepath.Join("..", "examples", "basic"))
-	for _, patterns := range [][]string{nil, {"."}} {
-		res, err := Run(context.Background(), Config{Dir: dir, Patterns: patterns})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.OK() || len(res.Files) != 0 || len(res.Diagnostics) != 1 {
-			t.Fatalf("patterns %q: want only NT008 and no files, got %d files and:\n%s", patterns, len(res.Files), res.Diagnostics.Format(dir))
-		}
-		d := res.Diagnostics[0]
-		if d.Code != "NT008" || d.File != filepath.Join(dir, "users", "users.go") || d.Line == 0 ||
-			!strings.Contains(d.Message, "package github.com/gucodero/netman/examples/basic/users has //netman directives") ||
-			!strings.Contains(d.Message, "analyzes (.)") {
-			t.Errorf("patterns %q: %s", patterns, res.Diagnostics.Format(dir))
-		}
+	basic, _ := filepath.Abs(filepath.Join("..", "examples", "basic"))
+	// fresh is examples/basic without the files that import users.
+	fresh := make(map[string][]byte)
+	for _, name := range []string{"newman_gen.go", "netman_gen.go", "netman_gen_test.go"} {
+		fresh[filepath.Join(basic, name)] = []byte("package main\n")
+	}
+	admin := fixture("noroutes")
+	const typesOnly = `package main
+
+import (
+	"context"
+
+	"github.com/gucodero/netman/examples/basic/users"
+)
+
+type AdminController struct{}
+
+//netman:get /admin/first
+func (c *AdminController) First(ctx context.Context, in struct{}) (users.UserOut, error) {
+	return users.UserOut{}, nil
+}
+`
+	for _, c := range []struct {
+		name, dir string
+		patterns  []string
+		overlay   map[string][]byte
+		analyzed  string // the patterns, as the message says them
+		route     string // a route of the analyzed packages
+	}{
+		{"no patterns", basic, nil, nil, ".", ""},
+		{"the package of main", basic, []string{"."}, nil, ".", ""},
+		{"not imported yet", basic, nil, fresh, ".", ""},
+		// With ./... nothing was forgotten: users is of another application,
+		// outside the directory of this one.
+		{"imported for its types", admin, []string{"./..."}, map[string][]byte{filepath.Join(admin, "admin.go"): []byte(typesOnly)}, "./...", "GET /admin/first"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			res, err := Run(context.Background(), Config{Dir: c.dir, Patterns: c.patterns, Overlay: c.overlay})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !res.OK() || len(res.Files) == 0 {
+				t.Fatalf("want the files and no errors, got %d files and:\n%s", len(res.Files), res.Diagnostics.Format(c.dir))
+			}
+			var got Diagnostics
+			for _, d := range res.Diagnostics {
+				if d.Code == "NT008" {
+					got = append(got, d)
+				}
+			}
+			const pkg = "github.com/gucodero/netman/examples/basic/users"
+			want := Diagnostic{
+				File: filepath.Join(basic, "users", "users.go"), Severity: "warning", Code: "NT008",
+				Message: "package " + pkg + " has //netman directives, but it is not among the packages that netman analyzes (" + c.analyzed + "): its routes are not served",
+				Details: []string{"to serve them, name its package too: netman ./... takes those below the current directory, and without packages netman analyzes only the one of the current directory"},
+			}
+			if len(got) != 1 {
+				t.Fatalf("want one NT008, got:\n%s", res.Diagnostics.Format(c.dir))
+			}
+			d := got[0]
+			if d.Line == 0 || d.File != want.File || d.Severity != want.Severity || d.Message != want.Message || !slices.Equal(d.Details, want.Details) {
+				t.Errorf("got:\n%s\nwant:\n%s", d, want)
+			}
+			var src string
+			for _, f := range res.Files {
+				if filepath.Base(f.Path) == analysis.Filename {
+					src = string(f.Source)
+				}
+			}
+			if !strings.Contains(src, "func serve() int") || strings.Contains(src, "UsersController") || !strings.Contains(src, c.route) {
+				t.Errorf("want a netman_gen.go with %q and without the routes of users, got:\n%s", c.route, src)
+			}
+		})
 	}
 }
 

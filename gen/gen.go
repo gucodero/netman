@@ -46,8 +46,9 @@ type Config struct {
 	// of the package of main. Empty means the current directory.
 	Dir string
 	// Patterns select the packages, e.g. "./...". Empty means ".": the
-	// package of Dir alone. A package of the module that those import, with
-	// //netman directives, must be among them (NT008).
+	// package of Dir alone. A package of the module with //netman
+	// directives, that those import or that is below Dir, is not served
+	// unless it is among them (NT008).
 	Patterns []string
 	// Tags are build tags, added to those of GOFLAGS.
 	Tags []string
@@ -109,8 +110,8 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if early := slices.Concat(own.reserved, own.unanalyzed); len(early) > 0 {
-		return failed(fromList(early)), nil
+	if len(own.reserved) > 0 {
+		return failed(fromList(slices.Concat(own.reserved, own.unanalyzed))), nil
 	}
 
 	// tagman: without the files of newman, which may be stale, and with a
@@ -122,7 +123,7 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	diags := fromTagman(tres.Diagnostics)
+	diags := slices.Concat(fromList(own.unanalyzed), fromTagman(tres.Diagnostics))
 	if !tres.OK() {
 		return failed(explainNewman(diags)), nil
 	}
@@ -261,9 +262,11 @@ type own struct {
 	// declare too: with them tagman would report a redeclaration in a file
 	// that does not exist.
 	reserved diag.List
-	// unanalyzed reports the packages of the main module with //netman
-	// directives that the packages of the patterns import, and that the
-	// patterns leave out: their routes would be lost without a word.
+	// unanalyzed warns of the packages of the main module with //netman
+	// directives that the patterns leave out: those that the packages of
+	// the patterns import, and those below Dir. Their routes are not
+	// served, which may be what the application wants: it does not stop
+	// the run.
 	unanalyzed diag.List
 }
 
@@ -284,7 +287,9 @@ const (
 var newmanNames = map[string]bool{newman.DefaultFilename: true, newmanStructsFilename: true}
 
 // ownFiles lists the packages of cfg, and those of the main module they
-// import, without type-checking them, to find the generated files.
+// import, without type-checking them, to find the generated files. It lists
+// those below Dir too, when the patterns may leave one out, to warn of the
+// ones with directives.
 func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 	pkgs, err := packages.Load(&packages.Config{
 		Context:    ctx,
@@ -315,15 +320,22 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 		stubbed[p] = true
 	}
 	fset := token.NewFileSet()
+	// left warns of a package that the patterns leave out, if it has
+	// directives.
+	left := func(p *packages.Package) {
+		if at, ok := firstDirective(fset, p.GoFiles, read); ok {
+			o.unanalyzed.Report(diag.NotAnalyzed, at, "package %s has //netman directives, but it is not among the packages that netman analyzes (%s): its routes are not served", p.PkgPath, strings.Join(cfg.Patterns, " ")).
+				Details = []string{"to serve them, name its package too: netman ./... takes those below the current directory, and without packages netman analyzes only the one of the current directory"}
+		}
+	}
+	seen := make(map[string]bool)
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
 		if !roots[p] && (p.Module == nil || !p.Module.Main) {
 			return
 		}
+		seen[p.PkgPath] = true
 		if !roots[p] {
-			if at, ok := firstDirective(fset, p.GoFiles, read); ok {
-				o.unanalyzed.Report(diag.NotAnalyzed, at, "package %s has //netman directives, but it is not among the packages that netman analyzes (%s): its routes would not be served", p.PkgPath, strings.Join(cfg.Patterns, " ")).
-					Details = []string{"name its package too, as in netman ./...; without packages, netman analyzes only the one of the current directory"}
-			}
+			left(p)
 		}
 		for _, f := range slices.Concat(p.GoFiles, p.IgnoredFiles) {
 			switch base := filepath.Base(f); {
@@ -344,6 +356,27 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 			stub(filepath.Join(cfg.Dir, analysis.Filename), p)
 		}
 	})
+	// A package below Dir may be left out and not imported: in an
+	// application, the file of newman is the one that imports the packages
+	// of the controllers, and it may not be written yet, or be the one of a
+	// run with these patterns.
+	if !slices.Contains(cfg.Patterns, "./...") {
+		below, err := packages.Load(&packages.Config{
+			Context:    ctx,
+			Mode:       packages.NeedName | packages.NeedFiles,
+			Dir:        cfg.Dir,
+			BuildFlags: []string{tags},
+			Overlay:    cfg.Overlay,
+		}, "./...")
+		if err != nil {
+			return nil, fmt.Errorf("netman: loading packages: %w", err)
+		}
+		for _, p := range below {
+			if !seen[p.PkgPath] {
+				left(p)
+			}
+		}
+	}
 	for p := range stubbed {
 		for _, f := range p.GoFiles {
 			if o.isStub[f] {

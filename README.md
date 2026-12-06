@@ -436,9 +436,9 @@ netman [generate] [flags] [packages]
 
 Sin paquetes, `netman` analiza solo `.`, el paquete del directorio actual,
 como el comando `go`; `netman dev` y `netman init` usan `./...`. Si un paquete
-del módulo que los analizados importan tiene directivas `//netman` y quedó
-fuera de los patrones, netman no genera nada y lo dice (NT008): sus rutas se
-perderían.
+del módulo con directivas `//netman` quedó fuera de los patrones, y los
+analizados lo importan o está bajo el directorio actual, netman genera igual y
+lo avisa (NT008): sus rutas no se sirven.
 
 Los diagnósticos de tagman (TMxxx) y newman (NMxxx) salen con su código, en la
 misma lista y con la misma forma JSON que los de netman. Un archivo generado
@@ -524,7 +524,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT005 | El paquete de salida declara un identificador reservado para netman |
 | NT006 | Ningún método tiene una directiva de ruta |
 | NT007 | NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error) |
-| NT008 | Un paquete con directivas //netman que los analizados importan quedó fuera de los patrones |
+| NT008 | Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven |
 | NT101 | Directiva //netman mal escrita o fuera de lugar |
 | NT102 | Ruta inválida |
 | NT103 | Dos rutas coinciden con las mismas peticiones |
