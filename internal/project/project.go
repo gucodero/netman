@@ -183,9 +183,6 @@ func Init(ctx context.Context, o Options) (err error) {
 	if !res.OK() {
 		return fmt.Errorf("generating the code:\n%s", res.Diagnostics.Format(dir))
 	}
-	if len(res.Diagnostics) > 0 {
-		fmt.Fprintln(o.Log, res.Diagnostics.Format(dir))
-	}
 	statuses, err := res.Check()
 	if err != nil {
 		return err

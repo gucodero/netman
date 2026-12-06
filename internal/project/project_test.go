@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gucodero/netman/gen"
 	"github.com/gucodero/netman/internal/testmod"
 )
 
@@ -21,7 +22,7 @@ func TestInit(t *testing.T) {
 	}
 	dir := t.TempDir()
 	testmod.Prepare(t, dir)
-	all := append(Files(), "netman_gen.go", "netman_gen_test.go", "openapi.json", "newman_gen.go", "hello/newman_structs_gen.go", "hello/tagman_gen.go")
+	files := append(Files(), "netman_gen.go", "netman_gen_test.go", "openapi.json", "newman_gen.go", "hello/newman_structs_gen.go", "hello/tagman_gen.go")
 
 	// An Init that fails at its last step takes back what it wrote, and
 	// nothing else, so that it can run again.
@@ -38,7 +39,7 @@ func TestInit(t *testing.T) {
 	if !errors.Is(err, tidy) || !strings.Contains(err.Error(), "run it again") {
 		t.Fatalf("Init with a go mod tidy that fails: %v", err)
 	}
-	for _, f := range append(all, "hello") {
+	for _, f := range append(files, "hello") {
 		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
 			t.Errorf("%s is left after an Init that failed", f)
 		}
@@ -53,7 +54,7 @@ func TestInit(t *testing.T) {
 	if err := Init(context.Background(), Options{Dir: dir, Log: &log}); err != nil {
 		t.Fatalf("%v\n%s", err, log.String())
 	}
-	for _, f := range all {
+	for _, f := range files {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Errorf("missing %s: %v", f, err)
 		}
@@ -74,6 +75,44 @@ func TestInit(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md")); !bytes.HasPrefix(b, []byte("# app\n")) {
 		t.Errorf("AGENTS.md: %.40q", b)
+	}
+
+	// The new application generates without a warning: what netman init
+	// writes is the first thing that its user reads.
+	generate := func() gen.Diagnostics {
+		t.Helper()
+		res, err := gen.Run(context.Background(), gen.Config{Dir: dir, Patterns: []string{"./..."}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Diagnostics
+	}
+	if diags := generate(); len(diags) > 0 {
+		t.Errorf("the new application generates with diagnostics:\n%s", diags.Format(dir))
+	}
+	// The rules that newman.yaml has commented out are rules: uncommented,
+	// each one warns only because the application has no type for it yet.
+	yaml, err := os.ReadFile(filepath.Join(dir, "newman.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.NewReplacer("  # - structs:", "  - structs:", "  #   lifetime:", "    lifetime:").Replace(string(yaml))
+	if err := os.WriteFile(filepath.Join(dir, "newman.yaml"), []byte(all), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diags := generate()
+	var rules []string
+	for _, d := range diags {
+		if d.Code != "NM603" || d.IsError() {
+			t.Fatalf("with every rule of newman.yaml:\n%s", diags.Format(dir))
+		}
+		rules = append(rules, d.Message[strings.Index(d.Message, `"`):strings.LastIndex(d.Message, `"`)+1])
+	}
+	if want := []string{`"*Service"`, `"*Repository"`, `"*Guard"`, `"*Middleware"`}; !slices.Equal(rules, want) {
+		t.Errorf("the rules commented out in newman.yaml are %s, want %s", rules, want)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "newman.yaml"), yaml, 0o644); err != nil {
+		t.Fatal(err)
 	}
 
 	// A second time, it writes nothing.

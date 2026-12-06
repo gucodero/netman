@@ -101,19 +101,13 @@ func TestGenerate(t *testing.T) {
 		_, err := os.Stat(path(name))
 		return err == nil
 	}
-	// The newman.yaml of netman init has rules for types that the
-	// application does not have yet: each run warns about them, before
-	// what it reports of the files.
-	const warning = "newman.yaml:6:5: newman: warning: "
+	// The application of netman init generates without a warning: stderr
+	// has only what netman reports of the files.
 	expect := func(what string, wantCode int, wantReport string, args ...string) string {
 		t.Helper()
 		code, stdout, stderr := netman(dir, args...)
-		warnings, report, _ := strings.Cut(stderr, "netman: ")
-		if report != "" {
-			report = "netman: " + report
-		}
-		if code != wantCode || report != wantReport || !strings.HasPrefix(warnings, warning) || !strings.HasSuffix(warnings, "(NM603)\n") {
-			t.Fatalf("%s: netman %s exited with %d and printed\n%swant %d, the warnings of newman and\n%s", what, strings.Join(args, " "), code, stderr, wantCode, wantReport)
+		if code != wantCode || stderr != wantReport {
+			t.Fatalf("%s: netman %s exited with %d and printed\n%swant %d and\n%s", what, strings.Join(args, " "), code, stderr, wantCode, wantReport)
 		}
 		return stdout
 	}
@@ -179,13 +173,8 @@ func TestGenerate(t *testing.T) {
 		t.Fatalf("a second time: exit %d: %s", code, stderr)
 	}
 	var res jsonOutcome
-	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 6 || len(res.Diagnostics) != 4 {
+	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 6 || len(res.Diagnostics) != 0 {
 		t.Fatalf("%v: %s", err, out)
-	}
-	for _, d := range res.Diagnostics {
-		if d.Severity != "warning" || d.Code != "NM603" {
-			t.Errorf("diagnostic %v, want the warnings of newman", d)
-		}
 	}
 	for _, f := range res.Files {
 		if f.Status != "up-to-date" {

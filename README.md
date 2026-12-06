@@ -29,8 +29,10 @@ curl localhost:8080/hello/world
 
 - `go.mod`, si no hay uno; entonces necesita la ruta del módulo.
 - `main.go`, con `NewmanScope`, `serve()` y el `//go:generate`.
-- `newman.yaml`, con los sufijos `Controller`, `Service`, `Repository` y
-  `Guard`.
+- `newman.yaml`, con la regla de `*Controller` y, comentadas, las de
+  `*Service`, `*Repository`, `*Guard` y `*Middleware`: una regla que no
+  coincide con ningún tipo es un aviso (NM603), así que cada una se descomenta
+  con el primer tipo de su clase.
 - `hello/hello.go`, con un controller y una ruta validada.
 - `main_test.go`, que prueba la ruta con el cliente generado.
 - `AGENTS.md`, con los comandos y las reglas para un agente.
