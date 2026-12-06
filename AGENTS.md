@@ -100,8 +100,10 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   `diagnostics.golden` de `gen/testdata` lo trae. El que no puede tener
   fixture se anota con su motivo en `noFixture`
   (`internal/diag/codes_test.go`); hoy son NT001, NT002, NT008 y NT901.
-- `internal/diag/diag.go` es el mismo archivo que el de tagman, con `netman`
-  y `NT` en lugar de `tagman` y `TM`: un cambio ahí va en los dos.
+- `internal/diag/diag.go` salió del de tagman y newman, y tiene solo lo que
+  netman usa (`Diagnostic`, `List`, `Report` y `HasErrors`): no se mantiene
+  igual al de ellos. La forma pública, el orden y el formato de un
+  diagnóstico están en `gen/diagnostics.go` y en `sorted` (`gen/gen.go`).
 - Los diagnósticos de tagman (TMxxx) y newman (NMxxx) pasan con su código y
   su forma: netman no los traduce.
 

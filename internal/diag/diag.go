@@ -1,13 +1,14 @@
-// Package diag defines the compiler-style diagnostics reported by the netman
-// generator.
+// Package diag defines the diagnostics that the analysis of netman reports
+// and their codes. Package gen gives them their public form, sorts them and
+// formats them, with those of tagman and newman.
+//
+// This file began as the diag.go of tagman and newman. It has only what
+// netman uses: it is not kept in step with theirs.
 package diag
 
 import (
 	"fmt"
 	"go/token"
-	"path/filepath"
-	"sort"
-	"strings"
 )
 
 // Severity tells whether a diagnostic aborts generation.
@@ -34,53 +35,8 @@ type Diagnostic struct {
 	Details []string
 }
 
-// String formats the diagnostic like the Go compiler does, with the code at
-// the end of the first line as staticcheck does:
-//
-//	file.go:12:6: netman: message (NT201)
-//		detail
-func (d Diagnostic) String() string { return d.format("") }
-
-func (d Diagnostic) format(baseDir string) string {
-	var b strings.Builder
-	if d.Pos.IsValid() {
-		pos := d.Pos
-		pos.Filename = relativize(baseDir, pos.Filename)
-		b.WriteString(pos.String())
-		b.WriteString(": ")
-	}
-	b.WriteString("netman: ")
-	if d.Severity == Warning {
-		b.WriteString("warning: ")
-	}
-	b.WriteString(d.Message)
-	if d.Code != "" {
-		b.WriteString(" (" + string(d.Code) + ")")
-	}
-	for _, line := range d.Details {
-		if baseDir != "" {
-			// Details may embed positions; shorten them like the main one.
-			line = strings.ReplaceAll(line, baseDir+string(filepath.Separator), "")
-		}
-		b.WriteString("\n\t")
-		b.WriteString(line)
-	}
-	return b.String()
-}
-
-func relativize(baseDir, filename string) string {
-	if baseDir == "" || !filepath.IsAbs(filename) {
-		return filename
-	}
-	rel, err := filepath.Rel(baseDir, filename)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return filename
-	}
-	return rel
-}
-
-// List is an ordered collection of diagnostics. A List containing at least
-// one Error-severity diagnostic is returned as an error by the generator.
+// List is an ordered collection of diagnostics. The analysis returns it
+// next to its result: it is not an error.
 type List []Diagnostic
 
 // Report appends a diagnostic with the given code, whose severity it takes.
@@ -103,50 +59,3 @@ func (l List) HasErrors() bool {
 	}
 	return false
 }
-
-// Errors returns only the Error-severity diagnostics.
-func (l List) Errors() List { return l.filter(Error) }
-
-// Warnings returns only the Warning-severity diagnostics.
-func (l List) Warnings() List { return l.filter(Warning) }
-
-func (l List) filter(sev Severity) List {
-	var out List
-	for _, d := range l {
-		if d.Severity == sev {
-			out = append(out, d)
-		}
-	}
-	return out
-}
-
-// Sort orders diagnostics by file, line and column, keeping diagnostics
-// without a position at the end.
-func (l List) Sort() {
-	sort.SliceStable(l, func(i, j int) bool {
-		a, b := l[i].Pos, l[j].Pos
-		if a.IsValid() != b.IsValid() {
-			return a.IsValid()
-		}
-		if a.Filename != b.Filename {
-			return a.Filename < b.Filename
-		}
-		if a.Line != b.Line {
-			return a.Line < b.Line
-		}
-		return a.Column < b.Column
-	})
-}
-
-// Format renders every diagnostic on its own line(s), with file names made
-// relative to baseDir when possible.
-func (l List) Format(baseDir string) string {
-	lines := make([]string, len(l))
-	for i, d := range l {
-		lines[i] = d.format(baseDir)
-	}
-	return strings.Join(lines, "\n")
-}
-
-// Error implements the error interface so a List can be returned as an error.
-func (l List) Error() string { return l.Format("") }

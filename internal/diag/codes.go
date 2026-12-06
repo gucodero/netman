@@ -10,7 +10,9 @@ import (
 type Code string
 
 // The codes, by stage: NT0xx the program, NT1xx routes and handlers, NT2xx
-// request structs, NT3xx guards and middlewares, NT9xx bugs in netman. Diagnostics of tagman
+// request structs, and NT205 whatever the generated code cannot name (a
+// handler, a type, a field or a middleware that is not exported), NT3xx
+// guards and middlewares, NT9xx bugs in netman. Diagnostics of tagman
 // (TMxxx) and newman (NMxxx) keep their codes.
 const (
 	CompileError   Code = "NT001"
