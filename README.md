@@ -358,9 +358,12 @@ package main
   controller sin `Controller`, y el comentario del handler da `summary` (su
   primera oración) y `description`.
 - Los parámetros, el cuerpo y la respuesta llevan el esquema de su tipo Go como
-  lo escribe `encoding/json`: nombres de los tags `json`, campos embebidos
-  promovidos, punteros que admiten `null`, `time.Time` como `date-time`,
-  `[]byte` en base64. Cada struct con nombre es un componente. Cada
+  lo escribe `encoding/json`: nombres de los tags `json`, un campo con la
+  opción `string` como `string`, campos embebidos promovidos (entre dos con
+  el mismo nombre queda el menos profundo), punteros que admiten `null`,
+  `time.Time` como `date-time`, `[]byte` en base64. Un slice o un map `nil`
+  se escribe como `null`, y el esquema no lo dice: es `array` u `object`.
+  Cada struct con nombre es un componente. Cada
   instancia de un tipo genérico es un componente distinto, con el nombre de
   sus argumentos: `Page[User]` es `Page_User`, `Page[[]User]` es
   `Page_UserList`, `Page[*User]` es `Page_NullableUser` y

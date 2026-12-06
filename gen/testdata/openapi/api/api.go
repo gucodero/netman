@@ -66,6 +66,20 @@ type Recursive struct {
 	Chain  Chain  `json:"chain"`
 }
 
+type Named struct {
+	Name string `json:"name" validate:"required,max=3"`
+	Slug string `json:"slug" validate:"required"`
+}
+
+// Order has fields that encoding/json writes in its own way.
+type Order struct {
+	Name string `json:"name" validate:"required,min=3"` // hides the name of Named
+	Named
+	ID    int64  `json:"id,string" validate:"required,min=1"` // inside a string
+	Count *int   `json:",string"`
+	Dash  string `json:"-,"` // the key is "-"
+}
+
 type Page[T any] struct {
 	Items []T `json:"items"`
 	Next  *string
@@ -124,6 +138,11 @@ func (c *ItemsController) Maps(ctx context.Context, in struct{}) (Page[map[strin
 //netman:get /recursive
 func (c *ItemsController) Recursive(ctx context.Context, in struct{}) (Recursive, error) {
 	return Recursive{}, nil
+}
+
+//netman:post /orders
+func (c *ItemsController) Order(ctx context.Context, in struct{ Body Order }) (Order, error) {
+	return in.Body, nil
 }
 
 //netman:put /items/{id}

@@ -86,8 +86,8 @@ type generator struct {
 	// names are the names of the components, by the identity of the type.
 	names typeutil.Map
 	taken map[string]bool
-	// open are the named types whose schema or fields are being written: a
-	// type that refers to itself is cut where it comes back.
+	// open are the named types whose schema is being written: a type that
+	// refers to itself is cut where it comes back.
 	open typeutil.Map
 	// rules are the checks of tagman by struct (package path and name) and
 	// field.
@@ -227,7 +227,7 @@ func (g *generator) schema(t types.Type) object {
 	case *types.Map:
 		return object{"type": "object", "additionalProperties": g.schema(t.Elem())}
 	case *types.Struct:
-		return g.object(t, nil)
+		return g.object(t)
 	}
 	return object{} // interfaces and what JSON cannot hold: any value
 }
@@ -305,7 +305,7 @@ func (g *generator) component(n *types.Named) string {
 	name := g.name(n)
 	if _, done := g.schemas[name]; !done {
 		g.schemas[name] = object{} // a recursive type refers to it while it is built
-		g.schemas[name] = g.object(n.Underlying().(*types.Struct), g.checksOf(n))
+		g.schemas[name] = g.object(n)
 	}
 	return name
 }
@@ -372,56 +372,27 @@ func upper(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// object is the schema of a struct, with the fields that encoding/json
-// writes; embedded structs without a JSON name are promoted.
-func (g *generator) object(st *types.Struct, checks map[string]tagman.Check) object {
+// object is the schema of a struct type, with the fields that
+// encoding/json writes.
+func (g *generator) object(t types.Type) object {
 	props := object{}
 	var required []string
-	g.fields(st, checks, props, &required)
+	for _, f := range g.fields(t) {
+		schema := g.schema(f.typ)
+		if f.check != nil && g.applyCheck(schema, *f.check, f.typ) {
+			required = append(required, f.name)
+		}
+		if f.quoted {
+			schema = quoted(schema)
+		}
+		props[f.name] = schema
+	}
 	s := object{"type": "object", "properties": props}
 	if len(required) > 0 {
 		slices.Sort(required)
 		s["required"] = required
 	}
 	return s
-}
-
-func (g *generator) fields(st *types.Struct, checks map[string]tagman.Check, props object, required *[]string) {
-	for i := range st.NumFields() {
-		f := st.Field(i)
-		tagv, _ := lookupTag(st.Tag(i), "json")
-		name, opts, _ := strings.Cut(tagv, ",")
-		if name == "-" && opts == "" {
-			continue
-		}
-		if f.Embedded() && name == "" {
-			t := types.Unalias(f.Type())
-			if p, ok := t.(*types.Pointer); ok {
-				t = types.Unalias(p.Elem())
-			}
-			if es, ok := t.Underlying().(*types.Struct); ok {
-				// type T struct{ *T }: encoding/json writes the fields of
-				// a type that embeds itself once.
-				if g.open.At(t) == nil {
-					g.open.Set(t, true)
-					g.fields(es, g.checksOf(t), props, required)
-					g.open.Delete(t)
-				}
-				continue
-			}
-		}
-		if !f.Exported() {
-			continue
-		}
-		if name == "" || name == "-" {
-			name = f.Name()
-		}
-		schema := g.schema(f.Type())
-		if check, ok := checks[f.Name()]; ok && g.applyCheck(schema, check, f.Type()) {
-			*required = append(*required, name)
-		}
-		props[name] = schema
-	}
 }
 
 func lookupTag(tag, key string) (string, bool) {
