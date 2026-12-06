@@ -38,17 +38,44 @@ func golden(t *testing.T, path, got string) {
 	}
 	want, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v; go test ./gen -update writes it", err)
 	}
 	if got != string(want) {
 		t.Errorf("output differs from %s; run go test ./gen -update and review the diff. Got:\n%s", path, got)
 	}
 }
 
+// diagnosticFixtures are the fixtures of TestDiagnostics: every directory
+// of testdata, except those of another test, which have a main_test.go
+// (runFixture) or an openapi.golden (TestOpenAPI). A new fixture needs no
+// registration, and one without its diagnostics.golden fails.
+func diagnosticFixtures(t *testing.T) []string {
+	entries, err := os.ReadDir("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		other := false
+		for _, f := range []string{"main_test.go", "openapi.golden"} {
+			if _, err := os.Stat(filepath.Join("testdata", e.Name(), f)); err == nil {
+				other = true
+			}
+		}
+		if !other {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
 // TestDiagnostics runs netman on one fixture per kind of problem and
 // compares its diagnostics with diagnostics.golden.
 func TestDiagnostics(t *testing.T) {
-	for _, name := range []string{"scopeparams", "hasapp", "reserved", "noroutes", "directives", "routes", "handlers", "requests", "guards", "middlewares", "typeuse", "configsig", "configparams", "apidoc", "prefix", "unexported"} {
+	for _, name := range diagnosticFixtures(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := fixture(name)

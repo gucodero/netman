@@ -2,7 +2,7 @@ main.go:4:1: netman: //netman:version takes one version, as in //netman:version 
 main.go:5:1: netman: //netman:openapi takes the path that serves openapi.json, without wildcards, as in //netman:openapi /openapi.json (NT101)
 main.go:6:1: netman: //netman:get does not go above the package of main; there go //netman:title, version and openapi (NT101)
 other.go:4:1: netman: the package of main has two //netman:title (NT101)
-other.go:6:1: netman: //netman:openapi /a conflicts with a route: GET /a matches the same requests as GET /a (NT103)
+other.go:5:1: netman: //netman:openapi /a conflicts with a route: GET /a matches the same requests as GET /a (NT103)
 	openapi.json is served at GET /a; choose another path
 sub/sub.go:3:1: netman: //netman:title does not go above a package, except //netman:title, version and openapi above the package of main (NT101)
 ../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)

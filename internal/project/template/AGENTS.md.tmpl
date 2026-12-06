@@ -18,8 +18,9 @@ reflection.
 - `go run github.com/gucodero/netman/cmd/netman -inspect ./...` prints the
   routes, their types, guards and the modules, as JSON.
 - `go run github.com/gucodero/netman/cmd/netman -explain NT201` explains a
-  diagnostic code of netman (NTxxx); those of newman (NMxxx) and tagman
-  (TMxxx) come with a link to their docs.
+  diagnostic code of netman (NTxxx). For those of newman (NMxxx) and tagman
+  (TMxxx), run the generator with `-json`: each diagnostic has a `doc` field
+  with the address of its documentation.
 
 ## Rules
 
@@ -31,14 +32,19 @@ reflection.
   // Get returns a user.
   //
   //netman:get /users/{id}
-  //netman:status 200      // optional; 204 sends no body
-  //netman:use AdminGuard  // optional; guards and middlewares, in order
+  //netman:status 200
+  //netman:use AdminGuard
   func (c *UsersController) Get(ctx context.Context, in GetUserIn) (UserOut, error)
   ```
 
   Verbs: get, post, put, patch, delete. Patterns are those of `net/http`
-  (`{id}`, `{path...}`, `{$}`). `//netman:prefix /users` above the
-  controller type goes before every path of its routes.
+  (`{id}`, `{path...}`, `{$}`). `//netman:status` and `//netman:use` are
+  optional: the status of success is 200 unless `//netman:status` gives
+  another (with 204 the handler returns `struct{}` and no body is sent), and
+  `//netman:use` names the guards and middlewares of the route, in order.
+  A directive takes its whole line: do not write a comment after it.
+  `//netman:prefix /users` above the controller type goes before every path
+  of its routes.
 - The doc comment of the package of main describes the API in
   `openapi.json`: its text, `//netman:title`, `//netman:version`, and
   `//netman:openapi /openapi.json` to serve the file.

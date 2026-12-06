@@ -6,12 +6,15 @@ services, repositories y guards, con la inyección de dependencias de
 [tagman](https://github.com/gucodero/tagman). Todo se genera al compilar: sin
 reflection en runtime.
 
-> **Estado: en construcción.** Ya están el runtime (errores, binding y
-> servidor) y el [generador](#generador) (rutas, binding, validación, guards,
-> `serve()`, [OpenAPI](#openapi), el [cliente de pruebas](#pruebas-netmanclient)
-> e `-inspect`), [`netman init`](#empezar-netman-init) y
-> [`netman dev`](#desarrollo-con-recarga-netman-dev), según el
-> [diseño](doc/diseno-generadores.md).
+> **Estado: versión 0.x, anterior a 1.0.** Está implementado todo el
+> [diseño](doc/diseno-generadores.md): el runtime (errores, binding y
+> servidor), el [generador](#generador) (rutas, binding, validación, guards y
+> middlewares, `serve()`, [OpenAPI](#openapi), el
+> [cliente de pruebas](#pruebas-netmanclient) e `-inspect`),
+> [`netman init`](#empezar-netman-init) y
+> [`netman dev`](#desarrollo-con-recarga-netman-dev). Mientras la versión sea
+> 0.x, una versión menor puede traer cambios incompatibles. Las restricciones
+> conocidas están en [Límites](#límites).
 
 ## Empezar: `netman init`
 
@@ -103,11 +106,15 @@ herramienta se puede usar sola.
 
 - **Una sola forma de hacer cada cosa.** El generador rechaza las demás con un
   error que explica la forma correcta.
-- **Directivas para las funciones, tags para los campos.** Ruta, verbo, status
-  y guards van en directivas sobre el método. De dónde viene cada dato (`path`,
-  `query`, `header`, `cookie`, `Body`) y cómo se valida van en tags.
-- **Ruta completa en cada handler**, sin prefijo en el controller: un `grep`
-  encuentra el handler de cualquier ruta.
+- **Directivas para las funciones, tags para los campos.** Ruta, verbo, status,
+  guards y middlewares van en directivas sobre el método. Lo que vale para
+  todas las rutas de un controller (`prefix` y `use`) va sobre su tipo, y lo
+  que describe la API (`title`, `version` y `openapi`), sobre el paquete de
+  `main`. De dónde viene cada dato (`path`, `query`, `header`, `cookie`,
+  `Body`) y cómo se valida van en tags.
+- **La ruta va en su handler.** Completa, o relativa al `//netman:prefix` de
+  su controller, que es opcional. `netman -inspect` da cada ruta completa con
+  el archivo y la línea de su handler.
 - **Una firma de handler:** `(ctx, In) (Out, error)`.
 - **Errores en RFC 9457** (`application/problem+json`): `netman.NotFound(...)`
   y similares. Cualquier otro error es un 500 sin detalles para el cliente.
@@ -423,7 +430,7 @@ if !res.OK() { ... }   // problemas en el código: res.Diagnostics
 err = res.Write()      // o res.Check(), como -check
 ```
 
-### Límites de v0.1
+### Límites
 
 - netman corre desde el directorio del paquete de `main`, como hace
   `//go:generate`: en la primera generación, ahí declara `serve` para que
@@ -497,6 +504,22 @@ trabajo necesario:
 
 Pasar el socket solo funciona en macOS y Linux. Mientras no compiló ninguna
 versión, las peticiones esperan en el socket.
+
+## Desarrollo
+
+Para trabajar en netman mismo:
+
+```sh
+gofmt -l .              # sin salida
+go vet ./...
+go test ./...           # compila aplicaciones de prueba; con -short las salta
+go test ./gen -update   # reescribe los .golden y los generados de examples/basic
+```
+
+CI corre las tres primeras en cada push a `main` y en cada pull request.
+Después de `-update`, revisa el `git diff`: cada cambio tiene que ser
+intencional. Cómo está organizado el repositorio, cómo se agrega un fixture o
+un código de diagnóstico y las demás reglas están en [AGENTS.md](AGENTS.md).
 
 ## Licencia
 
