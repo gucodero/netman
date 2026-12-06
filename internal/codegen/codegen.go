@@ -11,6 +11,7 @@ import (
 	"go/scanner"
 	"go/types"
 	nethttp "net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,13 +19,51 @@ import (
 	"github.com/gucodero/netman/internal/analysis"
 )
 
-// locals are the names of the variables of the generated code, which an
-// import must not take.
-var locals = []string{"w", "r", "s", "in", "out", "err", "c", "q", "v", "vs", "x", "b", "n", "f", "errs", "mux", "code", "ck"}
+// locals are the names that the functions of the generated code declare,
+// which an import must not take: a variable with the name of a package
+// hides it. Those that end in a number are in numbered. A test of gen fails
+// when a generated file declares one that is not here.
+var locals = []string{"w", "r", "s", "in", "out", "err", "c", "q", "v", "vs", "x", "b", "n", "f", "errs", "mux", "code", "ck", "cfg", "h"}
+
+// clientLocals are those of netman_gen_test.go, besides locals.
+var clientLocals = []string{"req", "rec", "path", "p", "k", "T"}
+
+// numbered matches the variables that the generated code numbers: the
+// modules of NetmanConfig (p0), the middlewares (mw0) and the guards (g0).
+var numbered = regexp.MustCompile(`^(p|mw|g)[0-9]+$`)
+
+// IsLocal reports whether a function of netman_gen.go or, with client, of
+// netman_gen_test.go may declare name: the names that no import takes.
+func IsLocal(name string, client bool) bool {
+	return slices.Contains(locals, name) || numbered.MatchString(name) || client && slices.Contains(clientLocals, name)
+}
+
+// Error is a failure to generate a file. It is a bug in netman, not a
+// problem in the application: gen reports it as NT901.
+type Error struct {
+	// File is the name of the file that was being generated.
+	File string
+	// Line and Column are where go/format rejects the source, which is not
+	// written anywhere; 0 for another failure.
+	Line, Column int
+	Message      string
+	// Details are the lines of the source around that position, to see
+	// what the template wrote.
+	Details []string
+}
+
+func (e *Error) Error() string {
+	at := e.File
+	if e.Line > 0 {
+		at += fmt.Sprintf(":%d:%d", e.Line, e.Column)
+	}
+	return strings.Join(append([]string{"netman: " + at + ": " + e.Message}, e.Details...), "\n\t")
+}
 
 // Generate returns the source of netman_gen.go for prog. reserved are the
 // names that the tests of the output package declare, which are compiled
-// with it: like those of the package, no import takes them.
+// with it: like those of the package, no import takes them. The error is an
+// *Error.
 func Generate(prog *analysis.Program, spec []byte, reserved []string) ([]byte, error) {
 	g := newGenerator(prog, locals, reserved)
 	g.serve()
@@ -36,12 +75,21 @@ func Generate(prog *analysis.Program, spec []byte, reserved []string) ([]byte, e
 	if prog.API.OpenAPI != "" {
 		g.openapi(spec)
 	}
+	return g.source(analysis.Filename)
+}
+
+// source returns the file name with what g wrote: the header, the package
+// clause, the imports and the declarations, formatted.
+func (g *generator) source(name string) ([]byte, error) {
+	if g.err != nil {
+		return nil, &Error{File: name, Message: g.err.Error()}
+	}
 	var src bytes.Buffer
 	src.WriteString(analysis.Header + "\n\n")
-	fmt.Fprintf(&src, "package %s\n\n", prog.Out.Name())
+	fmt.Fprintf(&src, "package %s\n\n", g.prog.Out.Name())
 	g.writeImports(&src)
 	src.Write(g.buf.Bytes())
-	return formatted(analysis.Filename, src.Bytes())
+	return formatted(name, src.Bytes())
 }
 
 // formatted formats the source of the generated file name. A failure is a
@@ -52,20 +100,21 @@ func formatted(name string, src []byte) ([]byte, error) {
 	if err == nil {
 		return out, nil
 	}
-	msg := fmt.Sprintf("netman: formatting the generated %s: %v", name, err)
+	e := &Error{File: name, Message: "netman generated code that cannot be formatted: " + err.Error()}
 	var list scanner.ErrorList
 	if errors.As(err, &list) && len(list) > 0 {
+		e.Line, e.Column = list[0].Pos.Line, list[0].Pos.Column
+		e.Message = "netman generated code that cannot be formatted: " + list[0].Msg
 		lines := strings.Split(strings.TrimSuffix(string(src), "\n"), "\n")
-		at := list[0].Pos.Line
-		for n := max(at-excerptLines, 1); n <= min(at+excerptLines, len(lines)); n++ {
+		for n := max(e.Line-excerptLines, 1); n <= min(e.Line+excerptLines, len(lines)); n++ {
 			mark := " "
-			if n == at {
+			if n == e.Line {
 				mark = ">"
 			}
-			msg += fmt.Sprintf("\n\t%s %4d\t%s", mark, n, lines[n-1])
+			e.Details = append(e.Details, fmt.Sprintf("%s %4d\t%s", mark, n, lines[n-1]))
 		}
 	}
-	return nil, errors.New(msg + "\n\tthis is a bug in netman; please report it at https://github.com/gucodero/netman/issues")
+	return nil, e
 }
 
 // excerptLines are the lines of the source that an error of formatted shows
@@ -101,6 +150,18 @@ type generator struct {
 	usesText bool
 	names    map[string]string // path → local name
 	taken    map[string]bool
+	// err is the first failure of a template: a value of the analysis that
+	// it does not handle. source returns it instead of the file.
+	err error
+}
+
+// failf records that a template cannot write what the analysis gave it,
+// which is a bug in netman: generating half of it would compile, and serve
+// a request read wrong.
+func (g *generator) failf(format string, args ...any) {
+	if g.err == nil {
+		g.err = fmt.Errorf("netman could not generate the code: "+format, args...)
+	}
 }
 
 // newGenerator returns a generator whose imports do not take the names of
@@ -120,6 +181,9 @@ func (g *generator) printf(format string, args ...any) { fmt.Fprintf(&g.buf, for
 func (g *generator) pkg(path, name string) string {
 	if n, ok := g.names[path]; ok {
 		return n
+	}
+	if numbered.MatchString(name) {
+		name += "pkg" // p0 with another number is still one of numbered
 	}
 	local := name
 	for i := 2; g.taken[local]; i++ {
@@ -304,7 +368,11 @@ func (g *generator) object(obj types.Object) string {
 	return g.pkg(obj.Pkg().Path(), obj.Pkg().Name()) + "." + obj.Name()
 }
 
-// access is the expression that gets a module.
+// access is the expression that gets a module. newmanInstance.<method>(),
+// s.<method>() on the scope of newmanBeginScope, and the newmanStart and
+// newmanClose of serve, are what newman documents of its generated code
+// (Program and Module.Method in its gen/describe.go): the versions of
+// newman that an application may use keep them.
 func access(a analysis.Access) string {
 	if a.InScope {
 		return "s." + a.Method + "()"
@@ -416,6 +484,8 @@ func (g *generator) params(r *analysis.Route) {
 			g.printf("if ck, err := r.Cookie(%q); err == nil {\nv := ck.Value\n", p.Key)
 			g.parse(target, p, "v")
 			g.printf("}\n")
+		default:
+			g.failf("the field %s is read from %q, and params of internal/codegen has no case for it", p.Name, p.In)
 		}
 	}
 }
@@ -454,6 +524,8 @@ func (g *generator) parse(target string, p analysis.Param, v string) {
 	case analysis.Float:
 		strconv := g.pkg("strconv", "strconv")
 		g.printf("f, err := %s.ParseFloat(%s, %d)\nif err != nil {\n%s\n}\n%s = %s\n", strconv, v, p.Bits, bad("must be a number"), target, conv("f"))
+	default:
+		g.failf("the field %s has the kind %d, and parse of internal/codegen has no case for it", p.Name, p.Kind)
 	}
 }
 

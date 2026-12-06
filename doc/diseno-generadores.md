@@ -219,6 +219,9 @@ regla por regla, está en el [README](../README.md#openapi).
   `info` sale del comentario del paquete de `main` (`//netman:title`,
   `//netman:version` y su texto), y `//netman:openapi` lo sirve desde una
   constante de `netman_gen.go`, sin `go:embed`, para no depender del overlay.
+  JSON no tiene dónde poner la cabecera `Code generated` de los archivos Go:
+  el documento lleva `"x-generator": "netman"` en la raíz, y netman solo
+  reemplaza o borra un `openapi.json` con esa marca (NT009 si encuentra otro).
 - **`netman generate`** es también el comando sin subcomando:
   `netman [flags] ./...`.
 - **`netman dev` corre la cadena entera o nada:** el plan no decía cómo

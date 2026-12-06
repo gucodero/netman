@@ -37,6 +37,9 @@ func goBlocks(md string) []string {
 // testdata/agents declares the types that the examples name, and a
 // signature without a body gets one.
 func TestAgentsExamples(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the generators on the examples")
+	}
 	tmpl, err := template.ParseFS(templates, "template/AGENTS.md.tmpl")
 	if err != nil {
 		t.Fatal(err)

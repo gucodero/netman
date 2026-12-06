@@ -20,8 +20,21 @@ pull request.
 `TestRun` (`internal/dev`) y `TestGenerate` (`cmd/netman`) corren `netman init`
 en un directorio temporal, con el netman de este repositorio y el newman y el
 tagman de `go.mod` (`internal/testmod`), y bajan módulos si no están en la
-caché. `go test -short ./...` salta esas tres; los fixtures de `gen` se
-compilan igual.
+caché.
+
+`go test -short ./...` tarda segundos, porque salta todo lo que corre los
+generadores (cada corrida carga los paquetes de una aplicación varias veces
+con el comando `go`) o compila una aplicación: en `gen`, las pruebas que
+empiezan con `slow(t)`, que son las que llaman a `Run` o a `verify`, casi
+todas; `TestCheckJSON`, `TestInspect`, `TestDiagnosticsText` y `TestGenerate`
+(`cmd/netman`); `TestAgentsExamples` y `TestInit` (`internal/project`); y
+`TestRun` (`internal/dev`). Quedan el runtime, las pruebas unitarias de
+`internal/...` y las que atan el README al código: es el ciclo rápido para
+el runtime y para las funciones puras, y una prueba nueva que corra los
+generadores se salta igual con `-short`. Un cambio del análisis o de las
+plantillas se prueba mientras tanto con un fixture,
+`go test ./gen -run 'TestDiagnostics/requests$'` o `-run TestParams`, que
+tarda un par de segundos, y con la suite entera antes de terminar.
 
 ## Cómo está organizado
 
@@ -65,9 +78,12 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   descubre nadie: necesita su prueba en el paquete `gen` (`gen/gen_test.go` o
   `gen/analysis_test.go`), `func TestX(t *testing.T) { runFixture(t, "x") }`,
   que genera el código en memoria y corre los tests del fixture con él.
-- Los fixtures comparten `gen/testdata/newman.yaml`, salvo los que traen el
-  suyo. Tocarlo cambia los golden de casi todos: sus advertencias NM603 están
-  en ellos.
+- Los fixtures comparten `gen/testdata/newman.yaml`, que solo tiene la regla
+  `*Controller`; el que declara otros módulos (guards, middlewares) trae su
+  `newman.yaml`. Una regla que no encuentra tipos es un aviso NM603 de newman
+  en el golden: hoy lo tienen los tres fixtures sin controllers (`hasapp`,
+  `noroutes` y `scopeparams`), y ahí prueba que netman deja pasar los avisos
+  de newman. Una regla más en el archivo compartido lo metería en casi todos.
 - `TestStub` compara `codegen.Stub` con el `netman_gen.go` generado: lo que
   el archivo real declare aparte de las rutas, el stub también lo declara.
 - `TestAgentsExamples` (`internal/project`) genera los bloques de Go del
@@ -98,10 +114,41 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   `diagnostics.golden` de `gen/testdata` lo trae. El que no puede tener
   fixture se anota con su motivo en `noFixture`
   (`internal/diag/codes_test.go`); hoy son NT001, NT002, NT008 y NT901.
-- `internal/diag/diag.go` es el mismo archivo que el de tagman, con `netman`
-  y `NT` en lugar de `tagman` y `TM`: un cambio ahí va en los dos.
+- `internal/diag/diag.go` salió del de tagman y newman, y tiene solo lo que
+  netman usa (`Diagnostic`, `List`, `Report` y `HasErrors`): no se mantiene
+  igual al de ellos. La forma pública, el orden y el formato de un
+  diagnóstico están en `gen/diagnostics.go` y en `sorted` (`gen/gen.go`).
 - Los diagnósticos de tagman (TMxxx) y newman (NMxxx) pasan con su código y
   su forma: netman no los traduce.
+
+## Una feature del generador, de punta a punta
+
+Una directiva o un dato nuevo de las rutas pasa por los mismos sitios. Cada
+uno con la prueba que avisa si se olvida:
+
+1. La directiva en `vocabulary` y en la pasada que la lee
+   (`internal/analysis`): `TestVocabulary` exige que el README la documente.
+   Un problema nuevo es un código nuevo, con su fixture y su fila en la tabla
+   del README (ver «Diagnósticos»).
+2. El dato en `analysis.Route` o `analysis.Program`, y lo que hacen con él las
+   plantillas de `internal/codegen` (`netman_gen.go` y el cliente). La rama
+   nueva necesita un fixture que se ejecute. Si el archivo declara algo más
+   aparte de las rutas, `TestStub` pide lo mismo en el stub; si una función
+   generada declara una variable nueva, `checkLocals` pide su nombre en
+   `locals`; un `Kind` o una fuente de parámetro que una plantilla no conoce
+   falla la generación con NT901.
+3. `internal/openapi`, si cambia la descripción de la API: el diff de
+   `gen/testdata/openapi/openapi.golden`.
+4. `gen/describe.go`, para que `-inspect` lo muestre: `describe` copia campo
+   por campo. `TestDescribe` falla si un campo de `gen.Program` queda vacío en
+   el ejemplo, y `TestJSONShape` (`cmd/netman`) si cambia la forma del JSON;
+   el README dice cuándo eso pide subir `version`. Un dato que está en el
+   análisis y nadie agregó a `gen.Route` no lo avisa ninguna prueba.
+5. `examples/basic` usa la feature, y `go test ./gen -update` regenera sus
+   archivos (`TestExamplesUpToDate`).
+6. El README, el `AGENTS.md.tmpl` (`TestAgentsExamples` genera sus bloques de
+   Go) y, si se aparta del diseño, `doc/diseno-generadores.md`. Fuera de las
+   tablas atadas a una prueba, el texto no tiene red: se revisa a mano.
 
 ## Reglas
 

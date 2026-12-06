@@ -17,4 +17,3 @@ main.go:64:1: netman: //netman:prefix goes in the doc comment of the type of a c
 main.go:65:1: netman: //netman:openapi goes in the doc comment of the package of main (NT101)
 main.go:66:1: netman: unknown directive //netman:nothing; netman has get, post, put, patch, delete, status, use, prefix, title, version and openapi (NT101)
 main.go:71:1: netman: unknown directive //netman:; netman has get, post, put, patch, delete, status, use, prefix, title, version and openapi (NT101)
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)

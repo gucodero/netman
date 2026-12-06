@@ -1,4 +1,3 @@
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
 main.go:14:2: netman: field Name has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
 main.go:18:2: netman: field Name has several sources; a field is read from one place (NT201)
 main.go:22:2: netman: field ID has path:"key", and route GET /c/{id} has no {key} (NT202)

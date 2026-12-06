@@ -1,3 +1,2 @@
 ../newman.yaml:3:5: newman: warning: rule structs: "*Controller" of newman.yaml matches no type of the scanned packages (NM603)
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
 netman: warning: no method has a //netman:get, post, put, patch or delete directive; serve() answers 404 to every request (NT006)

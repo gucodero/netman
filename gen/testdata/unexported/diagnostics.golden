@@ -1,4 +1,3 @@
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
 items/items.go:12:27: netman: the type items.getIn of handler Get is not exported: netman_gen.go cannot name it from package main (NT205)
 items/items.go:15:27: netman: handler hidden must be exported: netman_gen.go calls it from package main (NT205)
 items/items.go:19:2: netman: field name must be exported: netman_gen.go sets it from package main (NT205)

@@ -1,4 +1,3 @@
 main.go:28:19: netman: parameter s of NetmanConfig: *Settings is not a module of newman (NT007)
 	its parameters are modules of newman, as a constructor's are: declare a constructor such as NewSettingsSingleton, or a rule in newman.yaml
 main.go:28:32: netman: parameter p of NetmanConfig: *PerRequest is scoped, but the server is configured once, before the first request (NT007)
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)

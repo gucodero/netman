@@ -10,4 +10,3 @@ main.go:32:17: netman: controller *Plain is not a module of newman (NT105)
 	add a rule to newman.yaml, such as: structs: "*Controller", lifetime: auto
 main.go:38:19: netman: the controller of F must be a struct (NT104)
 	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
