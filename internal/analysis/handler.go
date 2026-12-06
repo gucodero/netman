@@ -193,13 +193,13 @@ func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bo
 		return false
 	}
 	params, results := sig.Params(), sig.Results()
-	if params.Len() != 2 || params.At(0).Type().String() != "context.Context" {
+	if params.Len() != 2 || !isNamed(params.At(0).Type(), "context", "Context") {
 		return bad("handler %s must take (ctx context.Context, in In)", fn.Name())
 	}
 	if _, isStruct := params.At(1).Type().Underlying().(*types.Struct); !isStruct || sig.Variadic() {
 		return bad("the request of %s must be a struct, not %s", fn.Name(), types.TypeString(params.At(1).Type(), types.RelativeTo(pkg.Types)))
 	}
-	if results.Len() != 2 || !types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type()) {
+	if results.Len() != 2 || !isError(results.At(1).Type()) {
 		return bad("handler %s must return (Out, error)", fn.Name())
 	}
 	r.In, r.Out = params.At(1).Type(), results.At(0).Type()
@@ -214,7 +214,7 @@ func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bo
 		a.diags.Report(diag.BadStatus, r.Pos, "a 204 response has no body: %s must return (struct{}, error)", fn.Name())
 		ok = false
 	}
-	m, found := a.modules[types.TypeString(sig.Recv().Type(), nil)]
+	m, found := a.modules[moduleKey(sig.Recv().Type())]
 	if !found {
 		a.diags.Report(diag.NotModule, r.Pos, "controller %s is not a module of newman", types.TypeString(sig.Recv().Type(), types.RelativeTo(a.out.Types))).
 			Details = []string{`add a rule to newman.yaml, such as: structs: "*Controller", lifetime: auto`}
@@ -409,8 +409,7 @@ func hasMethod(t types.Type, name string, params int, pointerOnly bool) bool {
 		return false
 	}
 	sig := sel.Type().(*types.Signature)
-	return sig.Params().Len() == params && sig.Results().Len() == 1 &&
-		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("error").Type())
+	return sig.Params().Len() == params && sig.Results().Len() == 1 && isError(sig.Results().At(0).Type())
 }
 
 // MarshalMethod says how t writes itself with the method name of a
@@ -432,7 +431,7 @@ func MarshalMethod(t types.Type, name string) string {
 		sig := sel.Type().(*types.Signature)
 		if sig.Params().Len() != 0 || sig.Results().Len() != 2 ||
 			!types.Identical(sig.Results().At(0).Type(), types.NewSlice(types.Typ[types.Byte])) ||
-			!types.Identical(sig.Results().At(1).Type(), types.Universe.Lookup("error").Type()) {
+			!isError(sig.Results().At(1).Type()) {
 			return ""
 		}
 		return on
@@ -576,7 +575,7 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 		return nil, &Middleware{Name: name, Func: obj}, true
 	case *types.TypeName:
 		for _, t := range []types.Type{types.NewPointer(obj.Type()), obj.Type()} {
-			m, found := a.modules[types.TypeString(t, nil)]
+			m, found := a.modules[moduleKey(t)]
 			if !found {
 				continue
 			}
@@ -619,24 +618,30 @@ func wraps(t types.Type) bool {
 		isHandler(sig.Params().At(0).Type()) && isHandler(sig.Results().At(0).Type())
 }
 
-func isHandler(t types.Type) bool { return types.TypeString(t, nil) == "net/http.Handler" }
+func isHandler(t types.Type) bool { return isNamed(t, "net/http", "Handler") }
 
-// hasWrap reports whether t implements netman.Wrapper.
+// hasWrap reports whether t has the method of netman.Wrapper. It checks the
+// shape, Wrap(http.Handler) http.Handler, not the interface: the package
+// of t may not import netman, and the generated code calls Wrap on t.
 func hasWrap(t types.Type) bool {
 	sel := types.NewMethodSet(t).Lookup(nil, "Wrap")
 	return sel != nil && wraps(sel.Type())
 }
 
-// allows reports whether t implements netman.Guard.
+// allows reports whether t has the method of netman.Guard. As hasWrap, it
+// checks the shape, Allow(context.Context, *http.Request) error.
 func allows(t types.Type) bool {
 	sel := types.NewMethodSet(t).Lookup(nil, "Allow")
 	if sel == nil {
 		return false
 	}
 	sig := sel.Type().(*types.Signature)
-	return sig.Params().Len() == 2 && sig.Params().At(0).Type().String() == "context.Context" &&
-		sig.Params().At(1).Type().String() == "*net/http.Request" && sig.Results().Len() == 1 &&
-		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("error").Type())
+	if sig.Params().Len() != 2 || sig.Results().Len() != 1 {
+		return false
+	}
+	req, isPtr := types.Unalias(sig.Params().At(1).Type()).(*types.Pointer)
+	return isNamed(sig.Params().At(0).Type(), "context", "Context") &&
+		isPtr && isNamed(req.Elem(), "net/http", "Request") && isError(sig.Results().At(0).Type())
 }
 
 // nameFuncs gives each route a unique name for its generated functions.

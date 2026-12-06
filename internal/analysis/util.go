@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"go/token"
+	"go/types"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -64,4 +65,26 @@ func TagsFlag(dir string, tags []string) string {
 		}
 	}
 	return "-tags=" + strings.Join(all, ",")
+}
+
+// runtimePath is the import path of the runtime of netman, where the types
+// that an application names are: netman.Config.
+const runtimePath = "github.com/gucodero/netman"
+
+// isNamed reports whether t is the type name of the package with the
+// import path pkg, as context.Context is Context of context. It is the one
+// way to recognize a type that netman knows by name, and it sees through
+// aliases, as the compiler does and as types.Identical does for error.
+func isNamed(t types.Type, pkg, name string) bool {
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	return obj.Name() == name && obj.Pkg() != nil && obj.Pkg().Path() == pkg
+}
+
+// isError reports whether t is error.
+func isError(t types.Type) bool {
+	return types.Identical(t, types.Universe.Lookup("error").Type())
 }

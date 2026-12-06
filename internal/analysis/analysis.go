@@ -307,17 +307,30 @@ type typeUse struct {
 	middlewares []Middleware
 }
 
+// kindInput is the Kind of the modules that are the parameters of
+// NewmanScope. newman writes its kinds as strings and exports no constants
+// for them.
+const kindInput = "input"
+
 // modules indexes the modules of newman that the output package can get
-// without arguments, by type.
+// without arguments, by type: the key is the Type of the module, which
+// moduleKey writes for a type of go/types.
 func modules(p *newman.Program) map[string]newman.Module {
 	out := make(map[string]newman.Module)
 	for _, m := range p.Modules {
-		if m.Name == "" && m.Method != "" && len(m.Args) == 0 && m.Kind != "input" {
+		if m.Name == "" && m.Method != "" && len(m.Args) == 0 && m.Kind != kindInput {
 			out[m.Type] = m
 		}
 	}
 	return out
 }
+
+// moduleKey writes t as newman writes the Type of a module, the only name
+// that its program gives it: types.TypeString without a qualifier, and
+// with the aliases as the code writes them. So netman does not look
+// through an alias here: newman may know the module by either name, the
+// one that its constructor returns.
+func moduleKey(t types.Type) string { return types.TypeString(t, nil) }
 
 // outPackage finds the package of NewmanScope, where newman wrote
 // newman_gen.go.
@@ -341,6 +354,8 @@ func (a *analyzer) checkProgram() {
 	if app := p.Application; app != nil {
 		a.diags.Report(diag.HasApplication, pos(app.Position), "a netman application has no NewmanApplication: generated serve() is its entry point; call it from main as os.Exit(serve())")
 	}
+	// A parameter of NewmanScope is always a module, an input, and newman
+	// writes its type without aliases: these are its words, not go/types'.
 	var got []string
 	for _, d := range p.Scope.Params {
 		got = append(got, p.Modules[*d.Module].Type)
@@ -414,8 +429,7 @@ func (a *analyzer) config() *ServerConfig {
 	}
 	sig := fn.Type().(*types.Signature)
 	res := sig.Results()
-	isConfig := func(t types.Type) bool { return types.TypeString(t, nil) == "github.com/gucodero/netman.Config" }
-	isError := func(t types.Type) bool { return types.Identical(t, types.Universe.Lookup("error").Type()) }
+	isConfig := func(t types.Type) bool { return isNamed(t, runtimePath, "Config") }
 	switch {
 	case sig.TypeParams().Len() > 0 || sig.Variadic():
 		a.diags.Report(diag.BadConfig, at, "NetmanConfig cannot be generic or variadic; declare %s", want)
@@ -428,7 +442,7 @@ func (a *analyzer) config() *ServerConfig {
 	ok = true
 	for i := range sig.Params().Len() {
 		p := sig.Params().At(i)
-		t := types.TypeString(p.Type(), nil)
+		t := moduleKey(p.Type())
 		m, found := a.modules[t]
 		switch {
 		case !found:

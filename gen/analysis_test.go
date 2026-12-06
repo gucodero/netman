@@ -16,6 +16,11 @@ func TestNames(t *testing.T) { runFixture(t, "names") }
 // its Body does, and one with a parameter whose json tag renames it.
 func TestBodyValidate(t *testing.T) { runFixture(t, "bodyvalidate") }
 
+// TestAliases runs a fixture that names context.Context, *http.Request,
+// http.Handler and netman.Config by aliases, in a handler, a guard, a
+// middleware and NetmanConfig.
+func TestAliases(t *testing.T) { runFixture(t, "aliases") }
+
 // TestOverlayDiagnostics adds one file, in memory, to the fixture noroutes,
 // for the problems that do not fit in a fixture: a package has one
 // NetmanConfig, and code that does not compile cannot be in the tree.
