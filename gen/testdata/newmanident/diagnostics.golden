@@ -1,0 +1,6 @@
+main.go:16:13: tagman: undefined: newmanStart (TM001)
+	netman runs tagman without the files of newman, which may be stale: outside its tests, the code of the application cannot use newmanStart yet
+	this is a limit of netman; see https://github.com/gucodero/netman/blob/main/README.md#límites-de-v01
+main.go:25:12: tagman: undefined: newmanClose (TM001)
+	netman runs tagman without the files of newman, which may be stale: outside its tests, the code of the application cannot use newmanClose yet
+	this is a limit of netman; see https://github.com/gucodero/netman/blob/main/README.md#límites-de-v01

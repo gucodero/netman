@@ -409,8 +409,9 @@ menos `required`) no rechazan `null`. Una regla de un tagman más nuevo, que
 netman todavía no conoce, sale en `x-tagman-rules` como una propia.
 
 Una app de netman no declara `NewmanApplication` (NT004): su entrada es
-`serve()`. Los identificadores `serve` y los que empiezan con `netman` están
-reservados en el paquete de `main`.
+`serve()`. Los identificadores `serve`, `newNetmanClient` y los que empiezan
+con `netman` están reservados en el paquete de `main`, también en sus pruebas
+(NT005).
 
 ### CLI
 
@@ -428,6 +429,12 @@ netman [generate] [flags] [packages]
   -explain NT201
               muestra qué significa un código de netman y termina
 ```
+
+Sin paquetes, `netman` analiza solo `.`, el paquete del directorio actual,
+como el comando `go`; `netman dev` y `netman init` usan `./...`. Si un paquete
+del módulo que los analizados importan tiene directivas `//netman` y quedó
+fuera de los patrones, netman no genera nada y lo dice (NT008): sus rutas se
+perderían.
 
 Los diagnósticos de tagman (TMxxx) y newman (NMxxx) salen con su código, en la
 misma lista y con la misma forma JSON que los de netman. Un archivo generado
@@ -453,6 +460,13 @@ err = res.Write()      // o res.Check(), como -check
 - netman corre desde el directorio del paquete de `main`, como hace
   `//go:generate`: en la primera generación, ahí declara `serve` para que
   `main` compile antes de que exista `netman_gen.go`.
+- Fuera de las pruebas, el código de la aplicación no puede usar los
+  identificadores de `newman_gen.go` (`newmanStart`, `newmanClose`,
+  `newmanInstance`...), por ejemplo en un subcomando de `main` que quiera los
+  módulos sin el servidor: netman le pasa la aplicación a tagman sin los
+  archivos de newman, que pueden haber quedado viejos, y tagman informa
+  `undefined: newmanStart` (TM001). Las pruebas sí pueden, como
+  `newmanReplace(t)`.
 
 ## Diagnósticos
 
@@ -472,6 +486,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT005 | El paquete de salida declara un identificador reservado para netman |
 | NT006 | Ningún método tiene una directiva de ruta |
 | NT007 | NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error) |
+| NT008 | Un paquete con directivas //netman que los analizados importan quedó fuera de los patrones |
 | NT101 | Directiva //netman mal escrita o fuera de lugar |
 | NT102 | Ruta inválida |
 | NT103 | Dos rutas coinciden con las mismas peticiones |
