@@ -51,7 +51,7 @@ func golden(t *testing.T, path, got string) {
 // TestDiagnostics runs netman on one fixture per kind of problem and
 // compares its diagnostics with diagnostics.golden.
 func TestDiagnostics(t *testing.T) {
-	for _, name := range []string{"scopeparams", "hasapp", "reserved", "noroutes", "directives", "routes", "handlers", "requests", "guards", "middlewares", "typeuse", "configsig", "configparams", "apidoc", "prefix", "unexported"} {
+	for _, name := range []string{"scopeparams", "hasapp", "reserved", "noroutes", "directives", "routes", "handlers", "requests", "guards", "middlewares", "typeuse", "configsig", "configparams", "apidoc", "prefix", "unexported", "newmanident"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			dir := fixture(name)
@@ -624,5 +624,51 @@ func TestGeneratorContract(t *testing.T) {
 		if !regexp.MustCompile(`\bInternal\s+Code = "` + code + `"`).Match(src) {
 			t.Errorf("%s does not declare Internal as %s: verify would report a code that it does not document", codes, code)
 		}
+	}
+}
+
+// TestNewmanIdentUpToDate pins the limit of the fixture newmanident where
+// it surprises: with the files of newman on disk and up to date, the code
+// of the application still cannot use what they declare, since tagman runs
+// without them. It goes when tagman tolerates those identifiers.
+func TestNewmanIdentUpToDate(t *testing.T) {
+	dir, _ := filepath.Abs(filepath.Join("..", "examples", "basic"))
+	main := filepath.Join(dir, "main.go")
+	src, err := os.ReadFile(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, Overlay: map[string][]byte{
+		main: append(src, "\nvar _ = newmanInstance\n"...),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.OK() || len(res.Diagnostics) != 1 {
+		t.Fatalf("want one error of tagman, got:\n%s", res.Diagnostics.Format(dir))
+	}
+	d := res.Diagnostics[0]
+	if d.Code != "TM001" || d.Message != "undefined: newmanInstance" || d.File != main || len(d.Details) != 2 ||
+		!strings.Contains(d.Details[0], "cannot use newmanInstance yet") || !strings.Contains(d.Details[1], limitsURL) {
+		t.Errorf("got:\n%s", res.Diagnostics.Format(dir))
+	}
+}
+
+// TestLimitsURL checks that the address of the limits, which a diagnostic
+// gives, is a heading of the README.
+func TestLimitsURL(t *testing.T) {
+	readme, err := os.ReadFile(filepath.Join("..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, anchor, _ := strings.Cut(limitsURL, "#")
+	found := false
+	for line := range strings.Lines(string(readme)) {
+		title, ok := strings.CutPrefix(strings.TrimSpace(line), "### ")
+		// The anchor of GitHub: lower case, spaces as hyphens, no dots.
+		found = found || ok && strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(title), " ", "-"), ".", "") == anchor
+	}
+	if !found {
+		t.Errorf("the README has no heading for %s", limitsURL)
 	}
 }

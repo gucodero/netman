@@ -435,6 +435,13 @@ err = res.Write()      // o res.Check(), como -check
 - netman corre desde el directorio del paquete de `main`, como hace
   `//go:generate`: en la primera generación, ahí declara `serve` para que
   `main` compile antes de que exista `netman_gen.go`.
+- Fuera de las pruebas, el código de la aplicación no puede usar los
+  identificadores de `newman_gen.go` (`newmanStart`, `newmanClose`,
+  `newmanInstance`...), por ejemplo en un subcomando de `main` que quiera los
+  módulos sin el servidor: netman le pasa la aplicación a tagman sin los
+  archivos de newman, que pueden haber quedado viejos, y tagman informa
+  `undefined: newmanStart` (TM001). Las pruebas sí pueden, como
+  `newmanReplace(t)`.
 
 ## Diagnósticos
 

@@ -21,6 +21,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -123,7 +124,7 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	}
 	diags := fromTagman(tres.Diagnostics)
 	if !tres.OK() {
-		return failed(diags), nil
+		return failed(explainNewman(diags)), nil
 	}
 	tagmanOverlay := tres.Overlay()
 
@@ -203,6 +204,27 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	res.Diagnostics = sorted(diags)
 	return res, nil
 }
+
+// undefinedNewman matches the error of the compiler for an identifier that
+// newman_gen.go declares.
+var undefinedNewman = regexp.MustCompile(`^undefined: (newman[A-Z]\w*)$`)
+
+// explainNewman adds, to the errors of tagman about identifiers of newman,
+// why they are undefined: tagman loads the application without the files
+// of newman, and does not tolerate what they declare as newman does.
+func explainNewman(diags Diagnostics) Diagnostics {
+	for i, d := range diags {
+		if m := undefinedNewman.FindStringSubmatch(d.Message); m != nil && strings.HasPrefix(d.Code, "TM") {
+			diags[i].Details = append(slices.Clone(d.Details),
+				"netman runs tagman without the files of newman, which may be stale: outside its tests, the code of the application cannot use "+m[1]+" yet",
+				"this is a limit of netman; see "+limitsURL)
+		}
+	}
+	return diags
+}
+
+// limitsURL is where the README lists the limits of netman.
+const limitsURL = "https://github.com/gucodero/netman/blob/main/README.md#límites-de-v01"
 
 func failed(diags Diagnostics) *Result { return &Result{Diagnostics: sorted(diags)} }
 
