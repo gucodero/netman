@@ -23,6 +23,7 @@ const (
 	NoRoutes       Code = "NT006"
 	BadConfig      Code = "NT007"
 	NotAnalyzed    Code = "NT008"
+	ForeignSpec    Code = "NT009"
 	BadDirective   Code = "NT101"
 	BadRoute       Code = "NT102"
 	RouteConflict  Code = "NT103"
@@ -62,6 +63,7 @@ var registry = []Info{
 	{NoRoutes, Warning, "Ningún método tiene una directiva de ruta"},
 	{BadConfig, Error, "NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error)"},
 	{NotAnalyzed, Warning, "Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven"},
+	{ForeignSpec, Error, "Donde va openapi.json hay un archivo que netman no generó"},
 	{BadDirective, Error, "Directiva //netman mal escrita o fuera de lugar"},
 	{BadRoute, Error, "Ruta inválida"},
 	{RouteConflict, Error, "Dos rutas coinciden con las mismas peticiones"},

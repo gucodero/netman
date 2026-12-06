@@ -60,6 +60,7 @@ func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, error) {
 		"info":       info(prog.API),
 		"paths":      paths,
 		"components": object{"schemas": g.schemas},
+		generatorKey: generatorName,
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

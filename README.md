@@ -353,6 +353,14 @@ Al ser un `_test.go`, `httptest` no llega al binario.
 `openapi.json` describe la API en OpenAPI 3.1 y se versiona en el repo:
 `netman -check` en CI falla si quedó desactualizado.
 
+El archivo es de netman, y lo dice su marca: `"x-generator": "netman"` en la
+raíz del documento. netman solo reemplaza o borra un `openapi.json` que la
+tiene. Si donde va el suyo, junto a `NewmanScope`, hay un `openapi.json` sin
+la marca, es de la aplicación: netman no genera nada y lo informa (NT009),
+para que lo muevas o le cambies el nombre. El `openapi.json` que escribió
+netman v0.3.0 o anterior no tiene marca: netman lo reconoce porque está junto
+a un `netman_gen.go` generado, y la primera generación se la pone.
+
 El comentario del paquete de `main` da `info`: su texto es la descripción, y
 las directivas dan el título, la versión y, si se quiere, la ruta en la que
 se sirve el archivo:
@@ -526,6 +534,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT006 | Ningún método tiene una directiva de ruta |
 | NT007 | NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error) |
 | NT008 | Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven |
+| NT009 | Donde va openapi.json hay un archivo que netman no generó |
 | NT101 | Directiva //netman mal escrita o fuera de lugar |
 | NT102 | Ruta inválida |
 | NT103 | Dos rutas coinciden con las mismas peticiones |

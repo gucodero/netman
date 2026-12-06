@@ -1618,5 +1618,6 @@
         ]
       }
     }
-  }
+  },
+  "x-generator": "netman"
 }
