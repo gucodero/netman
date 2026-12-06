@@ -1,0 +1,3 @@
+../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
+main.go:22:2: newman: no provider for *main.Missing, required by parameter missing of main.NewItemsController (NM401)
+	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns *main.Missing, or make it a module with a rule of newman.yaml

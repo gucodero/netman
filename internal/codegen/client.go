@@ -3,7 +3,6 @@ package codegen
 import (
 	"bytes"
 	"fmt"
-	"go/format"
 	"go/types"
 	"regexp"
 	"strconv"
@@ -16,15 +15,10 @@ import (
 const TestFilename = "netman_gen_test.go"
 
 // GenerateClient returns the source of netman_gen_test.go: netmanClient,
-// with a method per route that calls it in memory.
-func GenerateClient(prog *analysis.Program) ([]byte, error) {
-	g := &generator{prog: prog, names: make(map[string]string), taken: make(map[string]bool)}
-	for _, n := range append(locals, "req", "rec", "body", "path", "p", "e") {
-		g.taken[n] = true
-	}
-	for _, n := range prog.Out.Scope().Names() {
-		g.taken[n] = true
-	}
+// with a method per route that calls it in memory. reserved are the names
+// that the tests of the output package declare, as in Generate.
+func GenerateClient(prog *analysis.Program, reserved []string) ([]byte, error) {
+	g := newGenerator(prog, locals, []string{"req", "rec", "body", "path", "p", "e"}, reserved)
 	g.client()
 	for _, r := range prog.Routes {
 		g.clientMethod(r)
@@ -37,11 +31,7 @@ func GenerateClient(prog *analysis.Program) ([]byte, error) {
 	fmt.Fprintf(&src, "package %s\n\n", prog.Out.Name())
 	g.writeImports(&src)
 	src.Write(g.buf.Bytes())
-	out, err := format.Source(src.Bytes())
-	if err != nil {
-		return src.Bytes(), fmt.Errorf("netman: formatting generated code: %w", err)
-	}
-	return out, nil
+	return formatted(TestFilename, src.Bytes())
 }
 
 func (g *generator) client() {
@@ -229,7 +219,7 @@ func (g *generator) text(p analysis.Param, v string) string {
 	case analysis.Float:
 		return fmt.Sprintf("%s.FormatFloat(float64(%s), 'g', -1, %d)", strconv(), v, p.Bits)
 	}
-	switch hasMarshalText(p.Elem) {
+	switch analysis.MarshalMethod(p.Elem, "MarshalText") {
 	case "value":
 		g.usesText = true
 		return "netmanText(" + v + ")"
@@ -238,18 +228,6 @@ func (g *generator) text(p analysis.Param, v string) string {
 		return "netmanText(&" + v + ")"
 	}
 	return g.pkg("fmt", "fmt") + ".Sprint(" + v + ")"
-}
-
-// hasMarshalText says whether t has MarshalText on its "value", only on a
-// "pointer", or "" if not.
-func hasMarshalText(t types.Type) string {
-	if types.NewMethodSet(t).Lookup(nil, "MarshalText") != nil {
-		return "value"
-	}
-	if types.NewMethodSet(types.NewPointer(t)).Lookup(nil, "MarshalText") != nil {
-		return "pointer"
-	}
-	return ""
 }
 
 // textHelper writes netmanText, for the parameters with MarshalText.

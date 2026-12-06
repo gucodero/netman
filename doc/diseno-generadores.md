@@ -1,8 +1,8 @@
 # Diseño: netman sobre newman y tagman
 
-> Diseño acordado el 2026-12-05. Implementado en tagman v0.2.0, newman v0.6.0 y el generador de
-> netman v0.1; los cambios respecto de este documento están en
-> [Cambios al implementar](#cambios-al-implementar).
+> Diseño acordado el 2026-12-05. Implementado en tagman v0.2.0, newman v0.6.0 y
+> netman v0.1.0; los cambios respecto de este documento, y lo que netman agregó
+> después (hasta v0.3), están en [Cambios al implementar](#cambios-al-implementar).
 
 ## Lo que necesita netman
 
@@ -157,15 +157,9 @@ En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
 
 ## 5. OpenAPI desde las reglas
 
-| Regla de tagman | JSON Schema |
-|---|---|
-| `required` | en `required` del objeto; strings con `minLength: 1`, slices con `minItems: 1` |
-| `min`, `max`, `len` | `minimum`/`maximum`, `minLength`/`maxLength` o `minItems`/`maxItems` según el tipo |
-| `gt`, `lt`, `gte`, `lte` | `exclusiveMinimum`, `exclusiveMaximum`, `minimum`, `maximum` |
-| `oneof` | `enum` |
-| `email`, `url`, `uuid`, `ip` | `format`: `email`, `uri`, `uuid`, `ipv4`/`ipv6` (`ip` → `anyOf`) |
-| `alpha`, `alphanum`, `numeric`, `lowercase`… | `pattern` |
-| regla propia | `x-tagman-rules: [{"rule": "cuit"}]` |
+Cada regla de tagman pasa a JSON Schema (`required`, cotas, `enum`, `format`,
+`pattern`), y una regla propia queda en `x-tagman-rules`. La tabla vigente,
+regla por regla, está en el [README](../README.md#openapi).
 
 ## 6. Orden de trabajo
 
@@ -202,13 +196,20 @@ En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
 - **`netman generate`** es también el comando sin subcomando:
   `netman [flags] ./...`.
 - **`netman dev` no separa por generador:** con cada cambio revisa si solo
-  cambiaron cuerpos de funciones, comparando las declaraciones sin cuerpos. En
+  cambiaron cuerpos de funciones, comparando cada archivo sin esos cuerpos. En
   ese caso no genera, salvo que la última generación haya fallado: esa queda
   pendiente y se reintenta con el siguiente cambio. Si no, corre la cadena
   entera, que tarda alrededor de un segundo. La caché de compilación de Go se encarga del resto.
 - **`netman init`** agrega netman, newman y tagman en las versiones con las que
   se compiló el netman que corre, y escribe un `AGENTS.md` en inglés, como los
   comentarios del código generado.
+- **Después de v0.1, fuera de este diseño:** v0.2.0 agregó los middlewares
+  (`//netman:use` acepta además un módulo con `Wrap` o una función
+  `func(http.Handler) http.Handler`, en una ruta o sobre el tipo del
+  controller, y `netman init` suma la regla `*Middleware` a `newman.yaml`) y
+  `NetmanConfig`, que configura el servidor con módulos de newman. v0.3.0
+  agregó `//netman:prefix` sobre el tipo del controller: con él, la ruta de
+  cada handler es relativa al prefijo.
 
 ## Decisiones tomadas
 

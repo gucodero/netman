@@ -112,10 +112,13 @@ func fromList(l diag.List) Diagnostics {
 	return out
 }
 
+// fromTagman and fromNewman copy the diagnostics field by field: a
+// conversion of the struct would stop compiling when tagman or newman add
+// a field to theirs.
 func fromTagman(ds tagman.Diagnostics) Diagnostics {
 	out := make(Diagnostics, len(ds))
 	for i, d := range ds {
-		out[i] = Diagnostic(d)
+		out[i] = Diagnostic{File: d.File, Line: d.Line, Column: d.Column, Severity: d.Severity, Code: d.Code, Message: d.Message, Details: d.Details, Doc: d.Doc}
 	}
 	return out
 }
@@ -123,7 +126,7 @@ func fromTagman(ds tagman.Diagnostics) Diagnostics {
 func fromNewman(ds newman.Diagnostics) Diagnostics {
 	out := make(Diagnostics, len(ds))
 	for i, d := range ds {
-		out[i] = Diagnostic(d)
+		out[i] = Diagnostic{File: d.File, Line: d.Line, Column: d.Column, Severity: d.Severity, Code: d.Code, Message: d.Message, Details: d.Details, Doc: d.Doc}
 	}
 	return out
 }

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -43,6 +44,11 @@ type Options struct {
 	Module string
 	// Log receives what Init does, a line per step.
 	Log io.Writer
+
+	// goCmd runs the go command in a directory, and build is the build
+	// information of this netman: the tests replace them.
+	goCmd func(ctx context.Context, dir string, args ...string) ([]byte, error)
+	build *debug.BuildInfo
 }
 
 // Files are the files that Init writes, by their path in Dir.
@@ -66,6 +72,12 @@ func Init(ctx context.Context, o Options) error {
 	if o.Log == nil {
 		o.Log = io.Discard
 	}
+	if o.goCmd == nil {
+		o.goCmd = runGo
+	}
+	if o.build == nil {
+		o.build, _ = debug.ReadBuildInfo()
+	}
 	dir, err := filepath.Abs(o.Dir)
 	if err != nil {
 		return err
@@ -82,17 +94,7 @@ func Init(ctx context.Context, o Options) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	goCmd := func(args ...string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, "go", args...)
-		cmd.Dir = dir
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			return nil, fmt.Errorf("go %s: %v\n%s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-		}
-		return out, nil
-	}
+	goCmd := func(args ...string) ([]byte, error) { return o.goCmd(ctx, dir, args...) }
 
 	// go.mod: the one there is, or a new one.
 	mod, err := readModule(dir, goCmd)
@@ -139,7 +141,7 @@ func Init(ctx context.Context, o Options) error {
 	var get []string
 	for _, m := range Modules {
 		if !mod.requires(m) {
-			get = append(get, m+"@"+version(m))
+			get = append(get, m+"@"+version(o.build, m))
 		}
 	}
 	if len(get) > 0 {
@@ -152,7 +154,7 @@ func Init(ctx context.Context, o Options) error {
 		// The generator in the version of the netman that go.mod requires.
 		v, ok := mod.Requires[Modules[0]]
 		if !ok {
-			v = version(Modules[0])
+			v = version(o.build, Modules[0])
 		}
 		if _, err := goCmd("get", "-tool", Tool+"@"+v); err != nil {
 			return err
@@ -227,16 +229,42 @@ func readModule(dir string, goCmd func(...string) ([]byte, error)) (module, erro
 	return m, nil
 }
 
-// version is the version of module m that this netman was built with, or
-// latest when it is not known, as in a build of the repository of netman.
-func version(m string) string {
-	bi, ok := debug.ReadBuildInfo()
-	if !ok {
+// runGo runs the go command in dir and returns its output.
+func runGo(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go %s: %v\n%s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
+
+// version is the version of module m that this netman was built with, by
+// its build information, for `go get` to require it in the application. It
+// is latest when the build has no version that `go get` can find:
+//
+//   - a module that is replaced;
+//   - netman built in its repository without version control: (devel);
+//   - netman built in its repository at a commit without a tag, or with
+//     changes: go names it with a pseudo-version, which exists nowhere if
+//     the commit was not pushed, or with a version that ends in +dirty.
+//
+// A pseudo-version that does not come from a repository, as in
+// `go run github.com/gucodero/netman/cmd/netman@main`, is one that go
+// downloaded, so it stays.
+func version(bi *debug.BuildInfo, m string) string {
+	if bi == nil {
 		return "latest"
 	}
 	v := ""
 	if bi.Main.Path == m {
 		v = bi.Main.Version
+		if strings.HasSuffix(v, "+dirty") || fromRepository(bi) && pseudoVersion.MatchString(v) {
+			v = ""
+		}
 	}
 	for _, d := range bi.Deps {
 		if d.Path == m {
@@ -251,6 +279,17 @@ func version(m string) string {
 	}
 	return v
 }
+
+// fromRepository reports whether the main module was built in a
+// repository, which is where go takes its version from then.
+func fromRepository(bi *debug.BuildInfo) bool {
+	return slices.ContainsFunc(bi.Settings, func(s debug.BuildSetting) bool { return s.Key == "vcs" })
+}
+
+// pseudoVersion matches the versions that go makes up for a commit without
+// a tag, such as v0.3.1-0.20261206014614-4f61f9799927: it is the pattern of
+// golang.org/x/mod/module.IsPseudoVersion.
+var pseudoVersion = regexp.MustCompile(`^v[0-9]+\.(0\.0-|\d+\.\d+-([^+]*\.)?0\.)\d{14}-[A-Za-z0-9]+(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
 
 func sameDir(a, b string) bool {
 	ia, errA := os.Stat(a)

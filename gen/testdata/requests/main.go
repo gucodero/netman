@@ -47,3 +47,32 @@ func (c *ItemsController) D(ctx context.Context, in BadType) (string, error) { r
 
 //netman:get /e
 func (c *ItemsController) E(ctx context.Context, in GetBody) (string, error) { return "", nil }
+
+type Page struct {
+	Limit int `query:"limit"`
+}
+
+// Embedded has an embedded field, even with a source.
+type Embedded struct {
+	Page `query:"page"`
+}
+
+// TaggedBody says where its Body comes from.
+type TaggedBody struct {
+	Body struct{ A int } `query:"body"`
+}
+
+// NoKey has tags that do not name one parameter.
+type NoKey struct {
+	Empty string `query:""`
+	Two   string `header:"X-A, X-B"`
+}
+
+//netman:get /f
+func (c *ItemsController) F(ctx context.Context, in Embedded) (string, error) { return "", nil }
+
+//netman:post /g
+func (c *ItemsController) G(ctx context.Context, in TaggedBody) (string, error) { return "", nil }
+
+//netman:get /h
+func (c *ItemsController) H(ctx context.Context, in NoKey) (string, error) { return "", nil }

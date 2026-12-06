@@ -95,7 +95,7 @@ func netmanUsersControllerGet(w http.ResponseWriter, r *http.Request) {
 		netman.WriteError(w, r, err)
 		return
 	}
-	_ = netman.WriteJSON(w, http.StatusOK, out)
+	netman.Respond(w, r, http.StatusOK, out)
 }
 
 // netmanCallUsersControllerGet runs GET /users/{id} in the scope s.
@@ -132,7 +132,7 @@ func netmanUsersControllerList(w http.ResponseWriter, r *http.Request) {
 		netman.WriteError(w, r, err)
 		return
 	}
-	_ = netman.WriteJSON(w, http.StatusOK, out)
+	netman.Respond(w, r, http.StatusOK, out)
 }
 
 // netmanCallUsersControllerList runs GET /users in the scope s.
@@ -174,7 +174,7 @@ func netmanUsersControllerCreate(w http.ResponseWriter, r *http.Request) {
 		netman.WriteError(w, r, err)
 		return
 	}
-	_ = netman.WriteJSON(w, http.StatusCreated, out)
+	netman.Respond(w, r, http.StatusCreated, out)
 }
 
 // netmanCallUsersControllerCreate runs POST /users in the scope s.

@@ -20,6 +20,7 @@ const (
 	Reserved       Code = "NT005"
 	NoRoutes       Code = "NT006"
 	BadConfig      Code = "NT007"
+	NotAnalyzed    Code = "NT008"
 	BadDirective   Code = "NT101"
 	BadRoute       Code = "NT102"
 	RouteConflict  Code = "NT103"
@@ -31,6 +32,7 @@ const (
 	BadParamType   Code = "NT203"
 	BodyNotAllowed Code = "NT204"
 	Unexported     Code = "NT205"
+	NoMarshalText  Code = "NT206"
 	UnknownGuard   Code = "NT301"
 	NotGuard       Code = "NT302"
 	ScopedWrapper  Code = "NT303"
@@ -57,6 +59,7 @@ var registry = []Info{
 	{Reserved, Error, "El paquete de salida declara un identificador reservado para netman"},
 	{NoRoutes, Warning, "Ningún método tiene una directiva de ruta"},
 	{BadConfig, Error, "NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error)"},
+	{NotAnalyzed, Warning, "Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven"},
 	{BadDirective, Error, "Directiva //netman mal escrita o fuera de lugar"},
 	{BadRoute, Error, "Ruta inválida"},
 	{RouteConflict, Error, "Dos rutas coinciden con las mismas peticiones"},
@@ -68,6 +71,7 @@ var registry = []Info{
 	{BadParamType, Error, "Tipo de parámetro que netman no sabe leer"},
 	{BodyNotAllowed, Error, "Body en un método que no lleva cuerpo"},
 	{Unexported, Error, "El código generado no puede nombrar el tipo o el campo"},
+	{NoMarshalText, Warning, "Un parámetro con UnmarshalText no tiene MarshalText: el cliente de pruebas no sabe escribirlo"},
 	{UnknownGuard, Error, "Nombre desconocido en //netman:use"},
 	{NotGuard, Error, "Lo de //netman:use no es un guard ni un middleware"},
 	{ScopedWrapper, Error, "Un middleware se construye con el router: no puede ser scoped"},

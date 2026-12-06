@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Middleware wraps a handler: it runs code before and after the requests
@@ -49,7 +51,7 @@ func Handler(cfg Config, h http.Handler) http.Handler {
 				if v == http.ErrAbortHandler {
 					panic(v)
 				}
-				st.err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+				st.set(fmt.Errorf("panic: %v\n%s", v, debug.Stack()), true)
 				if !rec.wrote {
 					WriteError(rec, r, errors.New("panic"))
 				}
@@ -59,9 +61,16 @@ func Handler(cfg Config, h http.Handler) http.Handler {
 				slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Int("status", rec.status()),
 				slog.Duration("duration", time.Since(start)), slog.Int64("bytes", rec.bytes), slog.String("id", st.id),
 			}
-			if st.err != nil {
+			err, fault := st.get()
+			if err != nil {
+				text := err.Error()
+				if !fault {
+					text = clip(text, maxNotedErr)
+				}
+				attrs = append(attrs, slog.String("err", text))
+			}
+			if fault {
 				level = slog.LevelError
-				attrs = append(attrs, slog.String("err", st.err.Error()))
 			}
 			cfg.Logger.LogAttrs(r.Context(), level, "request", attrs...)
 		}()
@@ -71,10 +80,30 @@ func Handler(cfg Config, h http.Handler) http.Handler {
 
 type stateKey struct{}
 
-// requestState is what the log of a request needs from inside it.
+// requestState is what the log of a request needs from inside it. A
+// middleware can run the handler in another goroutine, as
+// http.TimeoutHandler does, so mu guards what the handler sets.
 type requestState struct {
-	id  string
-	err error // the error behind a 5xx, or the cause of a problem
+	id string
+
+	mu    sync.Mutex
+	err   error // the error behind a 5xx, the cause of a problem, or the error of writing the response
+	fault bool  // err is a failure of the server: the log shows it as an ERROR
+}
+
+// set makes err the error of the request, whatever it had.
+func (st *requestState) set(err error, fault bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.err, st.fault = err, fault
+}
+
+// get returns the error of the request and whether it is a failure of the
+// server.
+func (st *requestState) get() (err error, fault bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.err, st.fault
 }
 
 // RequestID returns the ID of the request of ctx: the X-Request-ID header
@@ -87,11 +116,40 @@ func RequestID(ctx context.Context) string {
 	return ""
 }
 
-// failed records err in the log of the request r.
-func failed(r *http.Request, err error) {
-	if st, ok := r.Context().Value(stateKey{}).(*requestState); ok && st.err == nil {
-		st.err = err
+// failed records err in the log of the request r as a failure of the
+// server: the line of the request is an ERROR.
+func failed(r *http.Request, err error) { record(r, err, true) }
+
+// noted records err in the log of the request r, which keeps its level.
+func noted(r *http.Request, err error) { record(r, err, false) }
+
+// record keeps the first error of the request r for its log.
+func record(r *http.Request, err error, fault bool) {
+	if st, ok := r.Context().Value(stateKey{}).(*requestState); ok {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		if st.err == nil {
+			st.err, st.fault = err, fault
+		}
 	}
+}
+
+// maxNotedErr is how many bytes the log of a request takes of an error that
+// is not a failure of the server: its text can quote what the client sent,
+// as the error of a time.Time that DecodeJSON could not read does.
+const maxNotedErr = 1024
+
+// clip returns s cut to at most max bytes, at the start of a rune, and
+// tells how much it cut.
+func clip(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	n := max
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return fmt.Sprintf("%s... (%d bytes more)", s[:n], len(s)-n)
 }
 
 // requestID returns the ID of r: its header when it is short and plain, so

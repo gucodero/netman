@@ -2,6 +2,7 @@ package diag
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -29,5 +30,41 @@ func TestCodesUnique(t *testing.T) {
 			t.Errorf("code %s registered twice", i.Code)
 		}
 		seen[i.Code] = true
+	}
+}
+
+// noFixture are the codes that no fixture of gen reports, and why.
+var noFixture = map[Code]string{
+	CompileError: "tagman loads the packages first and reports the code that does not compile; see TestOverlayDiagnostics of gen and TestLoadErrors of internal/analysis",
+	NoPackages:   "tagman loads the packages first and reports the patterns without packages; see TestNoPackages of gen and TestLoadErrors of internal/analysis",
+	Internal:     "it reports a bug of netman, and none is known",
+	NotAnalyzed:  "a fixture is one directory analyzed with ./..., and the package left out is outside it or needs other patterns; see TestUnanalyzed of gen",
+}
+
+// TestEveryCodeHasFixture checks that each code is in the diagnostics.golden
+// of a fixture of gen, so that a test fixes when netman reports it and with
+// which message.
+func TestEveryCodeHasFixture(t *testing.T) {
+	goldens, err := filepath.Glob("../../gen/testdata/*/diagnostics.golden")
+	if err != nil || len(goldens) == 0 {
+		t.Fatalf("no diagnostics.golden in gen/testdata: %v", err)
+	}
+	var all strings.Builder
+	for _, g := range goldens {
+		data, err := os.ReadFile(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.Write(data)
+	}
+	for _, i := range Codes() {
+		found := strings.Contains(all.String(), "("+string(i.Code)+")")
+		_, excused := noFixture[i.Code]
+		switch {
+		case !found && !excused:
+			t.Errorf("no fixture of gen/testdata reports %s; add a case to one, or say why not in noFixture", i.Code)
+		case found && excused:
+			t.Errorf("a fixture reports %s; remove it from noFixture", i.Code)
+		}
 	}
 }

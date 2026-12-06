@@ -8,3 +8,7 @@ main.go:27:2: netman: netman cannot read field P, of type []string, from the pat
 	a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them
 main.go:31:2: netman: GET requests have no body; read the field from path, query or header (NT204)
 main.go:43:27: netman: route GET /c/{id} has {id}, and no field of Mismatch has path:"id" (NT202)
+main.go:57:2: netman: embedded field Page: a request reads each field from one place; give it a name (NT201)
+main.go:62:2: netman: field Body is always the JSON of the body; remove its query tag (NT201)
+main.go:67:2: netman: field Empty: query:"" must name the parameter, as in query:"id" (NT201)
+main.go:68:2: netman: field Two: header:"X-A, X-B" must name the parameter, as in header:"id" (NT201)

@@ -5,8 +5,10 @@ package codegen
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/format"
+	"go/scanner"
 	"go/types"
 	nethttp "net/http"
 	"slices"
@@ -20,15 +22,11 @@ import (
 // import must not take.
 var locals = []string{"w", "r", "s", "in", "out", "err", "c", "q", "v", "vs", "x", "b", "n", "f", "errs", "mux", "code", "ck"}
 
-// Generate returns the source of netman_gen.go for prog.
-func Generate(prog *analysis.Program, spec []byte) ([]byte, error) {
-	g := &generator{prog: prog, names: make(map[string]string), taken: make(map[string]bool)}
-	for _, n := range locals {
-		g.taken[n] = true
-	}
-	for _, n := range prog.Out.Scope().Names() {
-		g.taken[n] = true
-	}
+// Generate returns the source of netman_gen.go for prog. reserved are the
+// names that the tests of the output package declare, which are compiled
+// with it: like those of the package, no import takes them.
+func Generate(prog *analysis.Program, spec []byte, reserved []string) ([]byte, error) {
+	g := newGenerator(prog, locals, reserved)
 	g.serve()
 	g.config()
 	g.router()
@@ -43,12 +41,36 @@ func Generate(prog *analysis.Program, spec []byte) ([]byte, error) {
 	fmt.Fprintf(&src, "package %s\n\n", prog.Out.Name())
 	g.writeImports(&src)
 	src.Write(g.buf.Bytes())
-	out, err := format.Source(src.Bytes())
-	if err != nil {
-		return src.Bytes(), fmt.Errorf("netman: formatting generated code: %w", err)
-	}
-	return out, nil
+	return formatted(analysis.Filename, src.Bytes())
 }
+
+// formatted formats the source of the generated file name. A failure is a
+// bug in a template, and the source is not written anywhere: the error has
+// the lines around the position, to see what the template wrote.
+func formatted(name string, src []byte) ([]byte, error) {
+	out, err := format.Source(src)
+	if err == nil {
+		return out, nil
+	}
+	msg := fmt.Sprintf("netman: formatting the generated %s: %v", name, err)
+	var list scanner.ErrorList
+	if errors.As(err, &list) && len(list) > 0 {
+		lines := strings.Split(strings.TrimSuffix(string(src), "\n"), "\n")
+		at := list[0].Pos.Line
+		for n := max(at-excerptLines, 1); n <= min(at+excerptLines, len(lines)); n++ {
+			mark := " "
+			if n == at {
+				mark = ">"
+			}
+			msg += fmt.Sprintf("\n\t%s %4d\t%s", mark, n, lines[n-1])
+		}
+	}
+	return nil, errors.New(msg + "\n\tthis is a bug in netman; please report it at https://github.com/gucodero/netman/issues")
+}
+
+// excerptLines are the lines of the source that an error of formatted shows
+// before and after the one of the error.
+const excerptLines = 5
 
 // writeImports writes the import declaration of the packages that g used.
 func (g *generator) writeImports(src *bytes.Buffer) {
@@ -79,6 +101,17 @@ type generator struct {
 	usesText bool
 	names    map[string]string // path → local name
 	taken    map[string]bool
+}
+
+// newGenerator returns a generator whose imports do not take the names of
+// the variables of the generated code, of the output package or of its
+// tests.
+func newGenerator(prog *analysis.Program, lists ...[]string) *generator {
+	g := &generator{prog: prog, names: make(map[string]string), taken: make(map[string]bool)}
+	for _, n := range slices.Concat(append(lists, prog.Out.Scope().Names())...) {
+		g.taken[n] = true
+	}
+	return g
 }
 
 func (g *generator) printf(format string, args ...any) { fmt.Fprintf(&g.buf, format, args...) }
@@ -297,7 +330,7 @@ func (g *generator) route(r *analysis.Route) {
 	if r.Status == nethttp.StatusNoContent {
 		g.printf("_ = out\nw.WriteHeader(%s.StatusNoContent)\n}\n\n", http)
 	} else {
-		g.printf("_ = %s.WriteJSON(w, %s, out)\n}\n\n", netman, statusExpr(http, r.Status))
+		g.printf("%s.Respond(w, r, %s, out)\n}\n\n", netman, statusExpr(http, r.Status))
 	}
 
 	g.printf("// netmanCall%s runs %s %s in the scope s.\n", r.Func, r.Method, r.Pattern)
