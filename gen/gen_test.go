@@ -180,6 +180,7 @@ func runFixture(t *testing.T, name string) {
 // type and each rule of tagman with openapi.golden, and checks that each
 // $ref resolves and that only the rules of the fixture are in
 // x-tagman-rules: a rule of tagman there is one that netman does not know.
+// The warnings of the fixture are in diagnostics.golden.
 func TestOpenAPI(t *testing.T) {
 	dir := fixture("openapi")
 	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}})
@@ -196,6 +197,7 @@ func TestOpenAPI(t *testing.T) {
 		}
 	}
 	golden(t, filepath.Join(dir, "openapi.golden"), string(spec))
+	golden(t, filepath.Join(dir, "diagnostics.golden"), strings.ReplaceAll(res.Diagnostics.Format(dir), filepath.Dir(dir)+string(filepath.Separator), "../")+"\n")
 	var doc map[string]any
 	if err := json.Unmarshal(spec, &doc); err != nil {
 		t.Fatal(err)

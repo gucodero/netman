@@ -31,6 +31,7 @@ const (
 	BadParamType   Code = "NT203"
 	BodyNotAllowed Code = "NT204"
 	Unexported     Code = "NT205"
+	NoMarshalText  Code = "NT206"
 	UnknownGuard   Code = "NT301"
 	NotGuard       Code = "NT302"
 	ScopedWrapper  Code = "NT303"
@@ -68,6 +69,7 @@ var registry = []Info{
 	{BadParamType, Error, "Tipo de parámetro que netman no sabe leer"},
 	{BodyNotAllowed, Error, "Body en un método que no lleva cuerpo"},
 	{Unexported, Error, "El código generado no puede nombrar el tipo o el campo"},
+	{NoMarshalText, Warning, "Un parámetro con UnmarshalText no tiene MarshalText: el cliente de pruebas no sabe escribirlo"},
 	{UnknownGuard, Error, "Nombre desconocido en //netman:use"},
 	{NotGuard, Error, "Lo de //netman:use no es un guard ni un middleware"},
 	{ScopedWrapper, Error, "Un middleware se construye con el router: no puede ser scoped"},

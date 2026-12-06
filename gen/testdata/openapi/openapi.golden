@@ -129,6 +129,18 @@
         ],
         "type": "object"
       },
+      "LevelsOut": {
+        "properties": {
+          "level": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "since": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Node": {
         "properties": {
           "children": {
@@ -852,6 +864,86 @@
               }
             },
             "description": "A parameter or the body cannot be read"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/levels/{level}": {
+      "get": {
+        "operationId": "ItemsControllerLevels",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "level",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "l",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A parameter or the body cannot be read"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request has invalid values"
           },
           "default": {
             "content": {

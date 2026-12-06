@@ -325,6 +325,10 @@ func (a *analyzer) request(r *Route) bool {
 			ok = false
 			continue
 		}
+		if p.Kind == Text && MarshalMethod(p.Elem, "MarshalText") == "" {
+			a.diags.Report(diag.NoMarshalText, at, "field %s: type %s reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read", f.Name(), types.TypeString(p.Elem, types.RelativeTo(f.Pkg()))).
+				Details = []string{"declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads"}
+		}
 		r.Params = append(r.Params, p)
 	}
 	want := wildcards(r.Pattern)
@@ -394,6 +398,33 @@ func hasMethod(t types.Type, name string, params int, pointerOnly bool) bool {
 	sig := sel.Type().(*types.Signature)
 	return sig.Params().Len() == params && sig.Results().Len() == 1 &&
 		types.Identical(sig.Results().At(0).Type(), types.Universe.Lookup("error").Type())
+}
+
+// MarshalMethod says how t writes itself with the method name of a
+// marshaler, MarshalText or MarshalJSON, of signature func() ([]byte,
+// error): "value" when a value of t has the method, "pointer" when only a
+// pointer to t has it, and "" when t does not have it. It is the one
+// answer for the client of the tests, which writes a parameter as text,
+// and for openapi.json, which says how encoding/json writes a value.
+func MarshalMethod(t types.Type, name string) string {
+	for _, on := range []string{"value", "pointer"} {
+		recv := t
+		if on == "pointer" {
+			recv = types.NewPointer(t)
+		}
+		sel := types.NewMethodSet(recv).Lookup(nil, name)
+		if sel == nil {
+			continue
+		}
+		sig := sel.Type().(*types.Signature)
+		if sig.Params().Len() != 0 || sig.Results().Len() != 2 ||
+			!types.Identical(sig.Results().At(0).Type(), types.NewSlice(types.Typ[types.Byte])) ||
+			!types.Identical(sig.Results().At(1).Type(), types.Universe.Lookup("error").Type()) {
+			return ""
+		}
+		return on
+	}
+	return ""
 }
 
 // classify sets how p is read; slices are allowed when many is set.

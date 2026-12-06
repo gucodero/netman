@@ -257,7 +257,9 @@ del paquete. Para registrar los middlewares como módulos, la regla de
 - Un parámetro es `string`, `bool`, un entero, un float, un tipo con esos
   tipos de base o uno con `UnmarshalText([]byte) error`; en query y header,
   también un slice de ellos (`?tag=a&tag=b`). Un valor que no se puede leer es
-  un 400 con el nombre del parámetro.
+  un 400 con el nombre del parámetro. Un tipo con `UnmarshalText` lleva también
+  `MarshalText`, con el que lo escribe el cliente de pruebas; si falta, netman
+  avisa (NT206).
 - Cada `{nombre}` de la ruta tiene su campo `path:"nombre"`, y al revés.
 - Los tags `validate` los convierte tagman en `Validate()`, que netman llama
   antes del handler: un error es el 422 de arriba, con cada campo en su lugar.
@@ -357,7 +359,10 @@ package main
 - Cada ruta es una operación: `operationId` es `ControllerMétodo`, el tag es el
   controller sin `Controller`, y el comentario del handler da `summary` (su
   primera oración) y `description`.
-- Los parámetros, el cuerpo y la respuesta llevan el esquema de su tipo Go como
+- Un parámetro lleva el esquema de cómo lo lee netman: el de su tipo de base,
+  o `string` si tiene `UnmarshalText`, y entonces sus reglas solo dicen si es
+  obligatorio.
+- El cuerpo y la respuesta llevan el esquema de su tipo Go como
   lo escribe `encoding/json`: nombres de los tags `json`, un campo con la
   opción `string` como `string`, campos embebidos promovidos (entre dos con
   el mismo nombre queda el menos profundo), punteros que admiten `null`,
@@ -467,6 +472,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT203 | Tipo de parámetro que netman no sabe leer |
 | NT204 | Body en un método que no lleva cuerpo |
 | NT205 | El código generado no puede nombrar el tipo o el campo |
+| NT206 | Un parámetro con UnmarshalText no tiene MarshalText: el cliente de pruebas no sabe escribirlo |
 | NT301 | Nombre desconocido en //netman:use |
 | NT302 | Lo de //netman:use no es un guard ni un middleware |
 | NT303 | Un middleware se construye con el router: no puede ser scoped |

@@ -229,7 +229,7 @@ func (g *generator) text(p analysis.Param, v string) string {
 	case analysis.Float:
 		return fmt.Sprintf("%s.FormatFloat(float64(%s), 'g', -1, %d)", strconv(), v, p.Bits)
 	}
-	switch hasMarshalText(p.Elem) {
+	switch analysis.MarshalMethod(p.Elem, "MarshalText") {
 	case "value":
 		g.usesText = true
 		return "netmanText(" + v + ")"
@@ -238,18 +238,6 @@ func (g *generator) text(p analysis.Param, v string) string {
 		return "netmanText(&" + v + ")"
 	}
 	return g.pkg("fmt", "fmt") + ".Sprint(" + v + ")"
-}
-
-// hasMarshalText says whether t has MarshalText on its "value", only on a
-// "pointer", or "" if not.
-func hasMarshalText(t types.Type) string {
-	if types.NewMethodSet(t).Lookup(nil, "MarshalText") != nil {
-		return "value"
-	}
-	if types.NewMethodSet(types.NewPointer(t)).Lookup(nil, "MarshalText") != nil {
-		return "pointer"
-	}
-	return ""
 }
 
 // textHelper writes netmanText, for the parameters with MarshalText.

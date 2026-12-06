@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/gucodero/netman/gen/testdata/openapi/other"
@@ -118,6 +119,41 @@ type Page[T any] struct {
 	Next  *string
 }
 
+// Level reads itself from text, as "low" or "high": in a parameter it is
+// a string. It has no MarshalText, which is a warning.
+type Level int
+
+func (l *Level) UnmarshalText(b []byte) error {
+	switch string(b) {
+	case "low":
+		*l = 1
+	case "high":
+		*l = 2
+	default:
+		return errors.New("must be low or high")
+	}
+	return nil
+}
+
+// Stamp writes itself as text in JSON; a parameter is read as the integer
+// that it is.
+type Stamp int64
+
+func (s Stamp) MarshalText() ([]byte, error) {
+	return []byte("t" + strconv.FormatInt(int64(s), 10)), nil
+}
+
+type LevelsIn struct {
+	Level  Level   `path:"level" validate:"oneof=1 2"`
+	Levels []Level `query:"l" validate:"required"`
+	Since  Stamp   `query:"since" validate:"min=1"`
+}
+
+type LevelsOut struct {
+	Level Level `json:"level"`
+	Since Stamp `json:"since"`
+}
+
 type ListIn struct {
 	Cursor string `query:"cursor" validate:"required"`
 	Limit  int32  `query:"limit" validate:"min=1,max=50"`
@@ -182,6 +218,11 @@ func (c *ItemsController) Order(ctx context.Context, in struct{ Body Order }) (O
 //netman:status 204
 func (c *ItemsController) Rules(ctx context.Context, in struct{ Body Rules }) (struct{}, error) {
 	return struct{}{}, nil
+}
+
+//netman:get /levels/{level}
+func (c *ItemsController) Levels(ctx context.Context, in LevelsIn) (LevelsOut, error) {
+	return LevelsOut{}, nil
 }
 
 //netman:put /items/{id}

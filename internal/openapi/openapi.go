@@ -118,11 +118,20 @@ func (g *generator) operation(r *analysis.Route) object {
 	checks := g.checksOf(r.In)
 	var params []any
 	for _, p := range r.Params {
-		schema := g.schema(p.Type)
-		check, hasCheck := checks[p.Name]
+		schema := paramSchema(p)
 		required := p.In == "path"
-		if hasCheck {
-			required = g.applyCheck(schema, check, p.Type) || required
+		if check, ok := checks[p.Name]; ok {
+			// The rules are about the value that netman reads: one of a
+			// basic type, or what UnmarshalText makes of a text, and
+			// then they say nothing about the text.
+			target, read := schema, p.Elem.Underlying()
+			if p.Kind == analysis.Text {
+				target, read = object{}, p.Elem
+			}
+			if p.Slice {
+				read = types.NewSlice(read)
+			}
+			required = g.applyCheck(target, check, read) || required
 		}
 		param := object{"name": p.Key, "in": p.In, "schema": schema}
 		if required {
@@ -164,6 +173,20 @@ func (g *generator) operation(r *analysis.Route) object {
 	responses["default"] = problem("An error: the status and the problem say which")
 	op["responses"] = responses
 	return op
+}
+
+// paramSchema is the schema of a parameter, by how netman reads it and not
+// by how encoding/json writes its type: a type with UnmarshalText reads
+// itself from any text, and the others are read by their basic type.
+func paramSchema(p analysis.Param) object {
+	s := object{"type": "string"}
+	if b, ok := p.Elem.Underlying().(*types.Basic); ok && p.Kind != analysis.Text {
+		s = basic(b)
+	}
+	if p.Slice {
+		return object{"type": "array", "items": s}
+	}
+	return s
 }
 
 // tag is the tag of the operations of a controller: its name without
@@ -242,20 +265,16 @@ func special(t types.Type) object {
 			return object{}
 		}
 	}
+	if _, isPtr := t.(*types.Pointer); isPtr {
+		return nil // what it points to says
+	}
 	switch {
-	case hasMethod(t, "MarshalJSON"):
+	case analysis.MarshalMethod(t, "MarshalJSON") != "":
 		return object{}
-	case hasMethod(t, "MarshalText"):
+	case analysis.MarshalMethod(t, "MarshalText") != "":
 		return object{"type": "string"}
 	}
 	return nil
-}
-
-func hasMethod(t types.Type, name string) bool {
-	if _, isPtr := t.(*types.Pointer); isPtr {
-		return false
-	}
-	return types.NewMethodSet(t).Lookup(nil, name) != nil || types.NewMethodSet(types.NewPointer(t)).Lookup(nil, name) != nil
 }
 
 func nullable(s object) object {

@@ -38,6 +38,24 @@ type Encoded int
 
 func (Encoded) MarshalJSON() ([]byte, error) { return []byte("7"), nil }
 
+type Texted int
+
+func (Texted) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+// Misnamed has a method with the name of a marshaler and not its
+// signature: encoding/json does not call it.
+type Misnamed int
+
+func (Misnamed) MarshalText() string { return "" }
+
+// Encoders has types that encode themselves, and one that does not.
+type Encoders struct {
+	JSON     Encoded
+	Text     Texted
+	Misnamed Misnamed
+	Quoted   Misnamed `json:",string"`
+}
+
 type Base struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
@@ -137,6 +155,7 @@ var one = 1
 var Values = []any{
 	Names{Plain: 1, Tagged: "t", Options: true, Skipped: 1, Dash: 1, BadName: 1, Punct: 1, hidden: 1},
 	Quoted{ID: 1, Ptr: &one, Flag: true, Ratio: 0.5, Text: "t", Named: 2, List: []int{1}, Own: 1, Other: 1, Dash: 1},
+	Encoders{1, 2, 3, 4},
 	Shadow{Name: true, Base: Base{ID: 1, Name: "n", Code: "c"}, Code: true},
 	Tie{Left{1, 2, 3, 4}, Right{1, 2, 3}},
 	Twice{BranchA{Leaf{1}}, BranchB{Leaf{2}}, 3},
