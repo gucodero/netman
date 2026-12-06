@@ -917,6 +917,80 @@ func TestSpecOwner(t *testing.T) {
 	}
 }
 
+// TestApply checks that Apply does what Write does, and says what it did
+// with each file: a caller needs no Check before, nor to look at the disk
+// after, to report it.
+func TestApply(t *testing.T) {
+	dir := t.TempDir()
+	path := func(name string) string { return filepath.Join(dir, name) }
+	for name, src := range map[string]string{"same.go": "package a\n", "other.go": "package old\n", "stale.go": "package a\n"} {
+		if err := os.WriteFile(path(name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := os.Stat(path("same.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := &Result{Files: []File{
+		{Path: path("new.go"), Source: []byte("package a\n")},
+		{Path: path("same.go"), Source: []byte("package a\n")},
+		{Path: path("other.go"), Source: []byte("package a\n")},
+		{Path: path("stale.go")},
+		{Path: path("gone.go")},
+	}}
+	got, err := res.Apply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []FileStatus{{path("new.go"), Written}, {path("same.go"), UpToDate}, {path("other.go"), Written}, {path("stale.go"), Removed}}
+	if !slices.Equal(got, want) {
+		t.Errorf("Apply = %v, want %v", got, want)
+	}
+	for _, name := range []string{"new.go", "same.go", "other.go"} {
+		if src, err := os.ReadFile(path(name)); err != nil || string(src) != "package a\n" {
+			t.Errorf("%s has %q, %v", name, src, err)
+		}
+	}
+	if after, err := os.Stat(path("same.go")); err != nil || !after.ModTime().Equal(before.ModTime()) || after.Mode() != before.Mode() {
+		t.Errorf("same.go, which had its content, was written again: %v", err)
+	}
+	if info, err := os.Stat(path("new.go")); err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("new.go: %v, %v", info, err)
+	}
+	if _, err := os.Stat(path("stale.go")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stale.go was not removed: %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 3 {
+		t.Errorf("the directory has %d entries, want the three files", len(entries))
+	}
+
+	// A second time everything is in place, and Write is Apply without the
+	// list.
+	got, err = res.Apply()
+	want = []FileStatus{{path("new.go"), UpToDate}, {path("same.go"), UpToDate}, {path("other.go"), UpToDate}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("a second Apply = %v, %v, want %v", got, err, want)
+	}
+	if err := res.Write(); err != nil {
+		t.Error(err)
+	}
+
+	// With errors nothing is written, and a failure comes with what was
+	// done before it.
+	failed := &Result{Files: []File{{Path: path("never.go"), Source: []byte("package a\n")}}, Diagnostics: Diagnostics{{Severity: "error"}}}
+	if got, err := failed.Apply(); got != nil || !errors.Is(err, errNotGenerated) || failed.Write() == nil {
+		t.Errorf("Apply with errors = %v, %v", got, err)
+	}
+	if _, err := os.Stat(path("never.go")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("never.go was written with errors: %v", err)
+	}
+	partial := &Result{Files: []File{{Path: path("first.go"), Source: []byte("package a\n")}, {Path: filepath.Join(dir, "missing", "second.go"), Source: []byte("package a\n")}}}
+	if got, err := partial.Apply(); err == nil || !slices.Equal(got, []FileStatus{{path("first.go"), Written}}) {
+		t.Errorf("Apply that fails in its second file = %v, %v", got, err)
+	}
+}
+
 // TestGeneratorContract checks what netman copies from tagman and newman
 // against the versions of go.mod: the names of their files and their first
 // line, which choose the files to empty and whose bug an error is, and the

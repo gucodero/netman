@@ -7,7 +7,7 @@
 //	res, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}})
 //	if err != nil { ... }    // the environment failed: no go command, cancelled
 //	if !res.OK() { ... }     // problems in the code: res.Diagnostics
-//	err = res.Write()        // or res.Check()
+//	err = res.Write()        // or res.Apply(), or res.Check()
 package gen
 
 import (
@@ -629,7 +629,7 @@ func (r *Result) Overlay() map[string][]byte {
 // errNotGenerated is the error of Write and Check on a Result with errors.
 var errNotGenerated = errors.New("netman: there are errors; nothing was generated")
 
-// Status is what Check finds for a file.
+// Status is what Check finds for a file, or what Apply did with it.
 type Status string
 
 const (
@@ -637,6 +637,10 @@ const (
 	OutOfDate Status = "out-of-date"
 	Missing   Status = "missing"
 	Stale     Status = "stale" // no longer generated, and it still exists
+	// Written and Removed are of Apply: the file did not have its content,
+	// or was no longer generated.
+	Written Status = "written"
+	Removed Status = "removed"
 )
 
 // FileStatus is the status of a generated file.
@@ -645,7 +649,9 @@ type FileStatus struct {
 	Status Status
 }
 
-// Check compares the files of r with those on disk, without writing.
+// Check compares the files of r with those on disk, without writing. It
+// lists every file of r, in the order of Files: one that is no longer
+// generated and is already gone is UpToDate.
 func (r *Result) Check() ([]FileStatus, error) {
 	if !r.OK() {
 		return nil, errNotGenerated
@@ -672,24 +678,39 @@ func (r *Result) Check() ([]FileStatus, error) {
 
 // Write writes the files of r and removes those no longer generated. A file
 // that already holds its content is not touched, which keeps the build
-// cache of its package.
+// cache of its package. Apply does the same and says what it did.
 func (r *Result) Write() error {
+	_, err := r.Apply()
+	return err
+}
+
+// Apply writes the files of r as Write does, and returns what it did with
+// each one, in the order of Files: Written, Removed, or UpToDate for a file
+// that already held its content. A file that is no longer generated and was
+// already gone is not listed. When it fails, it returns what it did before
+// the error with it.
+func (r *Result) Apply() ([]FileStatus, error) {
 	if !r.OK() {
-		return errNotGenerated
+		return nil, errNotGenerated
 	}
+	done := make([]FileStatus, 0, len(r.Files))
 	for _, f := range r.Files {
 		if f.Source == nil {
-			if err := os.Remove(f.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
+			switch err := os.Remove(f.Path); {
+			case err == nil:
+				done = append(done, FileStatus{f.Path, Removed})
+			case !errors.Is(err, os.ErrNotExist):
+				return done, err
 			}
 			continue
 		}
 		if current, err := os.ReadFile(f.Path); err == nil && bytes.Equal(current, f.Source) {
+			done = append(done, FileStatus{f.Path, UpToDate})
 			continue
 		}
 		tmp, err := os.CreateTemp(filepath.Dir(f.Path), "."+filepath.Base(f.Path)+".*")
 		if err != nil {
-			return err
+			return done, err
 		}
 		_, werr := tmp.Write(f.Source)
 		if cerr := tmp.Close(); werr == nil {
@@ -703,10 +724,11 @@ func (r *Result) Write() error {
 		}
 		if werr != nil {
 			_ = os.Remove(tmp.Name())
-			return werr
+			return done, werr
 		}
+		done = append(done, FileStatus{f.Path, Written})
 	}
-	return nil
+	return done, nil
 }
 
 func sorted(ds Diagnostics) Diagnostics {

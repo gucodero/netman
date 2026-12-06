@@ -502,6 +502,9 @@ if !res.OK() { ... }   // problemas en el código: res.Diagnostics
 err = res.Write()      // o res.Check(), como -check
 ```
 
+`res.Apply()` escribe como `Write` y devuelve además qué hizo con cada
+archivo: `written`, `removed` o `up-to-date`.
+
 ### Límites
 
 - netman corre desde el directorio del paquete de `main`, como hace
