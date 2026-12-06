@@ -3,12 +3,6 @@
 // that the README shows.
 package main
 
-import (
-	"context"
-	"net/http"
-	"os"
-)
+import "github.com/gucodero/netman"
 
-func NewmanScope(ctx context.Context, r *http.Request) {}
-
-func main() { os.Exit(serve()) }
+func main() { netman.Run() }

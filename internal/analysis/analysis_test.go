@@ -94,6 +94,8 @@ func TestGeneratedNames(t *testing.T) {
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
 				switch {
+				case d.Recv == nil && d.Name.Name == "init":
+					// It declares no identifier: the application can have its own.
 				case d.Recv == nil:
 					names = append(names, d.Name.Name)
 				case d.Name.IsExported():

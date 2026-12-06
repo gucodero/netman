@@ -17,6 +17,84 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
   Si nada la registró, sale con 1 y el mensaje `netman: no application is
   registered`. Ver [Runtime](README.md#runtime). `Register` y `App` son API
   del código generado, como `Main`.
+- `netman_gen.go` registra la aplicación en un `init` con `netman.Register`,
+  y `main` es `func main() { netman.Run() }`, que compila antes de generar.
+  El `init` solo va en un paquete `main`: si el paquete de `NewmanScope` es
+  una librería, netman genera ahí `serve` como antes, sin `init`.
+- **NT011** (aviso): el código usa `serve()`, que está obsoleto. Sale en el
+  paquete de salida y en sus pruebas (un `serve` local de una prueba no
+  cuenta), con lo que hay que cambiar según dónde está.
+- **NT014** (error): la aplicación usa `netman.Register` o `netman.App`, que
+  son del código generado: `netman_gen.go` ya registra la aplicación, y un
+  segundo registro haría `panic` al arrancar. Sale en el paquete de salida y
+  en sus pruebas.
+- netman declara `NewmanScope` en `netman_scope_gen.go`, un archivo generado
+  nuevo: la aplicación ya no lo escribe, y `main.go` queda en
+  `func main() { netman.Run() }`.
+- El paquete de salida es el paquete `main` que llama a `netman.Run`, esté
+  donde esté: netman puede generar desde la raíz del módulo con `main` en
+  `cmd/app` (antes, la primera generación daba `undefined: serve`, TM001), y
+  `netman dev` compila ese paquete (o, si es la librería de una aplicación
+  de antes, el paquete del directorio donde corre, como hasta ahora). Si el paquete de salida cambia, netman
+  borra lo que generó en el anterior, `netman_scope_gen.go` incluido.
+- **NT010** (aviso): la aplicación declara `NewmanScope`, que ahora declara
+  netman. netman usa el suyo y escribe `netman_scope_gen.go` sin
+  `NewmanScope`, con la cabecera y la cláusula `package`: no lo borra,
+  porque `go generate ./...` lee los archivos del paquete después de correr
+  netman y terminaría con `no such file or directory`. `-check` da lo mismo
+  con el archivo o sin él.
+- **NT012** (error): ningún paquete `main` de los analizados llama a
+  `netman.Run`, o lo llaman varios, y netman no sabe dónde generar. Un
+  archivo de `main` con un error de sintaxis no da NT012: el error es el de
+  sintaxis.
+- **NT013** (error): la aplicación declara `NewmanScope` en un paquete que no
+  es el de `main`, donde netman declara el suyo.
+
+### Cambiado
+
+- `serve()` queda obsoleto: se sigue generando, con `// Deprecated:`, y usarlo
+  es NT011. Una versión posterior deja de generarlo. Cómo pasar a
+  `netman.Run()`, también en las pruebas que llamaban a `serve()`, está en
+  [Actualizar](README.md#de-serve-a-netmanrun).
+- `netman init` escribe `main` como `func main() { netman.Run() }`, sin
+  `NewmanScope`, y su `AGENTS.md` lo dice, además de que CI corre
+  `netman -check ./...`. Cómo actualizar el de tu aplicación está en
+  [Actualizar](README.md#de-serve-a-netmanrun).
+- Una aplicación de antes que no llama a `netman.Run` tiene el paquete de
+  salida en el de su `NewmanScope`, como hasta ahora, aunque sea una
+  librería: ahí netman genera `serve` sin `init`. Hay que pasar la aplicación
+  a `main` antes de que una versión posterior quite ese respaldo.
+- NT003 solo sale por los parámetros de un `NewmanScope` de la aplicación;
+  que newman no encuentre ninguno es un error interno (NT901). Mensajes de
+  NT004 (la entrada es `netman.Run()`), NT006, NT103 y NT107, que ya no
+  nombran `serve()`, y de NT303, que ya no nombra `NewmanScope`.
+- `netman dev` también genera cuando cambia el cuerpo de una función de un
+  archivo de un paquete `main`: el generador lee ahí la llamada a
+  `netman.Run` y los usos de `serve`. El cuerpo de un test sigue sin generar
+  ni reiniciar.
+
+### Arreglado
+
+- Si el paquete de salida cambia (`main`, o el `NewmanScope` de una
+  aplicación de antes, pasa a otro paquete), netman borra también el
+  `newman_gen.go` que newman dejó en el anterior, y `-check` lo informa como
+  `stale`. Antes quedaba, y en un paquete `main` que se quedó sin
+  `func main`, `go build ./...` fallaba con `function main is undeclared in
+  the main package`. Lo borra en un paquete que fue de salida (tenía un
+  `netman_gen.go` de netman), tenga o no `func main`, y en un paquete `main`
+  sin `func main`; en los dos casos, salvo que declare `NewmanApplication`.
+  Un paquete `main` con `func main` que nunca tuvo un `netman_gen.go` de
+  netman conserva el suyo: puede ser otro programa de newman. Ver
+  [Lo que se genera](README.md#lo-que-se-genera).
+- [Límites](README.md#límites) explica cuándo `go generate ./...` termina con
+  `generate: open …: no such file or directory` porque netman borró un
+  archivo que go generate todavía no había leído, y que la segunda corrida
+  termina bien.
+
+Al actualizar hay que volver a generar con `go generate ./...`: cambian
+`netman_gen.go` (el `init` y el `serve` obsoleto) y `netman_gen_test.go` (un
+comentario), y hay un archivo nuevo, `netman_scope_gen.go`, que va al repo
+con los demás. `netman -check ./...` en CI falla hasta entonces.
 
 ## [0.4.1] - 2026-12-06
 

@@ -1,3 +1,3 @@
-main.go:28:26: netman: route GET /orgs/{org}/members has {org}, and no field of struct{} has path:"org" (NT202)
-main.go:33:1: netman: TwiceController has two //netman:prefix (NT101)
-main.go:41:1: netman: //netman:prefix takes one path that starts with / and does not end with /, as in //netman:prefix /users (NT101)
+main.go:26:26: netman: route GET /orgs/{org}/members has {org}, and no field of struct{} has path:"org" (NT202)
+main.go:31:1: netman: TwiceController has two //netman:prefix (NT101)
+main.go:39:1: netman: //netman:prefix takes one path that starts with / and does not end with /, as in //netman:prefix /users (NT101)

@@ -6,13 +6,11 @@ package main
 
 import (
 	"context"
-	"net/http"
-	"os"
+
+	"github.com/gucodero/netman"
 )
 
-func main() { os.Exit(serve()) }
-
-func NewmanScope(ctx context.Context, r *http.Request) {}
+func main() { netman.Run() }
 
 // detached builds a controller outside the container.
 func detached() *ItemsController { return NewItemsController() }

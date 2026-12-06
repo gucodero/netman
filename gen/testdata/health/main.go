@@ -4,15 +4,9 @@
 //netman:openapi /openapi.json
 package main
 
-import (
-	"context"
-	"net/http"
-	"os"
-)
+import "github.com/gucodero/netman"
 
-func main() { os.Exit(serve()) }
-
-func NewmanScope(ctx context.Context, r *http.Request) {}
+func main() { netman.Run() }
 
 // spec uses what //netman:openapi declares from the code of the
 // application.

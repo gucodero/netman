@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"net/http"
-	"os"
 
 	"github.com/gucodero/netman"
 )
@@ -18,9 +17,7 @@ type (
 	Config  = netman.Config
 )
 
-func main() { os.Exit(serve()) }
-
-func NewmanScope(ctx context.Context, r *http.Request) {}
+func main() { netman.Run() }
 
 // NetmanConfig returns netman.Config by its alias.
 func NetmanConfig() Config { return Config{Addr: "127.0.0.1:0"} }

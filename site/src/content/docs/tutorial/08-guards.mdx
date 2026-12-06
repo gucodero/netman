@@ -128,7 +128,7 @@ contenedor. Como no depende de nada de la petición, con `lifetime: auto` es
 singleton. En `netman_gen.go`, la función de cada ruta protegida pide el guard
 y llama a `Allow` antes que nada:
 
-<TutorialCode step="08-guards" file="netman_gen.go" mark="181-187" collapse={['1-178', '201-298']} />
+<TutorialCode step="08-guards" file="netman_gen.go" mark="187-193" collapse={['1-184', '207-304']} />
 
 Fíjate en el orden: primero `Allow` (líneas 181 a 187), después
 `netman.DecodeJSON`, que lee el cuerpo, y después `in.Validate()`. Si `Allow`

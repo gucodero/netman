@@ -1,2 +1,2 @@
-main.go:18:43: tagman: undefined: NewItemsController (TM001)
+main.go:16:43: tagman: undefined: NewItemsController (TM001)
 newman.yaml:4:15: newman: unknown lifetime "forever"; it is auto, singleton, factory or scoped (NM601)

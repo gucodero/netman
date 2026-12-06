@@ -22,7 +22,7 @@ func TestInit(t *testing.T) {
 	}
 	dir := t.TempDir()
 	testmod.Prepare(t, dir)
-	files := append(Files(), "netman_gen.go", "netman_gen_test.go", "openapi.json", "newman_gen.go", "hello/newman_structs_gen.go", "hello/tagman_gen.go")
+	files := append(Files(), "netman_gen.go", "netman_gen_test.go", "netman_scope_gen.go", "openapi.json", "newman_gen.go", "hello/newman_structs_gen.go", "hello/tagman_gen.go")
 
 	// An Init that fails at its last step takes back what it wrote, and
 	// nothing else, so that it can run again.
@@ -120,6 +120,72 @@ func TestInit(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "already has AGENTS.md, hello/hello.go, main.go") {
 		t.Errorf("second init: %v", err)
 	}
+
+	goCmd := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return string(out)
+	}
+	path := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
+
+	// main.go declares NewmanScope again, as the one of netman v0.4 or an
+	// agent that follows an AGENTS.md of then: netman warns (NT010) and
+	// keeps netman_scope_gen.go, without NewmanScope. go generate reads the
+	// files of the package after main.go, where it runs netman, and stops
+	// on one that netman removed.
+	mainSrc, err := os.ReadFile(path("main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	withScope := strings.Replace(string(mainSrc), `import "github.com/gucodero/netman"`, `import (
+	"context"
+	"net/http"
+
+	"github.com/gucodero/netman"
+)
+
+func NewmanScope(ctx context.Context, r *http.Request) {}`, 1)
+	if err := os.WriteFile(path("main.go"), []byte(withScope), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := goCmd(dir, "generate", "./..."); !strings.Contains(out, "(NT010)") {
+		t.Errorf("go generate with the NewmanScope of the application:\n%s", out)
+	}
+	if _, err := os.Stat(path("netman_scope_gen.go")); err != nil {
+		t.Errorf("netman_scope_gen.go: %v", err)
+	}
+	goCmd(dir, "build", "./...")
+	if err := os.WriteFile(path("main.go"), mainSrc, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// main moves to cmd/app, and netman runs from the root: it removes
+	// what it and newman generated in the root, which would be a package
+	// main without func main.
+	if err := os.MkdirAll(path("cmd/app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"main.go", "main_test.go"} {
+		if err := os.Rename(path(f), path("cmd/app/"+f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	goCmd(dir, "run", Tool, "./...")
+	for _, f := range []string{"netman_gen.go", "netman_gen_test.go", "netman_scope_gen.go", "openapi.json", "newman_gen.go"} {
+		if _, err := os.Stat(path(f)); err == nil {
+			t.Errorf("%s is left in the root after main moved to cmd/app", f)
+		}
+		if _, err := os.Stat(path("cmd/app/" + f)); err != nil {
+			t.Errorf("cmd/app/%s: %v", f, err)
+		}
+	}
+	goCmd(dir, "build", "./...")
+	goCmd(dir, "run", Tool, "-check", "./...")
 }
 
 func TestInitModule(t *testing.T) {

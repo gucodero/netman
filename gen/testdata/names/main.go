@@ -9,13 +9,11 @@ package main
 
 import (
 	"context"
-	"net/http"
-	"os"
+
+	"github.com/gucodero/netman"
 )
 
-func main() { os.Exit(serve()) }
-
-func NewmanScope(ctx context.Context, r *http.Request) {}
+func main() { netman.Run() }
 
 // Query has a Validate, so that its route has a netmanParams.
 type Query struct {

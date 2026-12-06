@@ -1,13 +1,8 @@
 package main
 
 import (
-	"context"
-	"net/http"
-	"os"
-
+	"github.com/gucodero/netman"
 	_ "github.com/gucodero/netman/gen/testdata/openapi/api"
 )
 
-func main() { os.Exit(serve()) }
-
-func NewmanScope(ctx context.Context, r *http.Request) {}
+func main() { netman.Run() }

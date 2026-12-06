@@ -45,7 +45,7 @@ func TestCheckJSON(t *testing.T) {
 		t.Fatalf("exit %d: %s%s", code, stdout, stderr)
 	}
 	var out jsonOutcome
-	if err := json.Unmarshal([]byte(stdout), &out); err != nil || !out.OK || out.Version != 1 || len(out.Files) != 6 {
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil || !out.OK || out.Version != 1 || len(out.Files) != 7 {
 		t.Errorf("%v: %s", err, stdout)
 	}
 	checkJSONShape(t, stdout)
@@ -152,7 +152,7 @@ func TestGenerate(t *testing.T) {
 
 	// -dry-run prints the files and leaves the directory as it is.
 	out := expect("-dry-run", 0, "", "-dry-run", "./...")
-	for _, name := range []string{"netman_gen.go", "openapi.json", "netman_gen_test.go", "newman_gen.go", "hello/tagman_gen.go"} {
+	for _, name := range []string{"netman_gen.go", "openapi.json", "netman_gen_test.go", "netman_scope_gen.go", "newman_gen.go", "hello/tagman_gen.go"} {
 		if !strings.Contains(out, "// netman: "+path(name)+"\n\n") {
 			t.Errorf("-dry-run does not print %s", name)
 		}
@@ -184,7 +184,7 @@ func TestGenerate(t *testing.T) {
 		t.Fatalf("a second time: exit %d: %s", code, stderr)
 	}
 	var res jsonOutcome
-	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 6 || len(res.Diagnostics) != 0 {
+	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 7 || len(res.Diagnostics) != 0 {
 		t.Fatalf("%v: %s", err, out)
 	}
 	checkJSONShape(t, out)

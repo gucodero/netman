@@ -141,7 +141,7 @@ func (a *analyzer) checkPattern(r *Route) bool {
 }
 
 // checkConflicts reports the routes that match the same requests, which
-// net/http would refuse when serve() starts, and removes them. Then it
+// net/http would refuse when the server starts, and removes them. Then it
 // checks the path of //netman:openapi in the same mux, against the routes
 // that are left.
 func (a *analyzer) checkConflicts() {
@@ -150,7 +150,7 @@ func (a *analyzer) checkConflicts() {
 	for _, r := range a.routes {
 		if msg := refusal(mux, r.Method+" "+r.Pattern); msg != "" {
 			a.diags.Report(diag.RouteConflict, r.Pos, "route %s %s conflicts with another one: %s", r.Method, r.Pattern, msg).
-				Details = []string{"net/http would refuse both when serve() starts; change one of the paths"}
+				Details = []string{"net/http would refuse both when the server starts; change one of the paths"}
 			continue
 		}
 		kept = append(kept, r)
@@ -166,7 +166,7 @@ func (a *analyzer) checkConflicts() {
 	}
 }
 
-// refusal registers pattern in mux as serve() will, and returns why
+// refusal registers pattern in mux as the router of the server will, and returns why
 // net/http refuses it, or "": it is the one place that asks net/http, whose
 // words go in the diagnostics and their goldens.
 func refusal(mux *http.ServeMux, pattern string) (msg string) {
@@ -674,7 +674,7 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 				return &Access{Method: m.Method, InScope: m.InScope}, nil, true
 			case isWrapper && m.InScope:
 				a.diags.Report(diag.ScopedWrapper, at, "middleware %s is scoped, but netman builds it once, with the router", name).
-					Details = []string{"a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields", "with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why"}
+					Details = []string{"a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields", "with lifetime auto, it is scoped when it depends on a scoped module or on a value of the request (context.Context or *http.Request); newman -inspect shows why"}
 			case isWrapper:
 				return nil, &Middleware{Name: name, Module: &Access{Method: m.Method}}, true
 			default:

@@ -1,1 +1,1 @@
-main.go:16:2: tagman: field Name of In: unknown rule nosuchrule (TM201)
+main.go:14:2: tagman: field Name of In: unknown rule nosuchrule (TM201)

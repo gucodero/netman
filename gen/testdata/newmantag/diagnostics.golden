@@ -1,6 +1,6 @@
-main.go:22:2: tagman: field Scope of Job: its type uses an identifier that is not declared yet, so tagman cannot tell which rules it accepts (TM004)
+main.go:20:2: tagman: field Scope of Job: its type uses an identifier that is not declared yet, so tagman cannot tell which rules it accepts (TM004)
 	the identifier is declared by a file that another generator writes after tagman runs
 	check the field in a method validate() error instead of a tag, or declare its type in a file that is not generated
-main.go:23:2: tagman: field Deps of Job: its type uses an identifier that is not declared yet, so tagman cannot tell which rules it accepts (TM004)
+main.go:21:2: tagman: field Deps of Job: its type uses an identifier that is not declared yet, so tagman cannot tell which rules it accepts (TM004)
 	the identifier is declared by a file that another generator writes after tagman runs
 	check the field in a method validate() error instead of a tag, or declare its type in a file that is not generated

@@ -8,9 +8,9 @@ package main
 
 import (
 	"context"
-	"net/http"
 	"os"
 
+	"github.com/gucodero/netman"
 	"github.com/gucodero/netman/gen/testdata/newmanmissing/store"
 )
 
@@ -18,10 +18,8 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "run" {
 		os.Exit(runApp())
 	}
-	os.Exit(serve())
+	netman.Run()
 }
-
-func NewmanScope(ctx context.Context, r *http.Request) {}
 
 var (
 	_ = NewOrdersController()

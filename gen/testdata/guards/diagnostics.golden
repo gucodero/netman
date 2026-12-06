@@ -1,4 +1,4 @@
-main.go:22:1: netman: //netman:use MissingGuard: nothing named MissingGuard in package main or in a package that this file imports (NT301)
-main.go:26:1: netman: NoAllowGuard has no method Allow(ctx context.Context, r *http.Request) error, of a guard, nor Wrap(next http.Handler) http.Handler, of a middleware (NT302)
-main.go:30:1: netman: Helper is not a module of newman (NT302)
+main.go:20:1: netman: //netman:use MissingGuard: nothing named MissingGuard in package main or in a package that this file imports (NT301)
+main.go:24:1: netman: NoAllowGuard has no method Allow(ctx context.Context, r *http.Request) error, of a guard, nor Wrap(next http.Handler) http.Handler, of a middleware (NT302)
+main.go:28:1: netman: Helper is not a module of newman (NT302)
 	add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto (or "*Middleware")

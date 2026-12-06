@@ -124,7 +124,7 @@ type jsonOutcome struct {
 }
 
 // run is netman with its arguments, in the directory cwd: the one of the
-// package of main of the application.
+// package main of the application, or one above it.
 func run(cwd string, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {

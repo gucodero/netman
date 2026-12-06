@@ -29,6 +29,8 @@ type watching struct {
 	tick    chan time.Time
 	cycles  chan *fakeCycle
 	cancel  context.CancelFunc
+	// main is the directory of the output package, if not dir.
+	main atomic.Pointer[string]
 	// released is closed when the test ends, for the cycles it left.
 	released chan struct{}
 	stopped  chan struct{}
@@ -70,7 +72,13 @@ func startWatch(t *testing.T, files map[string]string) *watching {
 	}
 	go func() {
 		defer close(w.stopped)
-		if err := watch(ctx, w.dir, w.dir, w.tick, cycle); err != nil {
+		mainDir := func() string {
+			if m := w.main.Load(); m != nil {
+				return *m
+			}
+			return w.dir
+		}
+		if err := watch(ctx, w.dir, mainDir, w.tick, cycle); err != nil {
 			t.Errorf("watch: %v", err)
 		}
 	}()
@@ -222,9 +230,10 @@ const (
 	testDeclBody = "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tt.Log(F())\n}\n\nfunc netmanF() {}\n"
 )
 
-// TestWatchTests checks that a test of the package main counts for what it
-// declares, which the generators read, and not for the bodies of its
-// functions, which are not part of the application.
+// TestWatchTests checks that a test of the output package, out of a
+// package main, counts for what it declares, which the generators read, and
+// not for the bodies of its functions, which are not part of the
+// application.
 func TestWatchTests(t *testing.T) {
 	w := startWatch(t, map[string]string{"a.go": watchedFile})
 	w.finish(w.next(true), true)
@@ -266,6 +275,41 @@ func TestWatchTests(t *testing.T) {
 	}
 	w.look()
 	w.finish(w.next(true), true)
+}
+
+// TestWatchMoves checks that the output package that the first generation
+// finds out of Dir, as with netman dev from the root of the module and main
+// in cmd/app, does not start another cycle: the tests that watch leaves,
+// those of Dir, and those that it takes, those of cmd/app, are not a
+// change. Then the tests of cmd/app count, and those of Dir do not.
+func TestWatchMoves(t *testing.T) {
+	const mainFile = "package main\n\nfunc main() {}\n"
+	const mainTest = "package main\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {}\n"
+	w := startWatch(t, map[string]string{
+		"a.go": watchedFile, "a_test.go": testFile,
+		"cmd/app/main.go": mainFile, "cmd/app/main_test.go": mainTest,
+	})
+	c := w.next(true)
+	app := filepath.Join(w.dir, "cmd", "app")
+	w.main.Store(&app)
+	w.finish(c, true)
+	w.look()
+	w.idle("the output package in cmd/app")
+
+	w.write("a_test.go", testDecl)
+	w.look()
+	w.idle("a test of Dir, out of the output package")
+	w.write("cmd/app/main_test.go", strings.Replace(mainTest, "{}\n", "{\n\tt.Log(1)\n}\n", 1))
+	w.look()
+	w.idle("the body of a test of cmd/app")
+	w.write("cmd/app/main_test.go", mainTest+"\nfunc netmanF() {}\n")
+	w.look()
+	w.finish(w.next(true), true)
+
+	// Back to Dir: the same.
+	w.main.Store(nil)
+	w.look()
+	w.idle("the output package back in Dir")
 }
 
 // TestScanTests checks that scan returns the tests of the directory of
@@ -403,7 +447,7 @@ func TestWatchDone(t *testing.T) {
 // so that Run stops the application and cleans up, instead of ending the
 // process at once.
 func TestWatchPanic(t *testing.T) {
-	err := watch(context.Background(), t.TempDir(), "", nil, func(context.Context, bool) bool { panic("a bug of a generator") })
+	err := watch(context.Background(), t.TempDir(), func() string { return "" }, nil, func(context.Context, bool) bool { panic("a bug of a generator") })
 	if err == nil || !strings.Contains(err.Error(), "panic: a bug of a generator") || !strings.Contains(err.Error(), "watch_test.go") {
 		t.Errorf("watch returned %v, want the panic and its stack", err)
 	}

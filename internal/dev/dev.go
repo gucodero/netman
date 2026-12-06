@@ -35,7 +35,9 @@ import (
 
 // Options says what to serve.
 type Options struct {
-	// Dir is the directory of the package main.
+	// Dir is where the generators and the application run: the directory
+	// of the package main, or one above it, such as the root of the module,
+	// with Patterns that take it.
 	Dir      string
 	Patterns []string
 	Tags     []string
@@ -61,10 +63,13 @@ var StopTimeout = 15 * time.Second
 
 // Run generates the code, builds the application and serves it on a socket
 // that it keeps open, so that requests wait while the application restarts.
-// When a file changes it cancels the work in progress, generates the code
-// again unless only the bodies of functions changed, builds and restarts.
-// Of the tests, only what those of the package main declare is a change:
-// the generators read it.
+// It builds the output package, the package main where the generators
+// write netman_gen.go, wherever Dir is; in an application of netman v0.4
+// whose output package is a library, it builds the package of Dir, which
+// calls it. When a file changes it cancels the work in progress, generates
+// the code again unless only the bodies of functions out of the files of a
+// package main changed, builds and restarts. Of the tests, only what those
+// of the output package declare is a change: the generators read it.
 // A failed generation or build leaves the previous version serving, and a
 // failed generation stays owed: the next change generates even if it only
 // changes a body. Run returns when ctx is done. The application stops with
@@ -122,13 +127,13 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer os.RemoveAll(bin)
 
-	d := &runner{o: o, dir: dir, socket: socket, bin: bin}
+	d := &runner{o: o, dir: dir, out: dir, build: dir, socket: socket, bin: bin}
 	defer d.stop()
 	d.logf("serving on %s", ln.Addr())
 
 	tick := time.NewTicker(o.Poll)
 	defer tick.Stop()
-	return watch(ctx, root, dir, tick.C, d.cycle)
+	return watch(ctx, root, d.outDir, tick.C, d.cycle)
 }
 
 // supported reports whether netman dev runs on an operating system. Run
@@ -145,15 +150,19 @@ func supported(goos string) error {
 // watch is the scheduler of Run. It runs cycle once, generating, and then
 // looks at the files of root on every tick: when one changed it cancels
 // the cycle in progress and runs another one, which generates unless only
-// the bodies of functions changed since the last cycle that generated. A
-// test of mainDir, the directory of the package main, counts only for what
-// it declares: a change in the bodies of its functions starts nothing.
+// the bodies of functions changed since the last cycle that generated (see
+// shape). Of the tests, it looks only at those of mainDir, the directory of
+// the output package, as the last cycle that generated found it, and only
+// at what they declare: a change in the bodies of their functions starts
+// nothing. When mainDir changes, the tests that it leaves and those that
+// it takes are not a change: the generation that moved it read them.
 // cycle reports whether it generated the code: a generation that failed or
 // was cancelled stays owed to the next cycle. There is one cycle at a
 // time. watch returns when ctx is done, after the cycle in progress, or
 // with an error when a cycle panics.
-func watch(ctx context.Context, root, mainDir string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) (generated bool)) error {
-	files := scan(root, mainDir)
+func watch(ctx context.Context, root string, mainDir func() string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) (generated bool)) error {
+	dir := mainDir()
+	files := scan(root, dir)
 	shapes := make(map[string][32]byte)
 	for p := range files {
 		shapes[p] = shape(p)
@@ -191,7 +200,25 @@ func watch(ctx context.Context, root, mainDir string, tick <-chan time.Time, cyc
 			needGen = needGen || cur.generate && !cur.generated
 			cur = nil
 		case <-tick:
-			now := scan(root, mainDir)
+			nd := mainDir()
+			now := scan(root, nd)
+			if nd != dir {
+				// The generation that moved the output package read the
+				// tests of nd: they are where the next changes start from.
+				for p := range files {
+					if isTestOf(p, dir) {
+						delete(files, p)
+						delete(shapes, p)
+					}
+				}
+				for p, s := range now {
+					if isTestOf(p, nd) {
+						files[p] = s
+						shapes[p] = shape(p)
+					}
+				}
+				dir = nd
+			}
 			changed := diff(files, now)
 			if len(changed) == 0 {
 				continue
@@ -225,6 +252,11 @@ func watch(ctx context.Context, root, mainDir string, tick <-chan time.Time, cyc
 			pending = true
 		}
 	}
+}
+
+// isTestOf reports whether p is a test of the package of dir.
+func isTestOf(p, dir string) bool {
+	return strings.HasSuffix(p, "_test.go") && filepath.Dir(p) == dir
 }
 
 // job is a cycle in progress.
@@ -268,6 +300,11 @@ type runner struct {
 	mu   sync.Mutex
 	app  *exec.Cmd
 	exit chan struct{}
+	// out is the directory of the output package, where the last cycle that
+	// generated wrote netman_gen.go, and build the one of the package that
+	// is built: out, if the output package is a package main, and dir
+	// otherwise. Both are dir until then.
+	out, build string
 
 	logMu sync.Mutex
 }
@@ -323,6 +360,11 @@ func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 		}
 		d.logf("generated the code (%d files changed)", written)
 		generated = true
+		if out, build, ok := output(res.Files, d.dir); ok {
+			d.mu.Lock()
+			d.out, d.build = out, build
+			d.mu.Unlock()
+		}
 	} else {
 		d.logf("only the bodies of functions changed: not generating")
 	}
@@ -348,15 +390,61 @@ func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 	return generated
 }
 
-// buildArgs are the arguments of the go command that builds the
-// application into exe, with the build tags that the generators saw: an
-// explicit -tags replaces the one of GOFLAGS, so it carries those too.
+// output returns the directory of the output package, where files write
+// netman_gen.go, and the one of the package to build: the output package,
+// if it is a package main, and dir otherwise, in an application of netman
+// v0.4 whose output package is a library that main, in dir, calls. It
+// reports false if files do not write netman_gen.go.
+func output(files []gen.File, dir string) (out, build string, ok bool) {
+	for _, f := range files {
+		if filepath.Base(f.Path) != analysis.Filename || f.Source == nil {
+			continue
+		}
+		out, build = filepath.Dir(f.Path), dir
+		if file, err := parser.ParseFile(token.NewFileSet(), f.Path, f.Source, parser.PackageClauseOnly); err == nil && file.Name.Name == "main" {
+			build = out
+		}
+		return out, build, true
+	}
+	return "", "", false
+}
+
+// outDir returns the directory of the output package.
+func (d *runner) outDir() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.out == "" {
+		return d.dir
+	}
+	return d.out
+}
+
+// buildDir returns the directory of the package to build.
+func (d *runner) buildDir() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.build == "" {
+		return d.dir
+	}
+	return d.build
+}
+
+// buildArgs are the arguments of the go command that builds the package of
+// buildDir into exe, from dir, with the build tags that the generators saw:
+// an explicit -tags replaces the one of GOFLAGS, so it carries those too.
 func (d *runner) buildArgs(exe string) []string {
 	args := []string{"build", "-o", exe}
 	if len(d.o.Tags) > 0 {
 		args = append(args, analysis.TagsFlag(d.dir, d.o.Tags))
 	}
-	return append(args, ".")
+	pkg := "."
+	build := d.buildDir()
+	if rel, err := filepath.Rel(d.dir, build); err != nil {
+		pkg = build
+	} else if rel != "." {
+		pkg = "./" + filepath.ToSlash(rel)
+	}
+	return append(args, pkg)
 }
 
 func (d *runner) start(exe string) error {
@@ -448,7 +536,7 @@ type stamp struct {
 // generated are the files that netman, newman and tagman write: they change
 // because of the others.
 var generated = map[string]bool{
-	analysis.Filename: true, codegen.TestFilename: true,
+	analysis.Filename: true, codegen.TestFilename: true, codegen.ScopeFilename: true,
 	newman.DefaultFilename: true, newman.StructsFilename: true, tagman.Filename: true,
 }
 
@@ -504,10 +592,15 @@ func diff(old, now map[string]stamp) []string {
 	return out
 }
 
-// shape hashes a Go file without the bodies of its functions, which is
-// all that the generators do not read: the rest (the declarations, every
-// comment, the build constraints) may change what they generate. A file
-// that cannot be parsed, or that is not Go, hashes its bytes.
+// shape hashes a Go file without the bodies of its functions, which the
+// generators do not read out of the files of a package main: the rest (the
+// declarations, every comment, the build constraints) may change what they
+// generate. In a package main they read the bodies too: main calls
+// netman.Run, which marks the output package, and a use of serve is NT011.
+// Its tests are not part of the application: what they declare is all that
+// changes the code, and a change in their bodies would restart it for
+// nothing. A file of a package main that is not a test, one that cannot be
+// parsed, or one that is not Go, hashes its bytes.
 func shape(p string) [32]byte {
 	src, err := os.ReadFile(p)
 	if err != nil || !strings.HasSuffix(p, ".go") {
@@ -515,7 +608,7 @@ func shape(p string) [32]byte {
 	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, p, src, parser.SkipObjectResolution)
-	if err != nil {
+	if err != nil || f.Name.Name == "main" && !strings.HasSuffix(p, "_test.go") {
 		return sha256.Sum256(src)
 	}
 	h := sha256.New()

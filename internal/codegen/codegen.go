@@ -1,4 +1,5 @@
-// Package codegen writes netman_gen.go: serve(), the router and one
+// Package codegen writes netman_gen.go: the init function that registers
+// the application, which main runs with netman.Run(), the router and one
 // function per route that opens a scope of newman, runs the guards, reads
 // and validates the request, calls the handler and writes the response.
 package codegen
@@ -66,6 +67,7 @@ func (e *Error) Error() string {
 // *Error.
 func Generate(prog *analysis.Program, spec []byte, reserved []string) ([]byte, error) {
 	g := newGenerator(prog, locals, reserved)
+	g.register()
 	g.serve()
 	g.config()
 	g.router()
@@ -223,12 +225,38 @@ func (g *generator) typ(t types.Type) string {
 	})
 }
 
+// register writes the init function that registers the application, which
+// main runs with netman.Run(). Only in a package main: Go has one per
+// binary, and netman.Register panics when it is called twice. An output
+// package that is not main, the one of NewmanScope in a library, gets serve
+// alone, as before netman.Run.
+func (g *generator) register() {
+	if g.prog.Out.Name() != "main" {
+		return
+	}
+	netman := g.pkg("github.com/gucodero/netman", "netman")
+	g.printf(`// init registers the application: main runs it with netman.Run().
+func init() {
+	%[1]s.Register(%[1]s.App{Start: newmanStart, Close: newmanClose, Config: netmanConfig, Router: netmanRouter})
+}
+
+`, netman)
+}
+
+// serve writes serve, which is deprecated: its Deprecated paragraph says
+// what replaces it, which in a package that is not main, without init, is
+// to move the application to main, as NT011 says there.
 func (g *generator) serve() {
 	netman, slog := g.pkg("github.com/gucodero/netman", "netman"), g.pkg("log/slog", "slog")
+	deprecated := "main calls netman.Run(), which serves what init registers."
+	if g.prog.Out.Name() != "main" {
+		deprecated = "move NewmanScope, NetmanConfig and the directives of the API to\n// the package main, which calls netman.Run()."
+	}
 	g.printf(`// serve runs the application: it builds the eager singletons of newman,
 // configures the server, serves the routes until the process gets SIGINT
-// or SIGTERM, and closes the singletons. It returns the exit status: call
-// it as os.Exit(serve()).
+// or SIGTERM, and closes the singletons. It returns the exit status.
+//
+// Deprecated: %[3]s
 func serve() int {
 	if err := newmanStart(); err != nil {
 		%[2]s.Error("netman: starting the application", "err", err)
@@ -261,7 +289,7 @@ func serve() int {
 	return code
 }
 
-`, netman, slog)
+`, netman, slog, deprecated)
 }
 
 // config writes netmanConfig, which calls NetmanConfig if the application
@@ -293,9 +321,9 @@ func (g *generator) config() {
 func (g *generator) router() {
 	http, netman := g.pkg("net/http", "http"), g.pkg("github.com/gucodero/netman", "netman")
 	g.printf(`// netmanHandler routes each request to its handler. Tests can serve it
-// with net/http/httptest, wrapped by netman.Handler as serve does. If a
-// middleware cannot be built, every request is a 500 with the error in the
-// log; serve uses netmanRouter, and does not start.
+// with net/http/httptest, wrapped by netman.Handler as netman.Run does. If
+// a middleware cannot be built, every request is a 500 with the error in
+// the log; netman.Run uses netmanRouter, and does not start.
 func netmanHandler() %[1]s.Handler {
 	h, err := netmanRouter()
 	if err != nil {
@@ -370,9 +398,9 @@ func (g *generator) object(obj types.Object) string {
 
 // access is the expression that gets a module. newmanInstance.<method>(),
 // s.<method>() on the scope of newmanBeginScope, and the newmanStart and
-// newmanClose of serve, are what newman documents of its generated code
-// (Program and Module.Method in its gen/describe.go): the versions of
-// newman that an application may use keep them.
+// newmanClose of init and serve, are what newman documents of its
+// generated code (Program and Module.Method in its gen/describe.go): the
+// versions of newman that an application may use keep them.
 func access(a analysis.Access) string {
 	if a.InScope {
 		return "s." + a.Method + "()"
