@@ -13,11 +13,20 @@ import (
 )
 
 // serve runs the application: it builds the eager singletons of newman,
-// serves the routes until the process gets SIGINT or SIGTERM, and closes the
-// singletons. It returns the exit status: call it as os.Exit(serve()).
+// configures the server, serves the routes until the process gets SIGINT
+// or SIGTERM, and closes the singletons. It returns the exit status: call
+// it as os.Exit(serve()).
 func serve() int {
 	if err := newmanStart(); err != nil {
 		slog.Error("netman: starting the application", "err", err)
+		if err := newmanClose(); err != nil {
+			slog.Error("netman: closing the application", "err", err)
+		}
+		return 1
+	}
+	cfg, err := netmanConfig()
+	if err != nil {
+		slog.Error("netman: configuring the server", "err", err)
 		if err := newmanClose(); err != nil {
 			slog.Error("netman: closing the application", "err", err)
 		}
@@ -31,12 +40,22 @@ func serve() int {
 		}
 		return 1
 	}
-	code := netman.Main(netman.Config{}, h)
+	code := netman.Main(cfg, h)
 	if err := newmanClose(); err != nil {
 		slog.Error("netman: closing the application", "err", err)
 		code = 1
 	}
 	return code
+}
+
+// netmanConfig is the configuration of the server: it calls NetmanConfig
+// with its modules.
+func netmanConfig() (netman.Config, error) {
+	p0, err := newmanInstance.settingsSingleton()
+	if err != nil {
+		return netman.Config{}, err
+	}
+	return NetmanConfig(p0), nil
 }
 
 // netmanHandler routes each request to its handler. Tests can serve it

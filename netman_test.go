@@ -243,3 +243,27 @@ func TestListenInherited(t *testing.T) {
 		t.Errorf("bad variable: %v", err)
 	}
 }
+
+// TestConfigMiddlewares checks that the middlewares of Config run in order,
+// inside the request ID and the recovery from panics.
+func TestConfigMiddlewares(t *testing.T) {
+	var order []string
+	mw := func(name string) Middleware {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				order = append(order, name)
+				if RequestID(r.Context()) == "" {
+					t.Errorf("%s runs without a request ID", name)
+				}
+				next.ServeHTTP(w, r)
+			})
+		}
+	}
+	h := Handler(Config{Logger: slog.New(slog.DiscardHandler), Middlewares: []Middleware{mw("a"), mw("b")}},
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { panic("boom") }))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	if strings.Join(order, ",") != "a,b" || w.Code != 500 {
+		t.Errorf("order %v, status %d", order, w.Code)
+	}
+}

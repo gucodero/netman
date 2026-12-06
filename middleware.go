@@ -28,10 +28,13 @@ type Wrapper interface {
 
 // Handler wraps h with what every request of netman goes through, outermost
 // first: a request ID, the log of the request, recovering from a panic as a
-// 500, and the limit of the body. Serve applies it; it is exported for tests
+// 500, the limit of the body, and cfg.Middlewares. Serve applies it; it is exported for tests
 // and other servers.
 func Handler(cfg Config, h http.Handler) http.Handler {
 	cfg = cfg.withDefaults()
+	for i := len(cfg.Middlewares) - 1; i >= 0; i-- {
+		h = cfg.Middlewares[i](h)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		st := &requestState{id: requestID(r)}

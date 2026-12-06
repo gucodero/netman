@@ -33,6 +33,9 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	// Logger logs each request; nil is slog.Default().
 	Logger *slog.Logger
+	// Middlewares wrap every route, the first outermost, inside the request
+	// ID, the log and the recovery from panics of Handler.
+	Middlewares []Middleware
 }
 
 func (c Config) withDefaults() Config {
