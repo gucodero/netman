@@ -30,8 +30,13 @@ type Wrapper interface {
 
 // Handler wraps h with what every request of netman goes through, outermost
 // first: a request ID, the log of the request, recovering from a panic as a
-// 500, the limit of the body, and cfg.Middlewares. Serve applies it; it is exported for tests
-// and other servers.
+// 500, the limit of the body, and cfg.Middlewares. Serve applies it; it is
+// exported for tests and other servers.
+//
+// A panic after the response started cannot be a 500. The log records it,
+// as an ERROR with the status that was sent, and Handler panics with
+// http.ErrAbortHandler: the server cuts the connection, so that the client
+// does not take what it got for the whole response.
 func Handler(cfg Config, h http.Handler) http.Handler {
 	cfg = cfg.withDefaults()
 	for i := len(cfg.Middlewares) - 1; i >= 0; i-- {
@@ -47,12 +52,13 @@ func Handler(cfg Config, h http.Handler) http.Handler {
 			r.Body = http.MaxBytesReader(rec, r.Body, cfg.MaxBodyBytes)
 		}
 		defer func() {
+			abort := false
 			if v := recover(); v != nil {
 				if v == http.ErrAbortHandler {
 					panic(v)
 				}
 				st.set(fmt.Errorf("panic: %v\n%s", v, debug.Stack()), true)
-				if !rec.wrote {
+				if abort = rec.wrote; !abort {
 					WriteError(rec, r, errors.New("panic"))
 				}
 			}
@@ -73,6 +79,9 @@ func Handler(cfg Config, h http.Handler) http.Handler {
 				level = slog.LevelError
 			}
 			cfg.Logger.LogAttrs(r.Context(), level, "request", attrs...)
+			if abort {
+				panic(http.ErrAbortHandler)
+			}
 		}()
 		h.ServeHTTP(rec, r)
 	})
@@ -173,7 +182,8 @@ func plain(s string) bool {
 	return true
 }
 
-// recorder remembers the status and size of a response.
+// recorder remembers the status and size of a response, and whether it
+// started: once it did, a panic cannot be answered with a 500.
 type recorder struct {
 	http.ResponseWriter
 	code  int
@@ -182,6 +192,12 @@ type recorder struct {
 }
 
 func (r *recorder) WriteHeader(code int) {
+	// An informational status, as net/http tells them, comes before that of
+	// the response, which is still to be written.
+	if code >= 100 && code <= 199 && code != http.StatusSwitchingProtocols {
+		r.ResponseWriter.WriteHeader(code)
+		return
+	}
 	if !r.wrote {
 		r.code, r.wrote = code, true
 	}
@@ -204,3 +220,18 @@ func (r *recorder) status() int {
 
 // Unwrap lets http.ResponseController reach the writer of the server.
 func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// FlushError sends what the response has so far, for
+// http.ResponseController: from then on the response has started. The error
+// is http.ErrNotSupported when the writer of the server cannot flush.
+func (r *recorder) FlushError() error {
+	err := http.NewResponseController(r.ResponseWriter).Flush()
+	if !errors.Is(err, http.ErrNotSupported) {
+		r.wrote = true
+	}
+	return err
+}
+
+// Flush makes the recorder an http.Flusher, for the code that asserts it
+// instead of using http.ResponseController.
+func (r *recorder) Flush() { _ = r.FlushError() }

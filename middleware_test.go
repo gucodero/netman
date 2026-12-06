@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -137,6 +138,134 @@ func TestHandler(t *testing.T) {
 		big := httptest.NewRequest("POST", "/b", strings.NewReader(`{"name":"`+strings.Repeat("x", 2<<20)+`"}`))
 		if w, _ := logged(t, Config{MaxBodyBytes: -1}, read, big); w.Code != 200 {
 			t.Errorf("%d %s", w.Code, w.Body)
+		}
+	})
+}
+
+// overHTTP serves one request to h, inside Handler, with a real server, and
+// returns the status and the body that the client got, the error of
+// getting them, and the log.
+func overHTTP(t *testing.T, h http.HandlerFunc) (status int, body string, err error, log string) {
+	t.Helper()
+	var buf bytes.Buffer
+	srv := httptest.NewServer(Handler(Config{Logger: slog.New(slog.NewTextHandler(&buf, nil))}, h))
+	resp, err := srv.Client().Get(srv.URL)
+	if err == nil {
+		var b []byte
+		b, err = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		status, body = resp.StatusCode, string(b)
+	}
+	srv.Close() // waits for the handler, which logs after it answers
+	return status, body, err, buf.String()
+}
+
+// TestPanicAfterResponse checks that a panic after the response started,
+// which cannot be a 500, cuts the connection instead of leaving the client
+// with what looks like a whole response, and that the log has the status
+// that was sent.
+func TestPanicAfterResponse(t *testing.T) {
+	for _, tt := range []struct {
+		desc   string
+		h      http.HandlerFunc
+		got    int // the status that reached the client before the connection was cut, if any
+		logged int
+	}{
+		{"after Write", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, `{"partial":`)
+			panic("boom")
+		}, 0, 200},
+		{"after WriteHeader", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "10")
+			w.WriteHeader(201)
+			panic("boom")
+		}, 0, 201},
+		{"after Flush of http.Flusher", func(w http.ResponseWriter, r *http.Request) {
+			w.(http.Flusher).Flush()
+			panic("boom")
+		}, 200, 200},
+		{"after Flush of http.ResponseController", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(202)
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("Flush: %v", err)
+			}
+			panic("boom")
+		}, 202, 202},
+	} {
+		t.Run(tt.desc, func(t *testing.T) {
+			status, body, err, log := overHTTP(t, tt.h)
+			if err == nil {
+				t.Errorf("the client got a whole response: %d %q", status, body)
+			}
+			if status != tt.got {
+				t.Errorf("status %d, want %d", status, tt.got)
+			}
+			if strings.Contains(body, "Internal Server Error") {
+				t.Errorf("a problem written after the response started: %q", body)
+			}
+			if !strings.Contains(log, "level=ERROR") || !strings.Contains(log, fmt.Sprintf("status=%d ", tt.logged)) || !strings.Contains(log, "panic: boom") {
+				t.Errorf("log: %s", log)
+			}
+		})
+	}
+
+	// Without a server to cut the connection, the panic is that of
+	// net/http for it.
+	t.Run("the panic of Handler", func(t *testing.T) {
+		defer func() {
+			if v := recover(); v != http.ErrAbortHandler {
+				t.Errorf("recovered %v, want http.ErrAbortHandler", v)
+			}
+		}()
+		logged(t, Config{}, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, "partial")
+			panic("boom")
+		}, httptest.NewRequest("GET", "/", nil))
+	})
+}
+
+// TestFlushNotSupported checks that a flush that the writer of the server
+// cannot do says so, and does not count as the start of the response.
+func TestFlushNotSupported(t *testing.T) {
+	h := func(w http.ResponseWriter, r *http.Request) {
+		if err := http.NewResponseController(w).Flush(); !errors.Is(err, http.ErrNotSupported) {
+			t.Errorf("Flush: %v, want http.ErrNotSupported", err)
+		}
+		w.(http.Flusher).Flush()
+		panic("boom")
+	}
+	var buf bytes.Buffer
+	gone := &brokenWriter{header: http.Header{}}
+	Handler(Config{Logger: slog.New(slog.NewTextHandler(&buf, nil))}, http.HandlerFunc(h)).ServeHTTP(gone, httptest.NewRequest("GET", "/", nil))
+	if len(gone.codes) != 1 || gone.codes[0] != 500 || !strings.Contains(buf.String(), "status=500") {
+		t.Errorf("statuses %v\nlog: %s", gone.codes, buf.String())
+	}
+}
+
+// TestInformationalStatus checks that a 1xx status, which comes before that
+// of the response, is neither the status of the log nor the start of the
+// response.
+func TestInformationalStatus(t *testing.T) {
+	hints := func(w http.ResponseWriter) {
+		w.Header().Set("Link", "</style.css>; rel=preload")
+		w.WriteHeader(http.StatusEarlyHints)
+	}
+	t.Run("then the status", func(t *testing.T) {
+		status, _, err, log := overHTTP(t, func(w http.ResponseWriter, r *http.Request) {
+			hints(w)
+			WriteError(w, r, NotFound("no user"))
+		})
+		if err != nil || status != 404 || !strings.Contains(log, "status=404 ") {
+			t.Errorf("%d, %v\nlog: %s", status, err, log)
+		}
+	})
+	t.Run("then a panic", func(t *testing.T) {
+		status, body, err, log := overHTTP(t, func(w http.ResponseWriter, r *http.Request) {
+			hints(w)
+			panic("boom")
+		})
+		if err != nil || status != 500 || !strings.Contains(body, `"status":500`) || !strings.Contains(log, "status=500 ") {
+			t.Errorf("%d %q, %v\nlog: %s", status, body, err, log)
 		}
 	})
 }

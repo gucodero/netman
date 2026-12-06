@@ -172,8 +172,10 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   apagado ordenado de 10 s al recibir SIGINT o SIGTERM. Cada petición lleva un
   `X-Request-ID` (el del cliente si es seguro, o uno nuevo;
   `netman.RequestID(ctx)`), una línea de log con `slog` y recover de panics
-  como 500. `Config.Middlewares` envuelve todas las rutas, dentro del log y
-  del recover. Con `NETMAN_LISTENER_FD` (`netman.ListenerEnv`), que pone
+  como 500; si el panic llega con la respuesta ya empezada, queda en el log
+  y la conexión se corta, para que el cliente no tome por completa una
+  respuesta a medias. `Config.Middlewares` envuelve todas las rutas, dentro
+  del log y del recover. Con `NETMAN_LISTENER_FD` (`netman.ListenerEnv`), que pone
   `netman dev`, atiende en ese socket heredado en lugar de `Addr`. Con
   `NETMAN_PARENT_FD` (`netman.ParentEnv`), que también pone, se apaga cuando
   `netman dev` termina sin haberla detenido. La app
