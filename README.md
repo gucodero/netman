@@ -34,22 +34,29 @@ go run github.com/gucodero/netman/cmd/netman dev
 curl localhost:8080/hello/world
 ```
 
-`netman init [-dir d] [módulo]` escribe una aplicación nueva:
+`netman init [-dir d] [módulo]` escribe una aplicación nueva en el directorio
+actual o, con `-dir`, en otro, que puede no existir:
 
 - `go.mod`, si no hay uno; entonces necesita la ruta del módulo.
 - `main.go`, con `NewmanScope`, `serve()` y el `//go:generate`.
-- `newman.yaml`, con los sufijos `Controller`, `Service`, `Repository`,
-  `Guard` y `Middleware`.
+- `newman.yaml`, con la regla de `*Controller` y, comentadas, las de
+  `*Service`, `*Repository`, `*Guard` y `*Middleware`: una regla que no
+  coincide con ningún tipo es un aviso (NM603), así que cada una se descomenta
+  con el primer tipo de su clase.
 - `hello/hello.go`, con un controller y una ruta validada.
 - `main_test.go`, que prueba la ruta con el cliente generado.
 - `AGENTS.md`, con los comandos y las reglas para un agente.
 
-Después agrega netman, newman y tagman a `go.mod`, en las versiones con las que
-se compiló el netman que corre (o en la última publicada, si se compiló en su
-repositorio fuera de un commit etiquetado y sin cambios), y declara el
-generador como herramienta del módulo (la línea `tool` de `go.mod`). Al final
-genera el código y ordena `go.mod`. No escribe nada si alguno de esos archivos
-ya existe.
+Antes de escribirlos agrega netman, newman y tagman a `go.mod`, en las
+versiones con las que se compiló el netman que corre (o en la última publicada,
+si se compiló en su repositorio fuera de un commit etiquetado y sin cambios), y
+declara el generador como herramienta del módulo (la línea `tool` de `go.mod`).
+Al final genera el código y ordena `go.mod`. No escribe nada si alguno de esos
+archivos ya existe.
+
+Si falla, se puede volver a ejecutar. Un fallo al agregar los módulos (sin red,
+por ejemplo) deja a lo más el `go.mod`, que la siguiente ejecución usa. Uno
+posterior quita los archivos que `netman init` había escrito, y ningún otro.
 
 Para usar netman en un módulo que ya existe, sin `netman init`, declara la
 herramienta a mano:
@@ -513,6 +520,12 @@ netman [generate] [flags] [packages]
               muestra qué significa un código de netman y termina
 ```
 
+`-json` e `-inspect` cambian lo que netman imprime, no lo que hace: sin
+`-dry-run` ni `-check` también escriben los archivos generados. Para consultar
+las rutas sin escribir nada, `netman -inspect -check ./...`. `netman -h`,
+`netman init -h` y `netman dev -h` imprimen la ayuda de cada comando y
+terminan con 0.
+
 Sin paquetes, `netman` analiza solo `.`, el paquete del directorio actual,
 como el comando `go`; `netman dev` y `netman init` usan `./...`. Si un paquete
 del módulo con directivas `//netman` quedó fuera de los patrones, y los
@@ -664,13 +677,17 @@ trabajo necesario:
 5. **Si algo falla, sigue la versión anterior.** Cuando la generación o el
    build fallan, muestra el error y la versión anterior sigue atendiendo.
 6. **Apagado ordenado.** Detiene la versión anterior con SIGTERM, con el
-   apagado ordenado del servidor, antes de arrancar la nueva. Si `netman dev`
+   apagado ordenado del servidor, antes de arrancar la nueva. La espera 15
+   segundos, un plazo fijo que no sigue el `ShutdownTimeout` de
+   `NetmanConfig`: si no terminó, la mata y lo avisa. Si `netman dev`
    muere sin poder detenerla (un `kill -9`, por ejemplo), la aplicación lo
    nota y se apaga sola, sin quedarse con el socket. Un segundo Ctrl-C
    termina `netman dev` sin esperar a que la aplicación se apague.
 
-Pasar el socket solo funciona en macOS y Linux. Mientras no compiló ninguna
-versión, las peticiones esperan en el socket.
+Pasar el socket solo funciona en macOS y Linux: en Windows `netman dev`
+termina de inmediato con un error que lo dice (dentro de WSL es Linux, y
+funciona). Mientras no compiló ninguna versión, las peticiones esperan en el
+socket.
 
 ## Desarrollo
 

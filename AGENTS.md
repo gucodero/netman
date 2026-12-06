@@ -97,6 +97,20 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   están en `internal/project/testdata/readme`, con una copia de ese
   `newman.yaml`.
 
+## Cambios que cruzan repositorios
+
+netman usa los `gen` públicos de tagman y de newman, en las versiones de su
+`go.mod`. Un cambio que necesita algo nuevo de uno de ellos se publica en
+orden: primero el tag de tagman o de newman, que no dependen uno del otro, y
+después netman, que sube esa versión en su `go.mod`.
+
+Para probarlo antes de publicar, pon un `replace` temporal en `go.mod` hacia
+el checkout local (`go mod edit -replace github.com/gucodero/newman=../newman`).
+Lo siguen las pruebas de `gen` y también las aplicaciones de prueba de
+`TestInit`, `TestRun` y `TestGenerate`: `internal/testmod` copia a su `go.mod`
+lo que el de netman reemplaza de newman y de tagman. Un `go.work` no sirve:
+esas pruebas corren con `GOWORK=off`. El `replace` no se sube a `main`.
+
 ## Diagnósticos
 
 - Un problema nuevo lleva un código nuevo en `internal/diag/codes.go`: la

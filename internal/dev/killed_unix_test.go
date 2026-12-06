@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -29,6 +32,12 @@ func TestMain(m *testing.M) {
 		os.Exit(netman.Main(netman.Config{Logger: slog.New(slog.DiscardHandler)}, http.NotFoundHandler()))
 	case "dev":
 		os.Exit(startAndWait())
+	case "deaf":
+		// An application that does not stop on SIGTERM.
+		signal.Ignore(syscall.SIGTERM)
+		fmt.Println("deaf")
+		time.Sleep(time.Minute)
+		os.Exit(1)
 	}
 	os.Exit(m.Run())
 }
@@ -120,5 +129,44 @@ func TestKilled(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("the application outlived netman dev: the socket still takes requests")
 		}
+	}
+}
+
+// TestStopKills checks that stop kills an application that does not stop
+// StopTimeout after SIGTERM, and that the log says so: an application with
+// a longer ShutdownTimeout is cut in the middle of stopping.
+func TestStopKills(t *testing.T) {
+	defer func(d time.Duration) { StopTimeout = d }(StopTimeout)
+	StopTimeout = 200 * time.Millisecond
+	socket, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	// stop removes the binary of the application: a copy of this one.
+	self, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(t.TempDir(), "app")
+	if err := os.WriteFile(exe, self, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var log, out syncBuffer
+	t.Setenv(roleEnv, "deaf")
+	d := &runner{o: Options{Log: &log, Stdout: &out, Stderr: io.Discard}, dir: ".", socket: socket}
+	if err := d.start(exe); err != nil {
+		t.Fatal(err)
+	}
+	defer d.stop()
+	// Once it ignores the signal: before that, SIGTERM would end it.
+	for deadline := time.Now().Add(30 * time.Second); !strings.Contains(out.String(), "deaf"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the application did not start")
+		}
+	}
+	d.stop()
+	if got, want := log.String(), "netman dev: the application did not stop in the 200ms that netman dev waits after SIGTERM: killed\n"; got != want {
+		t.Errorf("the log is\n%swant\n%s", got, want)
 	}
 }

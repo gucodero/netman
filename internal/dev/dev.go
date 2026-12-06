@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/gucodero/netman"
 	"github.com/gucodero/netman/gen"
+	"github.com/gucodero/netman/internal/analysis"
 )
 
 // Options says what to serve.
@@ -42,12 +44,15 @@ type Options struct {
 	// Poll is how often the files are checked; 0 is 300ms.
 	Poll time.Duration
 	// Log receives the messages of netman dev; Stdout and Stderr, the output
-	// of the application.
+	// of the application. Run writes to Log from several goroutines, one
+	// Write at a time and a whole message in each.
 	Log, Stdout, Stderr io.Writer
 }
 
 // StopTimeout is how long Run waits for the application to stop after
-// SIGTERM before it kills it: a bit more than the ShutdownTimeout of netman.
+// SIGTERM before it kills it, and says so in Log: a bit more than the
+// default ShutdownTimeout of netman. It does not follow the one that the
+// application sets in its NetmanConfig.
 var StopTimeout = 15 * time.Second
 
 // Run generates the code, builds the application and serves it on a socket
@@ -60,8 +65,11 @@ var StopTimeout = 15 * time.Second
 // failed generation stays owed: the next change generates even if it only
 // changes a body. Run returns when ctx is done. The application stops with
 // Run, and also on its own if this process is killed (see
-// netman.ParentEnv).
+// netman.ParentEnv). On Windows Run fails before it does anything.
 func Run(ctx context.Context, o Options) error {
+	if err := supported(runtime.GOOS); err != nil {
+		return err
+	}
 	if o.Poll == 0 {
 		o.Poll = 300 * time.Millisecond
 	}
@@ -117,6 +125,17 @@ func Run(ctx context.Context, o Options) error {
 	tick := time.NewTicker(o.Poll)
 	defer tick.Stop()
 	return watch(ctx, root, dir, tick.C, d.cycle)
+}
+
+// supported reports whether netman dev runs on an operating system. Run
+// hands its socket to the application as an inherited file and stops it
+// with SIGTERM: Windows has neither, and each cycle would fail to start
+// the application while the requests wait on the socket.
+func supported(goos string) error {
+	if goos == "windows" {
+		return errors.New("netman dev does not run on Windows: it hands its socket to the application, which Windows does not allow; use WSL, or run go generate ./... and go run . after each change")
+	}
+	return nil
 }
 
 // watch is the scheduler of Run. It runs cycle once, generating, and then
@@ -245,10 +264,22 @@ type runner struct {
 	mu   sync.Mutex
 	app  *exec.Cmd
 	exit chan struct{}
+
+	logMu sync.Mutex
 }
 
+// logf writes a message of netman dev to Log, with its prefix.
 func (d *runner) logf(format string, args ...any) {
-	fmt.Fprintf(d.o.Log, "netman dev: "+format+"\n", args...)
+	d.print(fmt.Sprintf("netman dev: "+format, args...))
+}
+
+// print writes text to Log as lines of its own. Everything that goes to
+// Log goes through here: the cycle and the goroutine that waits for the
+// application write at the same time.
+func (d *runner) print(text string) {
+	d.logMu.Lock()
+	defer d.logMu.Unlock()
+	_, _ = io.WriteString(d.o.Log, text+"\n")
 }
 
 // cycle generates the code if generate, builds the application and
@@ -261,14 +292,16 @@ func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 		case ctx.Err() != nil:
 			return
 		case err != nil:
-			d.logf("%v", err)
+			// The errors of gen name their package, as those of a library
+			// do: here the prefix of netman dev takes its place.
+			d.logf("%s", strings.TrimPrefix(err.Error(), "netman: "))
 			return
 		case !res.OK():
 			d.logf("the code was not generated; the previous version keeps serving\n%s", res.Diagnostics.Format(d.dir))
 			return
 		}
 		if len(res.Diagnostics) > 0 {
-			fmt.Fprint(d.o.Log, res.Diagnostics.Format(d.dir))
+			d.print(res.Diagnostics.Format(d.dir)) // warnings
 		}
 		statuses, err := res.Check()
 		if err == nil {
@@ -292,11 +325,7 @@ func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 
 	d.builds++
 	exe := filepath.Join(d.bin, "app"+strconv.Itoa(d.builds))
-	args := []string{"build", "-o", exe}
-	if len(d.o.Tags) > 0 {
-		args = append(args, "-tags", strings.Join(d.o.Tags, ","))
-	}
-	cmd := exec.CommandContext(ctx, "go", append(args, ".")...)
+	cmd := exec.CommandContext(ctx, "go", d.buildArgs(exe)...)
 	cmd.Dir = d.dir
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
@@ -313,6 +342,17 @@ func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 	}
 	d.logf("started in %s", time.Since(start).Round(time.Millisecond))
 	return generated
+}
+
+// buildArgs are the arguments of the go command that builds the
+// application into exe, with the build tags that the generators saw: an
+// explicit -tags replaces the one of GOFLAGS, so it carries those too.
+func (d *runner) buildArgs(exe string) []string {
+	args := []string{"build", "-o", exe}
+	if len(d.o.Tags) > 0 {
+		args = append(args, analysis.TagsFlag(d.dir, d.o.Tags))
+	}
+	return append(args, ".")
 }
 
 func (d *runner) start(exe string) error {
@@ -360,7 +400,8 @@ func errOrOK(err error) string {
 }
 
 // stop stops the application, if it runs: SIGTERM, then SIGKILL after
-// StopTimeout.
+// StopTimeout, which it logs: the application was cut in the middle of
+// stopping.
 func (d *runner) stop() {
 	d.mu.Lock()
 	cmd, exit := d.app, d.exit
@@ -375,6 +416,7 @@ func (d *runner) stop() {
 	case <-time.After(StopTimeout):
 		_ = cmd.Process.Kill()
 		<-exit
+		d.logf("the application did not stop in the %s that netman dev waits after SIGTERM: killed", StopTimeout)
 	}
 	_ = os.Remove(cmd.Path)
 }

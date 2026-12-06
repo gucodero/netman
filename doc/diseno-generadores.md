@@ -233,7 +233,11 @@ regla por regla, está en el [README](../README.md#openapi).
   segundo. La caché de compilación de Go se encarga del resto.
 - **`netman init`** agrega netman, newman y tagman en las versiones con las que
   se compiló el netman que corre, y escribe un `AGENTS.md` en inglés, como los
-  comentarios del código generado.
+  comentarios del código generado. Su `newman.yaml` trae activa solo la regla
+  `*Controller`: las de `*Service`, `*Repository`, `*Guard` y `*Middleware` van
+  comentadas hasta que la aplicación tenga un tipo de cada clase, porque una
+  regla que no coincide con ningún tipo es un aviso de newman (NM603) y la
+  aplicación nueva genera sin avisos.
 - **Después de v0.1.0, fuera del plan:** v0.2.0 agregó los middlewares
   (`//netman:use` acepta además un módulo con `Wrap` o una función
   `func(http.Handler) http.Handler`, en una ruta o sobre el tipo del
