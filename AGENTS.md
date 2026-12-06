@@ -20,8 +20,21 @@ pull request.
 `TestRun` (`internal/dev`) y `TestGenerate` (`cmd/netman`) corren `netman init`
 en un directorio temporal, con el netman de este repositorio y el newman y el
 tagman de `go.mod` (`internal/testmod`), y bajan módulos si no están en la
-caché. `go test -short ./...` salta esas tres; los fixtures de `gen` se
-compilan igual.
+caché.
+
+`go test -short ./...` tarda segundos, porque salta todo lo que corre los
+generadores (cada corrida carga los paquetes de una aplicación varias veces
+con el comando `go`) o compila una aplicación: en `gen`, las pruebas que
+empiezan con `slow(t)`, que son las que llaman a `Run` o a `verify`, casi
+todas; `TestCheckJSON`, `TestInspect`, `TestDiagnosticsText` y `TestGenerate`
+(`cmd/netman`); `TestAgentsExamples` y `TestInit` (`internal/project`); y
+`TestRun` (`internal/dev`). Quedan el runtime, las pruebas unitarias de
+`internal/...` y las que atan el README al código: es el ciclo rápido para
+el runtime y para las funciones puras, y una prueba nueva que corra los
+generadores se salta igual con `-short`. Un cambio del análisis o de las
+plantillas se prueba mientras tanto con un fixture,
+`go test ./gen -run 'TestDiagnostics/requests$'` o `-run TestParams`, que
+tarda un par de segundos, y con la suite entera antes de terminar.
 
 ## Cómo está organizado
 

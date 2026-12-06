@@ -33,8 +33,12 @@ func netman(dir string, args ...string) (code int, stdout, stderr string) {
 }
 
 // TestCheckJSON runs -check -json on the example, which is up to date, and
-// -json on a fixture with errors.
+// on a fixture with errors: with -check, the day that fixture has no errors
+// the command still writes nothing in testdata.
 func TestCheckJSON(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the generators on the example and on a fixture")
+	}
 	code, stdout, stderr := netman(repo(t, "examples", "basic"), "-check", "-json", "./...")
 	if code != 0 || stderr != "" {
 		t.Fatalf("exit %d: %s%s", code, stdout, stderr)
@@ -45,7 +49,7 @@ func TestCheckJSON(t *testing.T) {
 	}
 	checkJSONShape(t, stdout)
 
-	code, stdout, stderr = netman(repo(t, "gen", "testdata", "guards"), "-json", "./...")
+	code, stdout, stderr = netman(repo(t, "gen", "testdata", "guards"), "-check", "-json", "./...")
 	if code != 1 || stderr != "" {
 		t.Fatalf("exit %d, want 1: %s", code, stderr)
 	}
@@ -58,6 +62,9 @@ func TestCheckJSON(t *testing.T) {
 
 // TestInspect checks that -inspect describes the routes.
 func TestInspect(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the generators on the example")
+	}
 	code, stdout, stderr := netman(repo(t, "examples", "basic"), "-inspect", "-check", "./...")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
@@ -200,6 +207,9 @@ func TestGenerate(t *testing.T) {
 // TestDiagnosticsText checks that the errors of the code go to stderr with
 // their codes, and that nothing is written.
 func TestDiagnosticsText(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the generators on a fixture")
+	}
 	dir := repo(t, "gen", "testdata", "guards")
 	code, stdout, stderr := netman(dir, "./...")
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "(NT301)") || strings.Contains(stderr, dir) {

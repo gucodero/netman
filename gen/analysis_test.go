@@ -20,6 +20,7 @@ func TestBodyValidate(t *testing.T) { runFixture(t, "bodyvalidate") }
 // for the problems that do not fit in a fixture: a package has one
 // NetmanConfig, and code that does not compile cannot be in the tree.
 func TestOverlayDiagnostics(t *testing.T) {
+	slow(t)
 	dir := fixture("noroutes")
 	const want = "declare func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman (NT007)"
 	const imports = "package main\n\nimport \"github.com/gucodero/netman\"\n\n"
@@ -61,6 +62,7 @@ func TestOverlayDiagnostics(t *testing.T) {
 // TestNoPackages checks who reports patterns that match no package: tagman,
 // which loads them first, not netman with NT002.
 func TestNoPackages(t *testing.T) {
+	slow(t)
 	dir := fixture("noroutes")
 	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./nothing/..."}})
 	if err != nil {
