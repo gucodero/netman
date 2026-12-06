@@ -426,12 +426,21 @@ Al ser un `_test.go`, `httptest` no llega al binario.
 `netman -check` en CI falla si quedó desactualizado.
 
 El archivo es de netman, y lo dice su marca: `"x-generator": "netman"` en la
-raíz del documento. netman solo reemplaza o borra un `openapi.json` que la
-tiene. Si donde va el suyo, junto a `NewmanScope`, hay un `openapi.json` sin
-la marca, es de la aplicación: netman no genera nada y lo informa (NT009),
-para que lo muevas o le cambies el nombre. El `openapi.json` que escribió
-netman v0.3.0 o anterior no tiene marca: netman lo reconoce porque está junto
-a un `netman_gen.go` generado, y la primera generación se la pone.
+raíz del documento. netman solo reemplaza un `openapi.json` que generó él: el
+que tiene la marca, o el que escribió netman v0.3.0 o anterior, que no la
+tiene y se reconoce por su contenido. Ese tiene en la raíz `openapi`, `info`,
+`paths` y `components`, y nada más; su `openapi` es `"3.1.0"`; y su
+`components.schemas.Problem` es el esquema de `netman.Problem`, que netman
+escribe igual en todos sus documentos. No hace falta que tenga al lado su
+`netman_gen.go`, y la siguiente generación le pone la marca.
+
+Cualquier otro `openapi.json` donde va el de netman, junto a `NewmanScope`,
+es de la aplicación, también si está junto a un `netman_gen.go` generado:
+netman no genera nada y lo informa (NT009), para que lo muevas o le cambies
+el nombre. Si es uno que netman generó y alguien editó, bórralo: netman lo
+vuelve a escribir. Cuando netman borra un `netman_gen.go` que quedó en otro
+paquete, borra el `openapi.json` de al lado solo si lo generó él, con la
+misma regla; el de la aplicación se queda donde está.
 
 El comentario del paquete de `main` da `info`: su texto es la descripción, y
 las directivas dan el título, la versión y, si se quiere, la ruta en la que

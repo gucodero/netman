@@ -135,9 +135,12 @@ func TestGenerate(t *testing.T) {
 
 	// One file of each kind that -check reports: with other content,
 	// missing, and one that is no longer generated, in another package.
+	// The openapi.json has the mark: without it, it would be a file of the
+	// application (NT009).
+	const oldSpec = "{\"x-generator\": \"netman\"}\n"
 	header, _, _ := strings.Cut(generated, "\n")
 	spec, client := read("openapi.json"), read("netman_gen_test.go")
-	write("openapi.json", "{}\n")
+	write("openapi.json", oldSpec)
 	if err := os.Remove(path("netman_gen_test.go")); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +163,7 @@ func TestGenerate(t *testing.T) {
 	if strings.Contains(out, path("hello/netman_gen.go")) {
 		t.Error("-dry-run prints a file that is not generated")
 	}
-	if read("openapi.json") != "{}\n" || exists("netman_gen_test.go") || !exists("hello/netman_gen.go") {
+	if read("openapi.json") != oldSpec || exists("netman_gen_test.go") || !exists("hello/netman_gen.go") {
 		t.Error("-dry-run changed the files")
 	}
 	expect("-check after -dry-run", 1, stale, "-check", "./...")
