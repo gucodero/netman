@@ -1,6 +1,19 @@
 {
   "components": {
     "schemas": {
+      "Base": {
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "Chain": {
         "properties": {
           "name": {
@@ -91,7 +104,7 @@
           "sku": {
             "allOf": [
               {
-                "pattern": "^[\\p{L}\\p{Nd}]*$"
+                "pattern": "^[\\p{L}\\p{Nd}]+$"
               },
               {
                 "pattern": "^[^\\p{Ll}]*$"
@@ -364,6 +377,214 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "Rules": {
+        "properties": {
+          "accepted": {
+            "const": true,
+            "type": "boolean"
+          },
+          "aliases": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "maxItems": 0
+                  },
+                  {
+                    "minItems": 2
+                  }
+                ]
+              }
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "alt": {
+            "minLength": 3,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "pattern": "^[-+]?[0-9]+(\\.[0-9]+)?$",
+            "type": "string"
+          },
+          "answer": {
+            "const": 42,
+            "format": "int64",
+            "type": "integer"
+          },
+          "email": {
+            "format": "email",
+            "pattern": "@example\\.",
+            "type": "string"
+          },
+          "exact": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "const": false
+                  },
+                  {
+                    "const": true
+                  }
+                ]
+              }
+            ],
+            "type": "boolean"
+          },
+          "extra": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "maxProperties": 0
+                  },
+                  {
+                    "minProperties": 2
+                  }
+                ]
+              }
+            ],
+            "type": "object"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 3,
+            "minProperties": 1,
+            "type": "object"
+          },
+          "letters": {
+            "pattern": "^\\p{L}+$",
+            "type": "string"
+          },
+          "level": {
+            "allOf": [
+              {
+                "not": {
+                  "const": 5
+                }
+              }
+            ],
+            "format": "int64",
+            "not": {
+              "const": 0
+            },
+            "type": "integer",
+            "x-tagman-rules": [
+              {
+                "params": [
+                  "5"
+                ],
+                "rule": "multiple"
+              }
+            ]
+          },
+          "mode": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "enum": [
+                      "on",
+                      "off"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nick": {
+            "minLength": 2,
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Base"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/Node"
+          },
+          "ratio": {
+            "exclusiveMaximum": 10,
+            "format": "double",
+            "minimum": 0.5,
+            "type": "number"
+          },
+          "retries": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "const": 0
+                  },
+                  {
+                    "minimum": 2
+                  }
+                ]
+              }
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "short": {
+            "minLength": 3,
+            "type": "string"
+          },
+          "site": {
+            "allOf": [
+              {
+                "pattern": "^https://"
+              },
+              {
+                "pattern": "/$"
+              }
+            ],
+            "format": "uri",
+            "type": "string"
+          },
+          "sizes": {
+            "items": {
+              "enum": [
+                1,
+                2,
+                3
+              ],
+              "format": "int64",
+              "type": "integer"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "accepted",
+          "labels",
+          "level",
+          "nick",
+          "origin",
+          "owner",
+          "short",
+          "sizes"
+        ],
         "type": "object"
       }
     }
@@ -893,6 +1114,79 @@
               }
             },
             "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/rules": {
+      "post": {
+        "operationId": "ItemsControllerRules",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A parameter or the body cannot be read"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is too large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is not JSON"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request has invalid values"
           },
           "default": {
             "content": {

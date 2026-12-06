@@ -376,15 +376,21 @@ package main
 
 | Regla de tagman | JSON Schema |
 |---|---|
-| `required` | en `required` del objeto; strings con `minLength: 1`, slices con `minItems: 1` |
+| `required` | en `required` del objeto; strings con `minLength: 1`, slices con `minItems: 1`, maps con `minProperties: 1`, números con `not: {const: 0}`, `bool` con `const: true`; un puntero deja de admitir `null` |
 | `min`, `max`, `len` | `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`/`maxItems` o `minProperties`/`maxProperties` según el tipo |
 | `gt`, `gte`, `lt`, `lte` | `exclusiveMinimum`, `minimum`, `exclusiveMaximum`, `maximum` |
 | `eq`, `ne`, `oneof` | `const`, `not: {const}`, `enum` |
 | `email`, `url`, `uuid`, `ip` | `format`: `email`, `uri`, `uuid`, `ipv4`/`ipv6` |
 | `alpha`, `alphanum`, `numeric`, `lowercase`, `uppercase`, `contains`, `startswith`, `endswith` | `pattern` |
 | `dive` | las reglas siguientes van en `items` o `additionalProperties` |
-| `omitempty` | `anyOf` entre el valor vacío y las reglas |
-| regla propia | `x-tagman-rules: [{"rule": "cuit"}]` |
+| `omitempty` | `anyOf` entre el valor vacío y las reglas; el valor vacío de un puntero es `null` |
+| regla propia | `x-tagman-rules: [{"rule": "cuit"}]`, con `params` si los lleva |
+
+Las reglas de un campo valen todas a la vez: de dos cotas queda la más
+estricta (`min=3,required` es `minLength: 3`), y dos reglas con la misma
+palabra clave van en `allOf`. Las reglas de lo que apunta un puntero (todas
+menos `required`) no rechazan `null`. Una regla de un tagman más nuevo, que
+netman todavía no conoce, sale en `x-tagman-rules` como una propia.
 
 Una app de netman no declara `NewmanApplication` (NT004): su entrada es
 `serve()`. Los identificadores `serve` y los que empiezan con `netman` están

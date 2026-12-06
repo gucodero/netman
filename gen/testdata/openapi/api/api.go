@@ -18,6 +18,39 @@ func Even(v int) error {
 	return nil
 }
 
+//tagman:rule multiple
+func Multiple(v, of int) error {
+	if v%of != 0 {
+		return errors.New("is not a multiple")
+	}
+	return nil
+}
+
+// Rules has the rules of tagman that Item does not have, the rules that
+// give the same keyword, and required and omitempty on each kind of value.
+type Rules struct {
+	Ratio    float64           `json:"ratio" validate:"gte=0.5,lt=10"`
+	Answer   int               `json:"answer" validate:"eq=42"`
+	Site     string            `json:"site" validate:"url,startswith=https://,endswith=/"`
+	Email    string            `json:"email" validate:"email,contains=@example."`
+	Letters  string            `json:"letters" validate:"alpha"`
+	Amount   string            `json:"amount" validate:"numeric"`
+	Short    string            `json:"short" validate:"min=3,required"`
+	Level    int               `json:"level" validate:"required,ne=5,multiple=5"`
+	Accepted bool              `json:"accepted" validate:"required"`
+	Sizes    []int             `json:"sizes" validate:"required,dive,oneof=1 2 3"`
+	Labels   map[string]string `json:"labels" validate:"required,max=3"`
+	Origin   Base              `json:"origin" validate:"required"`
+	Nick     *string           `json:"nick" validate:"required,min=2"`
+	Owner    *Node             `json:"owner" validate:"required"`
+	Mode     *string           `json:"mode" validate:"oneof=on off"`
+	Retries  int               `json:"retries" validate:"omitempty,min=2"`
+	Exact    bool              `json:"exact" validate:"omitempty,eq=true"`
+	Aliases  []string          `json:"aliases" validate:"omitempty,min=2"`
+	Extra    map[string]int    `json:"extra" validate:"omitempty,min=2"`
+	Alt      *string           `json:"alt" validate:"omitempty,min=3"`
+}
+
 type Base struct {
 	ID      int64     `json:"id"`
 	Created time.Time `json:"created"`
@@ -143,6 +176,12 @@ func (c *ItemsController) Recursive(ctx context.Context, in struct{}) (Recursive
 //netman:post /orders
 func (c *ItemsController) Order(ctx context.Context, in struct{ Body Order }) (Order, error) {
 	return in.Body, nil
+}
+
+//netman:post /rules
+//netman:status 204
+func (c *ItemsController) Rules(ctx context.Context, in struct{ Body Rules }) (struct{}, error) {
+	return struct{}{}, nil
 }
 
 //netman:put /items/{id}

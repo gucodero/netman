@@ -89,7 +89,7 @@ func TestFieldsRules(t *testing.T) {
 		// Name and Code of Shadow hide those of Base, with their rules.
 		"Shadow": `{"properties":{"Code":{"type":"boolean"},` +
 			`"id":{"format":"int64","not":{"const":0},"type":"integer"},` +
-			`"name":{"type":"boolean"}},"required":["id","name"],"type":"object"}`,
+			`"name":{"const":true,"type":"boolean"}},"required":["id","name"],"type":"object"}`,
 		// X is in Left and in Right, which hide each other; V is W of
 		// Right, which has a tag, and not V of Left.
 		"Tie": `{"properties":{"Only":{"format":"int64","maximum":9,"not":{"const":0},"type":"integer"},` +

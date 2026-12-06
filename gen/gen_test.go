@@ -176,8 +176,10 @@ func runFixture(t *testing.T, name string) {
 	}
 }
 
-// TestOpenAPI compares the openapi.json of a fixture with every shape of
-// type and rule with openapi.golden, and checks that each $ref resolves.
+// TestOpenAPI compares the openapi.json of a fixture with each shape of
+// type and each rule of tagman with openapi.golden, and checks that each
+// $ref resolves and that only the rules of the fixture are in
+// x-tagman-rules: a rule of tagman there is one that netman does not know.
 func TestOpenAPI(t *testing.T) {
 	dir := fixture("openapi")
 	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}})
@@ -206,6 +208,12 @@ func TestOpenAPI(t *testing.T) {
 			if r, ok := v["$ref"].(string); ok {
 				if _, found := schemas[strings.TrimPrefix(r, "#/components/schemas/")]; !found {
 					t.Errorf("$ref %s does not resolve", r)
+				}
+			}
+			rules, _ := v["x-tagman-rules"].([]any)
+			for _, r := range rules {
+				if name := r.(map[string]any)["rule"]; name != "even" && name != "multiple" {
+					t.Errorf("x-tagman-rules has %v, which is not a rule of the fixture", name)
 				}
 			}
 			for _, x := range v {
