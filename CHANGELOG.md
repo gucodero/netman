@@ -9,6 +9,8 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.4.1] - 2026-12-06
+
 ### Cambiado
 
 - netman requiere tagman v0.3.0 y newman v0.7.0, que suben con él
@@ -285,7 +287,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.4.0...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/gucodero/netman/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/gucodero/netman/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/gucodero/netman/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/gucodero/netman/compare/v0.1.0...v0.2.0
