@@ -342,8 +342,11 @@ func (a *analyzer) request(r *Route) bool {
 			continue
 		}
 		if p.Kind == Text && MarshalMethod(p.Elem, "MarshalText") == "" {
-			a.diags.Report(diag.NoMarshalText, at, "field %s: type %s reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read", f.Name(), types.TypeString(p.Elem, types.RelativeTo(f.Pkg()))).
-				Details = []string{"declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads"}
+			if key := (textField{f.Pos(), types.TypeString(p.Elem, nil)}); !a.noMarshal[key] {
+				a.noMarshal[key] = true
+				a.diags.Report(diag.NoMarshalText, at, "field %s: type %s reads itself with UnmarshalText and has no MarshalText; the client of the tests writes it with fmt.Sprint, which the route may not read", f.Name(), types.TypeString(p.Elem, types.RelativeTo(f.Pkg()))).
+					Details = []string{"declare MarshalText() ([]byte, error), which writes the text that UnmarshalText reads"}
+			}
 		}
 		r.Params = append(r.Params, p)
 	}

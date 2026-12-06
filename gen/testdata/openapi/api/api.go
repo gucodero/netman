@@ -183,6 +183,20 @@ type Entry struct {
 	Kids Index `json:"kids"`
 }
 
+// Grade reads itself from text and, as Level, has no MarshalText.
+type Grade string
+
+func (g *Grade) UnmarshalText(b []byte) error {
+	*g = Grade(b)
+	return nil
+}
+
+// ByIn is generic: its field has a type in each instance, and each one that
+// has no MarshalText is a warning.
+type ByIn[T any] struct {
+	By T `query:"by"`
+}
+
 type ItemsController struct{}
 
 // List pages through the items. The cursor comes from the last page.
@@ -258,6 +272,23 @@ func (c *ItemsController) Rules(ctx context.Context, in struct{ Body Rules }) (s
 //
 //netman:get /levels/{level}
 func (c *ItemsController) Levels(ctx context.Context, in LevelsIn) (LevelsOut, error) {
+	return LevelsOut{}, nil
+}
+
+// Next takes the request of Levels: netman warns about its fields once.
+//
+//netman:get /levels/{level}/next
+func (c *ItemsController) Next(ctx context.Context, in LevelsIn) (LevelsOut, error) {
+	return LevelsOut{}, nil
+}
+
+//netman:get /by/level
+func (c *ItemsController) ByLevel(ctx context.Context, in ByIn[Level]) (LevelsOut, error) {
+	return LevelsOut{}, nil
+}
+
+//netman:get /by/grade
+func (c *ItemsController) ByGrade(ctx context.Context, in ByIn[Grade]) (LevelsOut, error) {
 	return LevelsOut{}, nil
 }
 
