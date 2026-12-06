@@ -35,7 +35,7 @@ import Pipeline from '../../components/Pipeline.astro';
 <QuickStart />
 
 <Section eyebrow="Cómo se ve" title="Structs, directivas y tags">
-  Un controller es un struct; cada handler, un método con su ruta en una directiva. De dónde viene cada dato y cómo se valida va en tags.
+  Un controller es un struct; cada handler, un método con su ruta en una directiva. De dónde viene cada dato y cómo se valida va en tags, y `main` solo llama a `netman.Run()`.
 </Section>
 
 <Tabs>
@@ -76,10 +76,9 @@ func (c *UsersController) Create(ctx context.Context, in CreateUserIn) (UserOut,
 //go:generate go run github.com/gucodero/netman/cmd/netman ./...
 package main
 
-// Lo que trae cada petición: netman abre un scope de newman por petición.
-func NewmanScope(ctx context.Context, r *http.Request) {}
+import "github.com/gucodero/netman"
 
-func main() { os.Exit(serve()) } // serve() es generado
+func main() { netman.Run() } // corre lo que netman_gen.go registra
 ```
 
   </TabItem>

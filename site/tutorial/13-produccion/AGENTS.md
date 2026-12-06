@@ -76,9 +76,13 @@ reflection.
   (or `(netman.Config, error)`) in `main.go`, if declared: its parameters are
   singletons of newman, such as settings read from the environment, and
   `Middlewares` wraps every route.
-- `NewmanScope` in `main.go` declares the values of each request; do not
-  remove it, and do not declare `NewmanApplication`: `serve()` is the entry
-  point.
+- `main` is `func main() { netman.Run() }`, which runs what `netman_gen.go`
+  registers. netman declares `NewmanScope` in `netman_scope_gen.go` (each
+  request brings its `context.Context` and `*http.Request`): do not declare
+  it, nor `NewmanApplication`. `serve()` is deprecated.
+- `main` compiles before `go generate`, and without the generated files the
+  application exits at once with an error: commit them, and run
+  `go run github.com/gucodero/netman/cmd/netman -check ./...` in CI.
 - Tests call routes in memory with `newNetmanClient()`, as in `main_test.go`,
   and replace the modules behind them with `newmanReplace(t)`, which
   `newman_gen.go` declares with a method per module.

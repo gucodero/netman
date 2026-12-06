@@ -67,12 +67,24 @@ Y una ruta es un método con una directiva en su comentario y una sola firma,
   de las reglas `validate` (que tagman convierte en `Validate()`).
 - **Los constructores y el contenedor**: newman los genera en
   `newman_structs_gen.go` y `newman_gen.go`.
-- **La entrada de la app**: `serve()`, que tu `main` llama como
-  `os.Exit(serve())`.
+- **La entrada de la app**: `netman_gen.go` registra la aplicación en un
+  `init`, y tu `main` es una línea, `func main() { netman.Run() }`.
+- **Lo que trae cada petición**: `NewmanScope`, que netman declara en
+  `netman_scope_gen.go`. Con él, newman sabe que cada petición trae su
+  `context.Context` y su `*http.Request`.
 - **El cliente de pruebas y `openapi.json`**.
 
 Cómo se arma todo eso está en
 [Cómo funciona el generador](/netman/guias/generador/).
+
+## Cómo arranca
+
+`main` llama a `netman.Run()`, que corre lo que registró `netman_gen.go`:
+construye los singletons eager de newman, llama a tu `NetmanConfig`, arma el
+router con sus middlewares y sirve las rutas hasta SIGINT o SIGTERM. Al
+terminar cierra los singletons y **sale del proceso**: con 0 tras un apagado
+ordenado y con 1 si algo falla, con el motivo en el log. Los detalles están
+en [Servidor y NetmanConfig](/netman/guias/configuracion/#el-arranque-netmanrun).
 
 ## Cómo recorre una petición
 
@@ -88,8 +100,9 @@ Cómo se arma todo eso está en
    middleware envuelve la petición entera, antes de los guards.
 
 3. **El scope de la petición.** netman abre un scope de newman por petición
-   con lo que declara `NewmanScope(ctx, r)`. Ahí viven los módulos que son uno
-   por petición.
+   con su `context.Context` y su `*http.Request`, lo que declara el
+   `NewmanScope(ctx, r)` de `netman_scope_gen.go`. Ahí viven los módulos que
+   son uno por petición.
 
 4. **Los guards.** Corren dentro del scope, antes de leer `In`. Si uno
    devuelve un error, esa es la respuesta: sin token es 401 aunque el cuerpo

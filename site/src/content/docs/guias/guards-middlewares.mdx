@@ -101,12 +101,14 @@ resto, o responde él mismo. netman acepta dos formas, y las dos van en
 netman construye cada middleware **una sola vez**, al armar el router:
 
 - Un módulo middleware tiene que ser **singleton**. Si depende de algo por
-  petición (un módulo scoped, o un valor de `NewmanScope`), es NT303.
+  petición (un módulo scoped, o el `context.Context` o la `*http.Request` de
+  la petición), es NT303.
 - `Wrap` corre una vez por ruta; el `http.Handler` que devuelve corre en cada
   petición. Lo que trae cada petición se lee del `*http.Request` dentro de
   ese handler, no de los campos del struct.
 - Si un middleware no se puede construir (su constructor devuelve un error),
-  `serve()` no arranca.
+  la aplicación no arranca: `netman.Run()` sale con 1, con
+  `netman: building the router` en el log.
 
 <Aside type="tip" title="Un middleware que responde con un problema">
   Para cortar la petición con un error en el mismo formato que el resto de la
@@ -251,7 +253,7 @@ que los arreglas. Los mensajes son los reales de la app del tutorial.
     ```
     tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
     	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
-    	with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why
+    	with lifetime auto, it is scoped when it depends on a scoped module or on a value of the request (context.Context or *http.Request); newman -inspect shows why
     ```
   </TabItem>
   <TabItem label="NT205">

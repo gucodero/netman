@@ -13,7 +13,8 @@ cada flag, qué paquetes analiza, qué imprime y con qué código termina.
 En una app de netman el comando se corre como herramienta del módulo:
 `go run github.com/gucodero/netman/cmd/netman`, que es lo que hace la línea
 `//go:generate` de `main.go`. En las tablas de esta página se abrevia
-`netman`. Se corre desde el directorio del paquete de `main`.
+`netman`. Se corre desde el directorio de `main` o, con `./...`, desde la
+raíz del módulo: ver [El paquete de salida](#el-paquete-de-salida).
 </Aside>
 
 ## Comandos
@@ -89,14 +90,65 @@ vez y escribe los archivos solo si todo está bien:
 | Archivo | Generador | Dónde |
 |---|---|---|
 | `tagman_gen.go` | tagman | en cada paquete con tags `validate` |
-| `newman_gen.go` | newman | junto a `NewmanScope` |
+| `newman_gen.go` | newman | en el paquete de salida, junto a `NewmanScope` |
 | `newman_structs_gen.go` | newman | en cada paquete con módulos desde structs |
-| `netman_gen.go`, `openapi.json`, `netman_gen_test.go` | netman | junto a `NewmanScope` |
+| `netman_gen.go`, `openapi.json`, `netman_gen_test.go` | netman | en el paquete de salida |
+| `netman_scope_gen.go` | netman | en el paquete de salida. Declara `NewmanScope`, lo que trae cada petición, salvo con NT010 |
 
 - Un archivo que ya tiene lo que netman generaría no se reescribe.
-- Un archivo generado que ya no corresponde se borra.
+- Si cambia el paquete de salida, netman borra sus archivos del anterior.
+  También borra el `newman_gen.go` que quedó allí si el paquete no declara
+  `NewmanApplication`. `-check` informa los archivos que sobran como `stale`.
+- netman conserva sus propios archivos en el paquete de salida. Con NT010,
+  escribe `netman_scope_gen.go` con la cabecera, la cláusula `package` y un
+  comentario. Ver [Límites](/netman/referencia/limites/#borrados-durante-go-generate).
 - Con un error, no escribe ningún archivo.
 - Un archivo generado desactualizado que ya no compila no impide regenerar.
+
+### El paquete de salida
+
+netman genera la aplicación en el **paquete de salida**: el paquete `main`
+de los analizados que llama a `netman.Run` (con el nombre con el que importa
+`github.com/gucodero/netman`; un import `_` o `.` no cuenta). Lo busca antes
+de generar, sin compilar, así que `main` puede estar en el directorio actual
+o debajo, como en `cmd/app`:
+
+| Desde | Comando | Paquete de salida |
+|---|---|---|
+| el directorio de `main` | `netman ./...` (lo que corre `//go:generate`) | el de `main` |
+| la raíz del módulo, con `main` en `cmd/tareas` | `netman ./...`, `netman -check ./...` | `cmd/tareas` |
+| un directorio sin `main` debajo (`hello/`) | `netman ./...` | ninguno: [NT012](/netman/referencia/diagnosticos/#nt012) |
+| un directorio con dos `main` que llaman a `netman.Run` debajo | `netman ./...` | ninguno: NT012; nombra los paquetes de una aplicación, como en `netman -check ./cmd/api ./internal/...` |
+
+Salida real de `netman ./...` desde la raíz de la app del
+[paso 1](/netman/tutorial/01-instalacion/), después de mover `main.go` y
+`main_test.go` a `cmd/tareas/`:
+
+```
+netman: written cmd/tareas/newman_gen.go
+netman: removed newman_gen.go
+netman: written cmd/tareas/netman_gen.go
+netman: written cmd/tareas/openapi.json
+netman: written cmd/tareas/netman_gen_test.go
+netman: written cmd/tareas/netman_scope_gen.go
+netman: removed netman_gen.go
+netman: removed netman_gen_test.go
+netman: removed openapi.json
+netman: removed netman_scope_gen.go
+```
+
+Después, `netman -check ./...` y `go build ./...` desde la raíz terminan con
+0. CI los corre ahí.
+Con un archivo de un paquete `main` a medio escribir, que no parsea, el
+error que sale es el de sintaxis y no NT012.
+
+<Aside type="note" title="Aplicaciones de netman v0.4">
+Una aplicación que todavía no llama a `netman.Run` tiene su paquete de
+salida en el de su `NewmanScope`, aunque sea una librería: ahí netman genera
+`serve`, obsoleto, y no el `init` que registra la aplicación. Una versión
+posterior quita ese respaldo; ver
+[De `serve()` a `netman.Run()`](/netman/referencia/versiones/#de-serve-a-netmanrun).
+</Aside>
 
 ### Qué imprime
 
@@ -146,9 +198,15 @@ Termina con 1.
 </TabItem>
 <TabItem label="Con un error">
 
+Salida real de `netman ./...` en `hello/`, un directorio sin el paquete
+`main` debajo (la app del paso 1). Un diagnóstico sin posición no lleva
+archivo:
+
 ```
-main.go:13:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
-	netman begins a scope per request with newmanBeginScope(r.Context(), r)
+netman: no package main among the analyzed packages calls netman.Run; netman generates the application in the one that does (NT012)
+	write main as: func main() { netman.Run() }
+	if main calls os.Exit(serve()), replace it with netman.Run()
+	netman ./... analyzes the packages below the current directory: run it from the directory of main or from the root of the module
 ```
 
 Termina con 1 y no escribe nada.
@@ -214,18 +272,21 @@ Escribe, en este orden de trabajo:
    repositorio fuera de un commit etiquetado y sin cambios), y declara el
    generador como herramienta del módulo (la línea `tool` de `go.mod`).
 3. `AGENTS.md`, `hello/hello.go`, `main.go`, `main_test.go` y `newman.yaml`.
-4. Genera el código y ordena `go.mod`.
+4. Genera el código (con `netman_scope_gen.go`, que declara `NewmanScope`) y
+   ordena `go.mod`.
 
 | Archivo | Qué trae |
 |---|---|
-| `main.go` | `NewmanScope`, `serve()` y el `//go:generate` |
+| `main.go` | `func main() { netman.Run() }` y el `//go:generate` |
 | `newman.yaml` | la regla de `*Controller` y, comentadas, las de `*Service`, `*Repository`, `*Guard` y `*Middleware` |
 | `hello/hello.go` | un controller con una ruta validada |
 | `main_test.go` | prueba la ruta con el cliente generado |
 | `AGENTS.md` | los comandos y las reglas para un agente: ver [Para agentes](/netman/referencia/agentes/) |
 
 Salida real de `netman init example.com/tareas` en un directorio vacío
-(netman v0.4.1):
+(netman v0.4.1). La versión que trae `netman.Run()` imprime las mismas
+líneas; en la segunda van las versiones con las que se compiló el netman que
+corre:
 
 ```
 netman: written go.mod of example.com/tareas

@@ -78,7 +78,7 @@ Solo con `-inspect`. Describe lo que netman generó.
 
 | Campo | Tipo | Qué trae |
 |---|---|---|
-| `package` | string | la ruta de importación del paquete de `main`, que recibe `netman_gen.go` |
+| `package` | string | la ruta de importación del [paquete de salida](/netman/referencia/cli/#el-paquete-de-salida), el paquete `main` que llama a `netman.Run`, que recibe `netman_gen.go` |
 | `routes` | arreglo | las rutas, en el orden de sus archivos |
 | `api` | objeto | lo que va en `info` de `openapi.json` |
 | `server` | objeto, opcional | `NetmanConfig`, si la app la declara |
@@ -140,7 +140,8 @@ La app del [paso 13](/netman/tutorial/13-produccion/), con todo al día:
     { "file": "./tasks/newman_structs_gen.go", "status": "up-to-date" },
     { "file": "./netman_gen.go", "status": "up-to-date" },
     { "file": "./openapi.json", "status": "up-to-date" },
-    { "file": "./netman_gen_test.go", "status": "up-to-date" }
+    { "file": "./netman_gen_test.go", "status": "up-to-date" },
+    { "file": "./netman_scope_gen.go", "status": "up-to-date" }
   ]
 }
 ```
@@ -148,10 +149,11 @@ La app del [paso 13](/netman/tutorial/13-produccion/), con todo al día:
 </TabItem>
 <TabItem label="Con un error">
 
-La app del [paso 7](/netman/tutorial/07-servicios/) con
-`NewmanScope(ctx context.Context)`, sin `r` ni el import de `net/http`, y la
-regla `*Guard` de `newman.yaml` descomentada. Con un error no hay `files`, y el aviso de newman
-va en la misma lista:
+La app del [paso 7](/netman/tutorial/07-servicios/) con un
+`NewmanScope(ctx context.Context)` propio en `main.go` (netman declara el
+suyo: es el aviso NT010, y con otros parámetros, además el error NT003) y la
+regla `*Guard` de `newman.yaml` descomentada. Con un error no hay `files`, y
+los avisos de netman y de newman van en la misma lista:
 
 ```json
 {
@@ -160,7 +162,21 @@ va en la misma lista:
   "diagnostics": [
     {
       "file": "./main.go",
-      "line": 13,
+      "line": 12,
+      "column": 6,
+      "severity": "warning",
+      "code": "NT010",
+      "message": "NewmanScope is declared by netman, in netman_scope_gen.go; delete this one",
+      "details": [
+        "each request brings its context.Context and *http.Request; netman begins the scope of newman with them",
+        "if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go",
+        "a later version of netman rejects it"
+      ],
+      "doc": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos"
+    },
+    {
+      "file": "./main.go",
+      "line": 12,
       "column": 6,
       "severity": "error",
       "code": "NT003",

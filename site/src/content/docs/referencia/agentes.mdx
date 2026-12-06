@@ -35,17 +35,35 @@ dos secciones:
   `-inspect -check` para ver las rutas y `-explain` para un código.
 - **Rules:** no editar los archivos generados; cómo se escribe una ruta, `In`,
   la validación, los errores, los guards y middlewares, los módulos y
-  `newman.yaml`, `NetmanConfig`, `NewmanScope` y las pruebas.
+  `newman.yaml`, `NetmanConfig`, `main` (`func main() { netman.Run() }`, sin
+  declarar `NewmanScope`, que lo declara netman), los archivos generados en
+  el repo con `-check` en CI, y las pruebas.
 
 Este es el que escribió `netman init example.com/tareas` en el tutorial; se
-queda igual en todos los pasos:
+queda igual en todos los pasos. Las reglas de `main` son las marcadas:
 
-<TutorialCode step="01-instalacion" file="AGENTS.md" lang="md" />
+<TutorialCode step="01-instalacion" file="AGENTS.md" lang="md" mark="{79-85}" />
 
 <Aside type="tip">
 `AGENTS.md` es tuyo: `netman init` lo escribe una vez y no lo vuelve a tocar.
 Agrégale las reglas de tu dominio. Si ya existe, `netman init` no escribe
 ningún archivo.
+</Aside>
+
+<Aside type="caution" title="Un AGENTS.md de netman v0.4">
+El que escribió `netman init` hasta v0.4.1 dice que `NewmanScope` no se
+borra («do not remove it») y que `serve()` es la entrada («`serve()` is the
+entry point»). Al actualizar, cambia esas reglas por las de arriba: si no, un
+agente vuelve a poner `NewmanScope` y `os.Exit(serve())`. Los detalles de los
+avisos [NT010](/netman/referencia/diagnosticos/#nt010) y
+[NT011](/netman/referencia/diagnosticos/#nt011) lo recuerdan:
+
+```
+if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
+if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
+```
+
+Ver [De `serve()` a `netman.Run()`](/netman/referencia/versiones/#de-serve-a-netmanrun).
 </Aside>
 
 ## Un flujo de trabajo
@@ -155,8 +173,8 @@ Al ser un `_test.go`, nada de esto llega al binario. Más en
 ## `openapi.json`
 
 `openapi.json` describe la API en OpenAPI 3.1 desde los tipos, los
-comentarios y las reglas `validate`. Se versiona en el repo, junto a
-`NewmanScope`, y lleva `"x-generator": "netman"` en la raíz. Para un agente
+comentarios y las reglas `validate`. Se versiona en el repo, en el paquete
+de `main` junto a `netman_gen.go`, y lleva `"x-generator": "netman"` en la raíz. Para un agente
 que escribe un cliente o revisa un cambio de API, el `git diff` de
 `openapi.json` muestra qué cambió para quien consume la API.
 
