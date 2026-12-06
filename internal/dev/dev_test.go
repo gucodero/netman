@@ -134,6 +134,26 @@ func (c *HelloController) Later(ctx context.Context, in GreetIn) (Greeting, erro
 	edit(`missing + in.Name`, `"Later, " + in.Name`)
 	waitFor("the route of the fixed body", func() bool { code, _ := get("/later/ada"); return code == 200 })
 
+	// A name that a test of main declares changes the generated code, which
+	// may not give it to an import.
+	client0, err := os.ReadFile(filepath.Join(dir, "netman_gen_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainTest, err := os.ReadFile(filepath.Join(dir, "main_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := strings.Count(log.String(), "started in")
+	if err := os.WriteFile(filepath.Join(dir, "main_test.go"), append(mainTest, "\nfunc url() string { return \"\" }\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The cycle ends before the next change, which would cancel it.
+	waitFor("the code generated for the name of the test", func() bool {
+		b, err := os.ReadFile(filepath.Join(dir, "netman_gen_test.go"))
+		return err == nil && !bytes.Equal(b, client0) && strings.Count(log.String(), "started in") > started
+	})
+
 	edit(`"Hi, "`, `undefined + "Hi, "`)
 	waitFor("the failed build", logs("the build failed"))
 	if _, body := get("/hello/ada"); !strings.Contains(body, "Hi, ada!") {

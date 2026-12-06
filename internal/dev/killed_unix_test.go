@@ -108,12 +108,17 @@ func TestKilled(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = cmd.Wait()
-	for deadline := time.Now().Add(30 * time.Second); running(); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the application outlived netman dev")
+	// The socket tells, not the process: where nobody reaps an orphan (a
+	// container without an init) the application stays as a zombie, which
+	// kill(pid, 0) finds, and only the application holds the socket now.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		resp, err := client.Get("http://" + addr + "/")
+		if err != nil {
+			break
 		}
-	}
-	if _, err := client.Get("http://" + addr + "/"); err == nil {
-		t.Error("the socket still takes requests")
+		resp.Body.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("the application outlived netman dev: the socket still takes requests")
+		}
 	}
 }

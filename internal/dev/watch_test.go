@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -69,7 +70,7 @@ func startWatch(t *testing.T, files map[string]string) *watching {
 	}
 	go func() {
 		defer close(w.stopped)
-		if err := watch(ctx, w.dir, w.tick, cycle); err != nil {
+		if err := watch(ctx, w.dir, w.dir, w.tick, cycle); err != nil {
 			t.Errorf("watch: %v", err)
 		}
 	}()
@@ -204,7 +205,7 @@ func TestWatch(t *testing.T) {
 
 	// What scan leaves out starts nothing.
 	for _, name := range []string{
-		"a_test.go", "netman_gen.go", "b/newman_gen.go", "b/newman_structs_gen.go", "b/tagman_gen.go", "openapi.json",
+		"b/b_test.go", "netman_gen_test.go", "netman_gen.go", "b/newman_gen.go", "b/newman_structs_gen.go", "b/tagman_gen.go", "openapi.json",
 		"testdata/x.go", "vendor/v/v.go", "node_modules/n/n.go", ".git/x.go", "_tmp/x.go",
 		"other/go.mod", "other/o.go",
 	} {
@@ -212,6 +213,107 @@ func TestWatch(t *testing.T) {
 	}
 	w.look()
 	w.idle("a file that is not watched")
+}
+
+const (
+	testFile     = "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tF()\n}\n"
+	testBody     = "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tt.Log(F())\n}\n"
+	testDecl     = "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tF()\n}\n\nfunc netmanF() {}\n"
+	testDeclBody = "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tt.Log(F())\n}\n\nfunc netmanF() {}\n"
+)
+
+// TestWatchTests checks that a test of the package main counts for what it
+// declares, which the generators read, and not for the bodies of its
+// functions, which are not part of the application.
+func TestWatchTests(t *testing.T) {
+	w := startWatch(t, map[string]string{"a.go": watchedFile})
+	w.finish(w.next(true), true)
+
+	w.write("a_test.go", testFile)
+	w.look()
+	w.finish(w.next(true), true)
+	w.write("a_test.go", testBody)
+	w.look()
+	w.idle("the body of a test")
+
+	// A generation that fails because of what the test declares is owed:
+	// the body of the test does not pay it, what it declares does.
+	w.write("a_test.go", testDecl)
+	w.look()
+	w.finish(w.next(true), false)
+	w.write("a_test.go", testDeclBody)
+	w.look()
+	w.idle("the body of a test, with a generation owed")
+	w.write("a_test.go", testBody)
+	w.look()
+	w.finish(w.next(true), true)
+
+	// The body of a test leaves the cycle in progress alone.
+	w.write("a.go", newBody)
+	w.look()
+	c := w.next(false)
+	w.write("a_test.go", testFile)
+	w.look()
+	if c.ctx.Err() != nil {
+		t.Fatal("the body of a test cancelled the cycle in progress")
+	}
+	w.finish(c, false)
+	w.look()
+	w.idle("the body of a test, during a cycle")
+
+	if err := os.Remove(filepath.Join(w.dir, "a_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	w.look()
+	w.finish(w.next(true), true)
+}
+
+// TestScanTests checks that scan returns the tests of the directory of
+// main and no other, with the root of the module as Run finds it: also
+// when the path of the directory goes through a link.
+func TestScanTests(t *testing.T) {
+	parent := t.TempDir()
+	mod := filepath.Join(parent, "real", "mod")
+	for _, name := range []string{
+		"go.mod", "root_test.go", "lib/lib.go", "lib/lib_test.go",
+		"cmd/app/main.go", "cmd/app/main_test.go", "cmd/app/netman_gen.go", "cmd/app/netman_gen_test.go", "cmd/app/sub/sub_test.go",
+	} {
+		p := filepath.Join(mod, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("module example.com/a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(t *testing.T, mod string) {
+		dir := filepath.Join(mod, "cmd", "app")
+		root, err := moduleRoot(context.Background(), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for p := range scan(root, dir) {
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, filepath.ToSlash(rel))
+		}
+		slices.Sort(got)
+		want := []string{"cmd/app/main.go", "cmd/app/main_test.go", "go.mod", "lib/lib.go"}
+		if !slices.Equal(got, want) {
+			t.Errorf("scan returned %v, want %v", got, want)
+		}
+	}
+	t.Run("plain", func(t *testing.T) { check(t, mod) })
+	t.Run("link", func(t *testing.T) {
+		link := filepath.Join(parent, "link")
+		if err := os.Symlink(filepath.Join(parent, "real"), link); err != nil {
+			t.Skipf("no links here: %v", err)
+		}
+		check(t, filepath.Join(link, "mod"))
+	})
 }
 
 // TestWatchOwed checks that a generation that failed is owed to the next
@@ -301,7 +403,7 @@ func TestWatchDone(t *testing.T) {
 // so that Run stops the application and cleans up, instead of ending the
 // process at once.
 func TestWatchPanic(t *testing.T) {
-	err := watch(context.Background(), t.TempDir(), nil, func(context.Context, bool) bool { panic("a bug of a generator") })
+	err := watch(context.Background(), t.TempDir(), "", nil, func(context.Context, bool) bool { panic("a bug of a generator") })
 	if err == nil || !strings.Contains(err.Error(), "panic: a bug of a generator") || !strings.Contains(err.Error(), "watch_test.go") {
 		t.Errorf("watch returned %v, want the panic and its stack", err)
 	}
