@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -15,7 +16,7 @@ import (
 )
 
 // runInit is netman init [-dir d] [module]: it writes a new application.
-func runInit(args []string, stdout, stderr io.Writer) int {
+func runInit(cwd string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("netman init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dir := fs.String("dir", ".", "the directory of the application; it may not exist")
@@ -32,7 +33,11 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signalContext()
 	defer stop()
-	if err := project.Init(ctx, project.Options{Dir: *dir, Module: fs.Arg(0), Log: stderr}); err != nil {
+	target := *dir
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(cwd, target)
+	}
+	if err := project.Init(ctx, project.Options{Dir: target, Module: fs.Arg(0), Log: stderr}); err != nil {
 		fmt.Fprintln(stderr, "netman:", strings.TrimPrefix(err.Error(), "netman: "))
 		return 1
 	}
@@ -46,7 +51,7 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 
 // runDev is netman dev [-addr a] [-tags t] [patterns] [-- args]: it serves
 // the application and restarts it on every change.
-func runDev(args []string, stderr io.Writer) int {
+func runDev(cwd string, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("netman dev", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	addr := fs.String("addr", "", "the address to serve on; \"\" is :$PORT, or :8080 without $PORT")
@@ -64,11 +69,6 @@ func runDev(args []string, stderr io.Writer) int {
 	}
 	if err := fs.Parse(args); err != nil {
 		return 2
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		fmt.Fprintln(stderr, "netman:", err)
-		return 1
 	}
 	ctx, stop := signalContext()
 	defer stop()

@@ -39,7 +39,14 @@ import (
 	"github.com/gucodero/netman/internal/diag"
 )
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "netman:", err)
+		os.Exit(1)
+	}
+	os.Exit(run(cwd, os.Args[1:], os.Stdout, os.Stderr))
+}
 
 // jsonVersion changes when the JSON output changes in a way that can break
 // whoever reads it.
@@ -59,13 +66,15 @@ type jsonOutcome struct {
 	Program     *gen.Program    `json:"program,omitempty"`
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
+// run is netman with its arguments, in the directory cwd: the one of the
+// package of main of the application.
+func run(cwd string, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
 		case "init":
-			return runInit(args[1:], stdout, stderr)
+			return runInit(cwd, args[1:], stdout, stderr)
 		case "dev":
-			return runDev(args[1:], stderr)
+			return runDev(cwd, args[1:], stderr)
 		case "generate":
 			args = args[1:]
 		}
@@ -88,11 +97,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if *dryRun && (*check || *asJSON) {
 		fmt.Fprintln(stderr, "netman: -dry-run does not go with -check, -json or -inspect")
 		return 2
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		fmt.Fprintln(stderr, "netman:", err)
-		return 1
 	}
 	cfg := gen.Config{Dir: cwd, Patterns: fs.Args()}
 	for t := range strings.SplitSeq(*tags, ",") {
