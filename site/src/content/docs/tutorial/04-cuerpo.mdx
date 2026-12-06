@@ -113,15 +113,15 @@ alta:
 <TutorialCode
   step="04-cuerpo"
   file="netman_gen.go"
-  collapse={['1-149', '173-205', '217-234']}
-  mark={[158, 164, 215]}
+  collapse={['1-155', '179-211', '223-240']}
+  mark={[164, 170, 221]}
 />
 
-- **Línea 158**: `//netman:status 201` es `http.StatusCreated`.
-- **Línea 164**: `netman.DecodeJSON` lee el cuerpo en `in.Body`, con las
+- **Línea 164**: `//netman:status 201` es `http.StatusCreated`.
+- **Línea 170**: `netman.DecodeJSON` lee el cuerpo en `in.Body`, con las
   reglas estrictas de la sección siguiente. Si falla, responde con su error y
   tu handler no corre.
-- **Línea 215**: con 204 solo se escribe el status, sin cuerpo.
+- **Línea 221**: con 204 solo se escribe el status, sin cuerpo.
 
 ## El JSON estricto
 

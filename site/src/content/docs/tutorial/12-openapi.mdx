@@ -187,7 +187,8 @@ main.go:7:1: netman: //netman:openapi /tasks conflicts with a route: GET /tasks 
 ### Editar openapi.json a mano
 
 El archivo es de netman: lo que cambies a mano se pierde en la siguiente
-generación. Y si donde va el suyo, junto a `NewmanScope`, hay un
+generación. Y si donde va el suyo, en el paquete de `main`, junto a
+`netman_gen.go`, hay un
 `openapi.json` que netman no generó, como uno escrito por ti, no genera nada
 y lo informa con
 [NT009](/netman/referencia/diagnosticos/#nt009). **Cómo se arregla:** cambia

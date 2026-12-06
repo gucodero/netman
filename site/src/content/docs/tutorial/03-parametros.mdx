@@ -133,16 +133,16 @@ Mira cómo lee netman los parámetros en `netman_gen.go`:
 <TutorialCode
   step="03-parametros"
   file="netman_gen.go"
-  collapse={['1-87', '117-128']}
-  mark={[92, 96, 100, 103, 107, 133, 136]}
+  collapse={['1-93', '123-134']}
+  mark={[98, 102, 106, 109, 113, 139, 142]}
 />
 
-- **Línea 92**: solo lee `done` si viene. Si no, `Done` se queda en `false`.
-  Lo mismo vale para las cabeceras (línea 103) y las cookies.
-- **Líneas 96, 107 y 136**: si un valor no se puede convertir, responde un
+- **Línea 98**: solo lee `done` si viene. Si no, `Done` se queda en `false`.
+  Lo mismo vale para las cabeceras (línea 109) y las cookies.
+- **Líneas 102, 113 y 142**: si un valor no se puede convertir, responde un
   **400** con el parámetro, y tu handler no llega a correr.
-- **Línea 100**: un slice junta todos los valores de `tag`.
-- **Línea 133**: el `{id}` sale de `r.PathValue`, de `net/http`.
+- **Línea 106**: un slice junta todos los valores de `tag`.
+- **Línea 139**: el `{id}` sale de `r.PathValue`, de `net/http`.
 
 ## Los tipos que netman sabe leer
 

@@ -1,7 +1,7 @@
 {
 	"$comment": "Generado por site/tools/diagnostics.mjs (npm run diagnostics): no editar a mano.",
 	"source": "netman -explain",
-	"version": "v0.4.1",
+	"version": "v0.5.0",
 	"docUrl": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos",
 	"codes": [
 		{
@@ -19,13 +19,13 @@
 		{
 			"code": "NT003",
 			"severity": "error",
-			"title": "Falta NewmanScope(ctx context.Context, r *http.Request), o tiene otros parámetros",
+			"title": "El NewmanScope de la aplicación no tiene los parámetros (ctx context.Context, r *http.Request)",
 			"group": "Programa"
 		},
 		{
 			"code": "NT004",
 			"severity": "error",
-			"title": "Una app de netman no declara NewmanApplication: su entrada es serve()",
+			"title": "Una app de netman no declara NewmanApplication: su entrada es netman.Run()",
 			"group": "Programa"
 		},
 		{
@@ -56,6 +56,36 @@
 			"code": "NT009",
 			"severity": "error",
 			"title": "Donde va openapi.json hay un archivo que netman no generó",
+			"group": "Programa"
+		},
+		{
+			"code": "NT010",
+			"severity": "warning",
+			"title": "La aplicación declara NewmanScope, que declara netman: sobra",
+			"group": "Programa"
+		},
+		{
+			"code": "NT011",
+			"severity": "warning",
+			"title": "El código llama a serve(): main llama a netman.Run()",
+			"group": "Programa"
+		},
+		{
+			"code": "NT012",
+			"severity": "error",
+			"title": "No se sabe en qué paquete generar la aplicación: ningún paquete main de los analizados llama a netman.Run, o lo llaman varios",
+			"group": "Programa"
+		},
+		{
+			"code": "NT013",
+			"severity": "error",
+			"title": "La aplicación declara NewmanScope en un paquete que no es el de main",
+			"group": "Programa"
+		},
+		{
+			"code": "NT014",
+			"severity": "error",
+			"title": "La aplicación registra su propia aplicación: netman_gen.go la registra",
 			"group": "Programa"
 		},
 		{

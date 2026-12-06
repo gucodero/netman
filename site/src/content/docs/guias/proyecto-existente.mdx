@@ -1,6 +1,6 @@
 ---
 title: 'En un módulo que ya existe'
-description: 'Agregar netman a un módulo de Go sin netman init: go get -tool, newman.yaml, NewmanScope, serve() y el primer go generate.'
+description: 'Agregar netman a un módulo de Go sin netman init: go get -tool, newman.yaml, main con netman.Run() y el primer go generate.'
 ---
 
 import { Aside, Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -11,7 +11,7 @@ import Checkpoint from '../../../components/Checkpoint.astro';
 En esta guía agregas netman a un módulo de Go que ya tiene código, sin
 `netman init`. Al terminar tendrás las mismas piezas que deja `netman init`:
 el generador declarado en `go.mod`, `newman.yaml`, el paquete de `main` con
-`NewmanScope` y `serve()`, y el código generado.
+`func main() { netman.Run() }`, y el código generado.
 
 ## Por qué a mano
 
@@ -43,18 +43,22 @@ ponen a mano.
    newman lo busca desde el directorio de `main` hacia arriba, hasta la raíz
    del módulo. Ver [Módulos e inyección](/netman/guias/modulos/).
 
-3. **Prepara el paquete de `main`.** Declara `NewmanScope`, pon la línea
-   `//go:generate` y llama a `serve()` desde `main`. Este es el `main.go` que
+3. **Prepara el paquete de `main`.** Pon la línea `//go:generate` y escribe
+   `main` como `func main() { netman.Run() }`. Este es el `main.go` que
    escribe `netman init`:
 
-   <TutorialCode step="01-instalacion" file="main.go" mark={[3, 14, 16]} />
+   <TutorialCode step="01-instalacion" file="main.go" mark={[3, 8]} />
 
-   No hace falta generar antes: en la primera generación, netman declara
-   `serve` para que `main` compile antes de que exista `netman_gen.go`.
+   No escribas nada más: `NewmanScope`, lo que trae cada petición, lo
+   declara netman en `netman_scope_gen.go`, y `netman_gen.go` registra la
+   aplicación que corre `netman.Run()`. `main` compila antes de generar,
+   porque solo llama a `netman.Run()`.
 
-   Si `main` no está en la raíz del módulo (por ejemplo, en `cmd/app`), los
-   patrones de esa línea tienen que cubrir los paquetes de los controllers:
-   ver [Paquetes fuera de los patrones](#paquetes-fuera-de-los-patrones).
+   netman genera en ese paquete, el paquete `main` que llama a
+   `netman.Run`, también si corre desde la raíz del módulo con `main` en
+   `cmd/app`. Entonces los patrones del `//go:generate` tienen que cubrir los
+   paquetes de los controllers: ver
+   [Paquetes fuera de los patrones](#paquetes-fuera-de-los-patrones).
 
 4. **Genera el código y ordena `go.mod`.** Desde el directorio de `main`:
 
@@ -64,6 +68,12 @@ ponen a mano.
    código generado los importa. tagman queda indirecto mientras ningún
    paquete tenga tags `validate`.
 
+5. **Sube los archivos generados al repo y corre `netman -check ./...` en
+   CI.** `main` compila sin ellos, porque solo llama a `netman.Run()`: un
+   build que no los tiene da un binario que sale con 1 al arrancar
+   (`netman: no application is registered`), y `-check` es lo que lo detecta
+   antes.
+
 </Steps>
 
 Sin rutas todavía, la primera generación avisa dos veces y genera igual. Salida
@@ -71,11 +81,12 @@ real en un módulo con un solo paquete `util`:
 
 ```
 newman.yaml:4:5: newman: warning: rule structs: "*Controller" of newman.yaml matches no type of the scanned packages (NM603)
-netman: warning: no method has a //netman:get, post, put, patch or delete directive; serve() answers 404 to every request (NT006)
+netman: warning: no method has a //netman:get, post, put, patch or delete directive; the application answers 404 to every request (NT006)
 netman: written newman_gen.go
 netman: written netman_gen.go
 netman: written openapi.json
 netman: written netman_gen_test.go
+netman: written netman_scope_gen.go
 ```
 
 Los dos avisos desaparecen con el primer controller y su primera ruta: sigue
@@ -85,8 +96,8 @@ con [Tu primer controller](/netman/tutorial/02-controller/).
 - `go.mod` tiene la línea `tool github.com/gucodero/netman/cmd/netman`.
 - `go generate ./...` termina sin errores (los avisos NM603 y NT006 son
   normales sin rutas).
-- Junto a `NewmanScope` están `netman_gen.go`, `netman_gen_test.go`,
-  `newman_gen.go` y `openapi.json`.
+- Junto a `main.go` están `netman_gen.go`, `netman_gen_test.go`,
+  `netman_scope_gen.go`, `newman_gen.go` y `openapi.json`.
 </Checkpoint>
 
 ## La línea `tool` de go.mod
@@ -105,13 +116,14 @@ dependencias del generador no llegan a tu binario.
 ### Si ya requieres netman
 
 Si `go.mod` ya requiere netman pero le falta la línea `tool`, declárala con la
-versión que ya requiere:
+versión que ya requiere. Por ejemplo, si requiere v0.5.0:
 
-<Terminal commands="go get -tool github.com/gucodero/netman/cmd/netman@v0.4.1" />
+<Terminal commands="go get -tool github.com/gucodero/netman/cmd/netman@v0.5.0" />
 
 Sin `@versión`, `go get` además sube netman a la última versión, y hay que
 volver a generar con `go generate ./...`. Una aplicación creada con
-`netman init` de v0.3.0 o anterior se arregla con el mismo comando.
+`netman init` de v0.3.0 o anterior se arregla con el mismo comando, usando la
+versión de su `go.mod`.
 
 <Aside type="caution" title="netman, newman y tagman van juntos">
   netman fija en su `go.mod` el newman y el tagman con los que se probó, y
@@ -127,11 +139,16 @@ Un módulo que ya existe puede tener nombres o archivos que netman usa.
 ### NewmanApplication
 
 Si ya usabas newman, tu `main` puede declarar `NewmanApplication`. Una app de
-netman no la declara: su entrada es `serve()` (NT004). Salida real:
+netman no la declara: su entrada es `netman.Run()` (NT004). Salida real:
 
 ```
-app.go:3:6: netman: a netman application has no NewmanApplication: generated serve() is its entry point; call it from main as os.Exit(serve()) (NT004)
+app.go:3:6: netman: a netman application has no NewmanApplication: netman.Run() is its entry point; write main as func main() { netman.Run() } (NT004)
 ```
+
+Por la misma razón, tu código no llama a `netman.Register` ni usa
+`netman.App`, que son del código generado: `netman_gen.go` ya registra la
+aplicación, y usarlos en el paquete de `main` o en sus pruebas es un error
+(NT014). Ver [Nombres reservados](/netman/guias/generador/#nombres-reservados).
 
 ### Nombres reservados
 
@@ -145,7 +162,7 @@ main_test.go:17:6: netman: netmanEditor is reserved for code generated by netman
 
 ### Un openapi.json propio
 
-netman escribe `openapi.json` junto a `NewmanScope`. Si ahí ya hay un
+netman escribe `openapi.json` en el paquete de `main`. Si ahí ya hay un
 `openapi.json` que netman no generó, es de la aplicación: netman no genera
 nada y lo informa (NT009), para que lo muevas o le cambies el nombre. Salida
 real:
@@ -159,8 +176,46 @@ openapi.json: netman: openapi.json was not generated by netman, which writes the
 
 ### NewmanScope
 
-`NewmanScope` tiene una firma fija: `(ctx context.Context, r *http.Request)`,
-en ese orden. Si falta, o tiene otros parámetros, es NT003.
+netman declara `NewmanScope` en `netman_scope_gen.go`. Si tu código ya
+declara una función `NewmanScope` en el paquete de `main`, netman usa esa,
+escribe `netman_scope_gen.go` sin declaraciones y lo avisa (NT010). Si además no tiene los
+parámetros `(ctx context.Context, r *http.Request)`, es el error NT003. En
+otro paquete, es el error NT013. Lo que dicen está en
+[Módulos e inyección](/netman/guias/modulos/#un-newmanscope-propio).
+
+### Un main de netman v0.4
+
+Si el módulo ya tenía una app de netman v0.4, su `main.go` declara
+`NewmanScope` y llama a `os.Exit(serve())`. Con netman v0.5.0 sigue generando,
+con dos avisos que dicen qué cambiar, y reescribe `netman_gen.go` (con el
+`init` que registra la app) y `netman_gen_test.go`. También escribe
+`netman_scope_gen.go`. Esta es la salida de `go generate ./...` con netman
+v0.5.0 en la app que escribía `netman init` v0.4.1:
+
+```
+main.go:14:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
+	each request brings its context.Context and *http.Request; netman begins the scope of newman with them
+	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
+	a later version of netman rejects it
+main.go:16:23: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
+	write main as: func main() { netman.Run() }
+	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
+netman: written netman_gen.go
+netman: written netman_gen_test.go
+netman: written netman_scope_gen.go
+```
+
+Al principio, `netman_scope_gen.go` contiene la cabecera, la cláusula
+`package` y un comentario. Cuando borres el `NewmanScope` de la app y
+vuelvas a generar, el archivo declarará la función.
+
+Con `os.Exit(serve())` y sin `NewmanScope`, netman no sabe dónde generar
+(NT012) hasta que `main` llama a `netman.Run()`. Los pasos para migrar
+(`main.go`, `AGENTS.md`, las pruebas que llamaban a `serve()` y el código que
+corría después) están en
+[Versiones y actualización](/netman/referencia/versiones/) y en
+[De `serve()` a `netman.Run()`](https://github.com/gucodero/netman/blob/main/README.md#de-serve-a-netmanrun),
+en el README.
 
 ### Paquetes fuera de los patrones
 
@@ -181,6 +236,11 @@ importan o está bajo el directorio actual, netman genera igual y lo avisa
   ```go
   //go:generate go run github.com/gucodero/netman/cmd/netman ../../...
   ```
+
+  O corre netman desde la raíz del módulo: el paquete de salida es el
+  paquete `main` que llama a `netman.Run`, así que
+  `go run github.com/gucodero/netman/cmd/netman ./...` desde la raíz genera
+  en `cmd/app`, y `netman -check ./...` en CI corre también desde ahí.
 </Aside>
 
 ## Lo que init escribe y aquí no
