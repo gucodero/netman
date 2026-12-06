@@ -25,8 +25,10 @@ func check(t *testing.T, src string) *types.Package {
 
 // TestClassifyText checks which UnmarshalText make a parameter read itself:
 // those that the generated code can call as x.UnmarshalText([]byte(v)) on a
-// field. A type with another UnmarshalText is not read at all, not even as
-// the string or the slice below it.
+// field. A type with another UnmarshalText of one parameter that returns
+// only an error is not read at all, not even as the string or the slice
+// below it. One of any other shape is not looked at: the type is read as
+// its underlying type, if netman reads that.
 func TestClassifyText(t *testing.T) {
 	pkg := check(t, `package p
 
@@ -64,6 +66,10 @@ type Variadic struct{}
 
 func (*Variadic) UnmarshalText(b ...byte) error { return nil }
 
+type Lists struct{}
+
+func (*Lists) UnmarshalText(b ...[]byte) error { return nil }
+
 type NoError struct{}
 
 func (*NoError) UnmarshalText(b []byte) {}
@@ -71,6 +77,20 @@ func (*NoError) UnmarshalText(b []byte) {}
 type Two struct{}
 
 func (*Two) UnmarshalText(b []byte, strict bool) error { return nil }
+
+type Slug string
+
+func (*Slug) UnmarshalText(b []byte) {}
+
+type Code int
+
+func (*Code) UnmarshalText(b []byte) (int, error) { return 0, nil }
+
+type Loose []string
+
+func (*Loose) UnmarshalText(b []byte, strict bool) error { return nil }
+
+type Slugs []Slug
 
 type Plain string
 
@@ -98,8 +118,15 @@ type (
 		{"OfString", false, Text, false},
 		{"BadList", false, Text, false},
 		{"Variadic", false, Text, false},
-		{"NoError", false, Text, false},
-		{"Two", false, Text, false},
+		{"Lists", true, Text, false}, // a call with one []byte compiles
+		// With an UnmarshalText of another shape, the type below decides:
+		// a struct is not read, and a string, an integer or a slice is.
+		{"NoError", false, String, false},
+		{"Two", false, String, false},
+		{"Slug", true, String, false},
+		{"Code", true, Int, false},
+		{"Loose", true, String, true},
+		{"Slugs", true, String, true},
 	} {
 		p := Param{Field: Field{Type: typ(tt.name)}}
 		if ok := classify(&p, true); ok != tt.ok || p.Kind != tt.kind || p.Slice != tt.slice {

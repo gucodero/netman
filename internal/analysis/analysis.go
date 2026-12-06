@@ -210,7 +210,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 		return nil, diags, nil
 	}
 	a := &analyzer{cfg: cfg, fset: pkgs[0].Fset, diags: &diags, modules: modules(cfg.Newman),
-		typeUses: make(map[*types.TypeName]*typeUse), typeDocs: make(map[*ast.CommentGroup]bool), seen: make(map[string]bool), noMarshal: make(map[textField]bool)}
+		typeUses: make(map[*types.TypeName]*typeUse), typeDocs: make(map[*ast.CommentGroup]bool), seen: make(map[string]bool), noMarshal: make(map[textField]bool), uncalled: make(map[textField]bool)}
 	a.out = a.outPackage(pkgs)
 	if a.out == nil {
 		return nil, diags, nil
@@ -281,8 +281,9 @@ type analyzer struct {
 	openAPIPos token.Position
 	seen       map[string]bool // the directives of the package of main
 	// noMarshal are the fields that NT206 was reported for: request runs
-	// once per route, and several routes take the same In.
-	noMarshal map[textField]bool
+	// once per route, and several routes take the same In. uncalled are
+	// those of NT207.
+	noMarshal, uncalled map[textField]bool
 }
 
 // textField is a field of a request and its type, which reads itself from

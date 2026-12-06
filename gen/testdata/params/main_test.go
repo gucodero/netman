@@ -13,15 +13,17 @@ import (
 
 func TestParams(t *testing.T) {
 	h := netman.Handler(netman.Config{}, netmanHandler())
-	req := httptest.NewRequest("GET", "/p/ana/a/b?verbose=true&count=7&ratio=0.5&level=-3&color=red&c=blue&c=green", nil)
+	req := httptest.NewRequest("GET", "/p/ana/a/b?verbose=true&count=7&ratio=0.5&level=-3&color=red&c=blue&c=green&slug=a-b", nil)
 	req.Header.Add("X-Id", "1")
 	req.Header.Add("X-Id", "2")
+	req.Header.Add("X-Code", "7")
+	req.Header.Add("X-Code", "8")
 	req.Header.Set("X-Token", "t")
 	req.AddCookie(&http.Cookie{Name: "session", Value: "s1"})
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	want := In{Verbose: true, Count: 7, Ratio: 0.5, Level: -3, Color: Color{"red"}, Colors: []Color{{"blue"}, {"green"}},
-		IDs: []int64{1, 2}, Token: "t", Session: "s1", Name: "ana", Rest: "a/b"}
+		IDs: []int64{1, 2}, Token: "t", Session: "s1", Name: "ana", Rest: "a/b", Slug: "a-b", Codes: Codes{7, 8}}
 	body, _ := json.Marshal(want)
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != string(body) {
 		t.Errorf("%d %s\nwant %s", w.Code, w.Body, body)

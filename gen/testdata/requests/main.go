@@ -93,7 +93,14 @@ type TextIn struct {
 	ID   WrongText   `path:"id"`
 	Tags []WrongText `query:"tag"`
 	V    Variadic    `header:"X-V"`
+	N    NoError     `query:"n"`
 }
 
 //netman:get /i/{id}
 func (c *ItemsController) I(ctx context.Context, in TextIn) (string, error) { return "", nil }
+
+// NoError has an UnmarshalText that returns nothing, which netman does not
+// look at: it is the struct below it that netman cannot read.
+type NoError struct{}
+
+func (n *NoError) UnmarshalText(b []byte) {}

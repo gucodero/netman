@@ -366,15 +366,31 @@ func (a *analyzer) request(r *Route) bool {
 			continue
 		}
 		p := Param{Field: field, In: in[0], Key: key}
-		if !classify(&p, in[0] == "query" || in[0] == "header") {
+		readable := classify(&p, in[0] == "query" || in[0] == "header")
+		// The type of the field and, in a list, the one of its elements.
+		read := []types.Type{p.Type}
+		if p.Slice {
+			read = append(read, p.Elem)
+		}
+		if !readable {
 			d := a.diags.Report(diag.BadParamType, at, "netman cannot read field %s, of type %s, from the %s", f.Name(), a.typ(f.Type()), in[0])
 			d.Details = []string{"a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them"}
-			if sig, _ := unmarshalText(p.Elem); sig != nil {
-				d.Details = []string{fmt.Sprintf("the UnmarshalText of %s is %s; netman reads a parameter with UnmarshalText(text []byte) error",
-					a.typ(p.Elem), a.typ(sig))}
+			for _, t := range read {
+				if sig, _, _ := unmarshalText(t); sig != nil {
+					d.Details = []string{fmt.Sprintf("the UnmarshalText of %s is %s; netman reads a parameter with UnmarshalText(text []byte) error",
+						a.typ(t), a.typ(sig))}
+				}
 			}
 			ok = false
 			continue
+		}
+		for _, t := range read {
+			sig, text, _ := unmarshalText(t)
+			if key := (textField{f.Pos(), types.TypeString(t, nil)}); sig != nil && !text && !a.uncalled[key] {
+				a.uncalled[key] = true
+				a.diags.Report(diag.UncalledText, at, "field %s: netman does not call the UnmarshalText of %s, %s: it reads %s as its underlying type, %s", f.Name(), a.typ(t), a.typ(sig), a.typ(t), a.typ(t.Underlying())).
+					Details = []string{"netman reads a parameter with UnmarshalText(text []byte) error; give the method that signature, or another name"}
+			}
 		}
 		if p.Kind == Text && MarshalMethod(p.Elem, "MarshalText") == "" {
 			if key := (textField{f.Pos(), types.TypeString(p.Elem, nil)}); !a.noMarshal[key] {
@@ -427,11 +443,23 @@ func hasValidate(t types.Type) bool {
 	return takes(method(t, "Validate", false))
 }
 
-// unmarshalText returns the UnmarshalText of *t, or nil, and whether the
-// generated code can call it: it is UnmarshalText([]byte) error.
-func unmarshalText(t types.Type) (sig *types.Signature, ok bool) {
+// unmarshalText returns the UnmarshalText of *t, or nil, and what it is
+// for netman. With text, t reads itself with it: it has one parameter and
+// returns only an error. With ok, the generated code can call it, as
+// x.UnmarshalText([]byte(v)): it is UnmarshalText([]byte) error, or takes
+// the []byte in another parameter, as an any. A text that is not ok is a
+// type that netman cannot read; an UnmarshalText that is not a text is
+// another method, and netman reads t as if it did not have it.
+func unmarshalText(t types.Type) (sig *types.Signature, text, ok bool) {
 	sig = method(t, "UnmarshalText", true)
-	return sig, takes(sig, types.NewSlice(types.Typ[types.Byte]))
+	if sig == nil || sig.Params().Len() != 1 || sig.Results().Len() != 1 || !isError(sig.Results().At(0).Type()) {
+		return sig, false, false
+	}
+	param := sig.Params().At(0).Type()
+	if sig.Variadic() {
+		param = param.(*types.Slice).Elem() // the call gives it one value
+	}
+	return sig, true, types.AssignableTo(types.NewSlice(types.Typ[types.Byte]), param)
 }
 
 // method returns the signature of the method name of *t, which the
@@ -493,18 +521,20 @@ func MarshalMethod(t types.Type, name string) string {
 }
 
 // classify sets how p is read; slices are allowed when many is set. A type
-// with an UnmarshalText reads itself, and netman does not read it in
-// another way when that method is not the one it can call.
+// that reads itself with UnmarshalText is not read in another way, also
+// when that method is not one that the generated code can call. With an
+// UnmarshalText of another shape, as one that returns nothing, a type is
+// read as its underlying type: request warns about it.
 func classify(p *Param, many bool) bool {
 	p.Elem = p.Type
 	if many {
 		if s, ok := p.Type.Underlying().(*types.Slice); ok {
-			if sig, _ := unmarshalText(p.Type); sig == nil {
+			if _, text, _ := unmarshalText(p.Type); !text {
 				p.Elem, p.Slice = s.Elem(), true
 			}
 		}
 	}
-	if sig, ok := unmarshalText(p.Elem); sig != nil {
+	if _, text, ok := unmarshalText(p.Elem); text {
 		p.Kind = Text
 		return ok
 	}
