@@ -65,3 +65,7 @@ type OtherController struct{}
 //netman:openapi /x
 //netman:nothing
 var loose int
+
+// A directive without a name, in a comment that documents nothing:
+
+//netman:
