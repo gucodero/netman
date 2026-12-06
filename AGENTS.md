@@ -16,11 +16,12 @@ go test ./...
 CI (`.github/workflows/ci.yml`) corre lo mismo en cada push a `main` y en cada
 pull request.
 
-`go test ./...` compila aplicaciones de prueba: `TestInit` (`internal/project`)
-y `TestRun` (`internal/dev`) corren `netman init` en un directorio temporal,
-con el netman de este repositorio y el newman y el tagman de `go.mod`
-(`internal/testmod`), y bajan módulos si no están en la caché. `go test -short
-./...` las salta.
+`go test ./...` compila aplicaciones de prueba: `TestInit` (`internal/project`),
+`TestRun` (`internal/dev`) y `TestGenerate` (`cmd/netman`) corren `netman init`
+en un directorio temporal, con el netman de este repositorio y el newman y el
+tagman de `go.mod` (`internal/testmod`), y bajan módulos si no están en la
+caché. `go test -short ./...` salta esas tres; los fixtures de `gen` se
+compilan igual.
 
 ## Cómo está organizado
 
@@ -46,10 +47,12 @@ stub).
 
 La salida es un contrato: un cambio en ella tiene que ser intencional.
 
-- `go test ./gen -update` reescribe el `diagnostics.golden` de cada fixture
-  de `gen/testdata`, `gen/testdata/openapi/openapi.golden` y los archivos
+- `go test ./gen -update` reescribe los `diagnostics.golden` de
+  `gen/testdata`, `gen/testdata/openapi/openapi.golden` y los archivos
   generados de `examples/basic`. Después lee el `git diff` entero: cada línea
   que cambió tiene que ser a propósito.
+- `go test ./cmd/netman -update` reescribe `cmd/netman/testdata/json.golden`,
+  la forma del JSON de `-json` e `-inspect` (`TestJSONShape`).
 - **Fixture de diagnósticos:** un directorio `gen/testdata/<nombre>/` con una
   aplicación que tiene el problema. `TestDiagnostics` corre todos los
   directorios de `gen/testdata` que no tienen `main_test.go` ni
@@ -57,9 +60,9 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   `go test ./gen -update` y revisa el `diagnostics.golden` que escribe. Sin su
   golden, el fixture hace fallar la prueba.
 - **Fixture que se ejecuta:** un directorio con `main_test.go`. No lo
-  descubre nadie: necesita su prueba en `gen/gen_test.go`,
-  `func TestX(t *testing.T) { runFixture(t, "x") }`, que genera el código en
-  memoria y corre los tests del fixture con él.
+  descubre nadie: necesita su prueba en el paquete `gen` (`gen/gen_test.go` o
+  `gen/analysis_test.go`), `func TestX(t *testing.T) { runFixture(t, "x") }`,
+  que genera el código en memoria y corre los tests del fixture con él.
 - Los fixtures comparten `gen/testdata/newman.yaml`, salvo los que traen el
   suyo. Tocarlo cambia los golden de casi todos: sus advertencias NM603 están
   en ellos.
@@ -79,8 +82,11 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   (`internal/diag`) compara lo que hay entre `<!-- diagnostics:begin -->` y
   `<!-- diagnostics:end -->` con `diag.Table()`. No tiene `-update`: cuando
   falla imprime la tabla, y se pega en el README.
-- Un código nuevo lleva un fixture de diagnósticos que lo produzca. Ninguna
-  prueba lo exige: NT001, NT002 y NT901 no tienen.
+- Un código nuevo lleva un fixture de diagnósticos que lo produzca:
+  `TestEveryCodeHasFixture` (`internal/diag`) falla si ningún
+  `diagnostics.golden` de `gen/testdata` lo trae. El que no puede tener
+  fixture se anota con su motivo en `noFixture`
+  (`internal/diag/codes_test.go`); hoy son NT001, NT002, NT008 y NT901.
 - `internal/diag/diag.go` es el mismo archivo que el de tagman, con `netman`
   y `NT` en lugar de `tagman` y `TM`: un cambio ahí va en los dos.
 - Los diagnósticos de tagman (TMxxx) y newman (NMxxx) pasan con su código y
@@ -100,6 +106,11 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   de lo que se genera actualiza en el mismo cambio el README, el
   `AGENTS.md.tmpl` y, si se aparta del diseño, «Cambios al implementar» de
   `doc/diseno-generadores.md`.
+- **Una directiva nueva** se declara en `vocabulary`
+  (`internal/analysis/directive.go`) y en la pasada que la lee.
+  `TestVocabulary` (`internal/analysis`) exige que el README la documente:
+  escrita como `//netman:nombre` o, si es de ruta, con su nombre en la fila
+  de `//netman:get` de la tabla de directivas.
 - **API pública:** el runtime (la raíz) y `gen`. También son contrato las
   directivas, la salida de `-json` e `-inspect` y los nombres del código
   generado que usan las aplicaciones (`serve`, `netmanHandler`,
