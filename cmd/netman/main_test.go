@@ -43,6 +43,7 @@ func TestCheckJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &out); err != nil || !out.OK || out.Version != 1 || len(out.Files) != 6 {
 		t.Errorf("%v: %s", err, stdout)
 	}
+	checkJSONShape(t, stdout)
 
 	code, stdout, stderr = netman(repo(t, "gen", "testdata", "guards"), "-json", "./...")
 	if code != 1 || stderr != "" {
@@ -52,6 +53,7 @@ func TestCheckJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &out); err != nil || out.OK || len(out.Files) != 0 || !strings.Contains(stdout, `"code": "NT301"`) {
 		t.Errorf("%v: %s", err, stdout)
 	}
+	checkJSONShape(t, stdout)
 }
 
 // TestInspect checks that -inspect describes the routes.
@@ -65,6 +67,7 @@ func TestInspect(t *testing.T) {
 		out.Program.Routes[0].Client != "netmanClient.UsersControllerGet" || out.Program.Newman == nil || out.Program.Tagman == nil {
 		t.Errorf("%v: %s", err, stdout)
 	}
+	checkJSONShape(t, stdout)
 }
 
 // TestGenerate follows the generated files of a new application through
