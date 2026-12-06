@@ -2,11 +2,13 @@ package netman
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -15,66 +17,142 @@ import (
 
 // TestServe checks that the shutdown waits for a request in progress.
 func TestServe(t *testing.T) {
-	got, err := stopWithRequest(t, Config{})
-	if got != "\"done\"\n" {
+	s := stopInFlight(t, Config{})
+	select {
+	case err := <-s.served:
+		t.Fatalf("serve returned with a request in progress: %v", err)
+	default:
+	}
+	close(s.release)
+	if got := <-s.got; got != "\"done\"\n" {
 		t.Errorf("request in progress: %q", got)
 	}
-	if err != nil {
+	if err := <-s.served; err != nil {
 		t.Errorf("serve: %v", err)
 	}
 }
 
-// stopWithRequest serves with cfg, stops the server while a handler has a
-// request, and returns what the client got and what serve returned.
-func stopWithRequest(t *testing.T, cfg Config) (string, error) {
+// TestShutdownTimeout checks what the shutdown does with a request that
+// takes longer than Config.ShutdownTimeout, and that a negative one is no
+// limit, as in the other timeouts.
+func TestShutdownTimeout(t *testing.T) {
+	t.Run("runs out", func(t *testing.T) {
+		s := stopInFlight(t, Config{ShutdownTimeout: time.Nanosecond})
+		if err := <-s.served; err == nil || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "shutting down") {
+			t.Errorf("serve: %v, want the error of a shutdown that ran out of time", err)
+		}
+		close(s.release)
+		<-s.got
+	})
+	t.Run("negative", func(t *testing.T) {
+		s := stopInFlight(t, Config{ShutdownTimeout: -1})
+		select {
+		case err := <-s.served:
+			t.Fatalf("serve returned with a request in progress: %v", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		close(s.release)
+		if got := <-s.got; got != "\"done\"\n" {
+			t.Errorf("request in progress: %q", got)
+		}
+		if err := <-s.served; err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	})
+}
+
+// inFlight is a server that is shutting down while its handler has a
+// request.
+type inFlight struct {
+	release chan struct{} // closed, lets the handler answer
+	got     chan string   // what the client got, or the error of its request
+	served  chan error    // what serve returned
+}
+
+// stopInFlight serves with cfg, waits until a request is in the handler
+// and stops the server. It returns once the shutdown began.
+func stopInFlight(t *testing.T, cfg Config) *inFlight {
 	t.Helper()
 	tcp, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ln := &watched{Listener: tcp, closed: make(chan struct{})}
-	started, release := make(chan struct{}), make(chan struct{})
+	s := &inFlight{release: make(chan struct{}), got: make(chan string, 1), served: make(chan error, 1)}
+	started := make(chan struct{})
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
-		<-release // a request in progress during the shutdown
+		<-s.release
 		_ = WriteJSON(w, 200, "done")
 	})
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	cfg.Logger = slog.New(slog.DiscardHandler)
-	served := make(chan error, 1)
-	go func() { served <- serve(ctx, cfg.withDefaults(), ln, h) }()
-	got := make(chan string, 1)
+	go func() { s.served <- serve(ctx, cfg.withDefaults(), ln, h) }()
 	go func() {
 		resp, err := http.Get("http://" + ln.Addr().String() + "/")
 		if err != nil {
-			got <- err.Error()
+			s.got <- err.Error()
 			return
 		}
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
-		got <- string(b)
+		s.got <- string(b)
 	}()
 	select {
 	case <-started:
-	case b := <-got:
-		t.Fatalf("the request did not reach the handler: %s", b)
+	case got := <-s.got:
+		t.Fatalf("the request did not reach the handler: %s", got)
 	}
 	cancel()
 	// The shutdown closes the listener first, and then waits.
 	select {
 	case <-ln.closed:
-	case err := <-served:
+	case err := <-s.served:
 		t.Fatalf("serve returned without closing the listener: %v", err)
 	}
-	select {
-	case err := <-served:
-		t.Errorf("serve returned with a request in progress: %v", err)
-		served <- err
-	default:
+	return s
+}
+
+// TestWithDefaults checks the value that each field of a Config gets.
+func TestWithDefaults(t *testing.T) {
+	defaults := Config{
+		Addr: ":8080", MaxBodyBytes: 1 << 20,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second,
+		IdleTimeout: 2 * time.Minute, ShutdownTimeout: 10 * time.Second,
+		Logger: slog.Default(),
 	}
-	close(release)
-	return <-got, <-served
+	with := func(change func(*Config)) Config {
+		c := defaults
+		change(&c)
+		return c
+	}
+	logger := slog.New(slog.DiscardHandler)
+	set := Config{
+		Addr: "127.0.0.1:9000", MaxBodyBytes: 64,
+		ReadHeaderTimeout: 1, ReadTimeout: 2, WriteTimeout: 3, IdleTimeout: 4, ShutdownTimeout: 5,
+		Logger: logger,
+	}
+	none := Config{MaxBodyBytes: -1, ReadHeaderTimeout: -1, ReadTimeout: -1, WriteTimeout: -1, IdleTimeout: -1, ShutdownTimeout: -1}
+	for _, tt := range []struct {
+		desc, port string
+		in, want   Config
+	}{
+		{"zero value", "", Config{}, defaults},
+		{"$PORT", "9000", Config{}, with(func(c *Config) { c.Addr = ":9000" })},
+		{"Addr over $PORT", "9000", Config{Addr: ":7000"}, with(func(c *Config) { c.Addr = ":7000" })},
+		{"values that are set", "9000", set, set},
+		{"negative values", "", none, with(func(c *Config) {
+			c.MaxBodyBytes, c.ReadHeaderTimeout, c.ReadTimeout, c.WriteTimeout, c.IdleTimeout, c.ShutdownTimeout = -1, -1, -1, -1, -1, -1
+		})},
+	} {
+		t.Run(tt.desc, func(t *testing.T) {
+			t.Setenv("PORT", tt.port)
+			if got := tt.in.withDefaults(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
 }
 
 // watched is a listener that tells when it is closed.

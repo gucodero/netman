@@ -16,7 +16,8 @@ import (
 )
 
 // Config configures the server. Its zero value serves on :8080, or on the
-// port in $PORT, with the defaults below.
+// port in $PORT, with the defaults below. In its limit and its timeouts, 0
+// is the default and a negative value is none.
 type Config struct {
 	// Addr is the address to listen on: "" is ":$PORT", or ":8080" without
 	// $PORT.
@@ -24,13 +25,15 @@ type Config struct {
 	// MaxBodyBytes limits the body of a request: a larger one is a 413.
 	// 0 is 1 MiB; a negative value removes the limit.
 	MaxBodyBytes int64
-	// The timeouts of http.Server; 0 is the default in parentheses.
+	// The timeouts of http.Server; 0 is the default in parentheses, and a
+	// negative value removes the timeout.
 	ReadHeaderTimeout time.Duration // (5s)
 	ReadTimeout       time.Duration // (30s)
 	WriteTimeout      time.Duration // (30s)
 	IdleTimeout       time.Duration // (2m)
 	// ShutdownTimeout is how long Serve waits for the requests in progress
-	// once its context is done (10s).
+	// once its context is done; when it runs out, Serve returns an error.
+	// 0 is 10s; a negative value waits for them without a limit.
 	ShutdownTimeout time.Duration
 	// Logger logs each request; nil is slog.Default().
 	Logger *slog.Logger
@@ -39,6 +42,8 @@ type Config struct {
 	Middlewares []Middleware
 }
 
+// withDefaults returns c with the default in place of each zero value. A
+// negative value stays: who reads the field takes it for no limit.
 func (c Config) withDefaults() Config {
 	if c.Addr == "" {
 		c.Addr = ":8080"
@@ -87,7 +92,7 @@ const ListenerEnv = "NETMAN_LISTENER_FD"
 // Serve listens on cfg.Addr, or on the socket of netman dev (see
 // ListenerEnv), and serves h, wrapped by Handler, until ctx is done; then it
 // stops taking requests and waits up to cfg.ShutdownTimeout for those in
-// progress.
+// progress: it returns an error if they are not done by then.
 func Serve(ctx context.Context, cfg Config, h http.Handler) error {
 	cfg = cfg.withDefaults()
 	ctx, stop, err := withParent(ctx, cfg.Logger)
@@ -160,6 +165,8 @@ func watchParent(ctx context.Context, pipe *os.File, log *slog.Logger) (context.
 	return ctx, cancel
 }
 
+// serve serves h on ln until ctx is done. cfg has its defaults already:
+// see withDefaults.
 func serve(ctx context.Context, cfg Config, ln net.Listener, h http.Handler) error {
 	srv := &http.Server{
 		Handler:           Handler(cfg, h),
@@ -178,8 +185,12 @@ func serve(ctx context.Context, cfg Config, ln net.Listener, h http.Handler) err
 		return err
 	case <-ctx.Done():
 	}
-	shutdown, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-	defer cancel()
+	shutdown := context.Background()
+	if cfg.ShutdownTimeout >= 0 {
+		var cancel context.CancelFunc
+		shutdown, cancel = context.WithTimeout(shutdown, cfg.ShutdownTimeout)
+		defer cancel()
+	}
 	if err := srv.Shutdown(shutdown); err != nil {
 		return fmt.Errorf("netman: shutting down: %w", err)
 	}

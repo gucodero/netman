@@ -169,7 +169,10 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   [Guards y middlewares](#guards-y-middlewares).
 - **Servidor:** `netman.Config` con defaults: `:8080` o `$PORT`, body de 1 MiB,
   timeouts (5 s de cabeceras, 30 s de lectura y escritura, 2 min ocioso) y
-  apagado ordenado de 10 s al recibir SIGINT o SIGTERM. Cada petición lleva un
+  apagado ordenado de 10 s al recibir SIGINT o SIGTERM. En el límite y en los
+  timeouts, 0 es el valor por defecto y un negativo es ninguno: body sin
+  límite, sin timeout, o un apagado que espera sin plazo a las peticiones en
+  curso. Cada petición lleva un
   `X-Request-ID` (el del cliente si es seguro, o uno nuevo;
   `netman.RequestID(ctx)`), una línea de log con `slog` y recover de panics
   como 500; si el panic llega con la respuesta ya empezada, queda en el log
