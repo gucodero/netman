@@ -9,6 +9,10 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.4.0] - 2026-12-06
+
+Los arreglos de una auditoría de mantenibilidad de v0.3.0.
+
 Al actualizar hay que volver a generar con `go generate ./...`: cambian
 `netman_gen.go` y `openapi.json`, que ahora lleva la marca `x-generator`.
 `netman_gen_test.go` cambia solo si importa un paquete de la aplicación que se
@@ -254,7 +258,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.3.0...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/gucodero/netman/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/gucodero/netman/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/gucodero/netman/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/gucodero/netman/releases/tag/v0.1.0
