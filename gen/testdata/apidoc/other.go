@@ -2,6 +2,5 @@
 // and a path of openapi.json that a route takes.
 //
 //netman:title Again
-//
 //netman:openapi /a
 package main
