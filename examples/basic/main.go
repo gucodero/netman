@@ -21,7 +21,7 @@ import (
 // newman per request with these values.
 func NewmanScope(ctx context.Context, r *http.Request) {}
 
-func main() { os.Exit(serve()) }
+func main() { netman.Run() }
 
 // Settings are the settings of the application, from the environment.
 type Settings struct {
@@ -42,7 +42,7 @@ func NewSettingsSingleton() (*Settings, error) {
 }
 
 // NetmanConfig configures the server. Its parameters are modules of
-// newman; serve calls it once, before the first request.
+// newman; netman.Run calls it once, before the first request.
 func NetmanConfig(s *Settings) netman.Config {
 	return netman.Config{
 		MaxBodyBytes: s.MaxBodyBytes,

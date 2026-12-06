@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"net/http"
-	"os"
 
+	"github.com/gucodero/netman"
 	apphttp "github.com/gucodero/netman/gen/testdata/middlewares/http"
 	_ "github.com/gucodero/netman/gen/testdata/middlewares/mw" // for //netman:use
 )
 
-func main() { os.Exit(serve()) }
+func main() { netman.Run() }
 
 func NewmanScope(ctx context.Context, r *http.Request) {}
 

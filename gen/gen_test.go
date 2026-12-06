@@ -259,16 +259,59 @@ func TestCancel(t *testing.T) {
 // parameter is read, and a bad value is a 400.
 func TestParams(t *testing.T) { runFixture(t, "params") }
 
-// TestRouterError runs a fixture whose middleware cannot be built: serve
-// fails to start, and netmanHandler answers 500.
+// TestRouterError runs a fixture whose middleware cannot be built: main
+// exits with 1, and netmanHandler answers 500.
 func TestRouterError(t *testing.T) { runFixture(t, "routererr") }
 
 // TestHealth runs a fixture whose controller is in a package that the
 // generated code does not name, and whose code uses netmanOpenAPISpec.
 func TestHealth(t *testing.T) { runFixture(t, "health") }
 
-// TestConfigError runs a fixture whose NetmanConfig fails: serve does not
-// start, and the client panics.
+// TestRegister checks that netman_gen.go registers the application in an
+// init only in a package main: the output package of servelib is a
+// library, srv, which gets serve alone, as before netman.Run. A binary
+// with two such libraries would call netman.Register twice.
+func TestRegister(t *testing.T) {
+	slow(t)
+	const register = "netman.Register(netman.App{Start: newmanStart, Close: newmanClose, Config: netmanConfig, Router: netmanRouter})"
+	const (
+		inMain = "// Deprecated: main calls netman.Run(), which serves what init registers.\nfunc serve() int {"
+		inLib  = "// Deprecated: move NewmanScope, NetmanConfig and the directives of the API to\n// the package main, which calls netman.Run().\nfunc serve() int {"
+	)
+	for _, c := range []struct {
+		fixture, file string
+		init          bool
+		deprecated    string
+	}{
+		{"servecalled", "netman_gen.go", true, inMain},
+		{"servelib", filepath.Join("srv", "netman_gen.go"), false, inLib},
+	} {
+		t.Run(c.fixture, func(t *testing.T) {
+			t.Parallel()
+			dir := fixture(c.fixture)
+			res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !res.OK() {
+				t.Fatal(res.Diagnostics.Format(dir))
+			}
+			src := string(file(t, res, analysis.Filename).Source)
+			if f := file(t, res, analysis.Filename).Path; f != filepath.Join(dir, c.file) {
+				t.Errorf("netman_gen.go is %s, want %s", f, c.file)
+			}
+			if got := strings.Contains(src, "func init() {") && strings.Contains(src, register); got != c.init {
+				t.Errorf("init with %s: %v, want %v:\n%s", register, got, c.init, src)
+			}
+			if !strings.Contains(src, c.deprecated) {
+				t.Errorf("serve is not deprecated with %q:\n%s", c.deprecated, src)
+			}
+		})
+	}
+}
+
+// TestConfigError runs a fixture whose NetmanConfig fails: main exits with
+// 1, and the client panics.
 func TestConfigError(t *testing.T) { runFixture(t, "configerr") }
 
 // runFixture generates the code of a fixture in memory and runs its tests
@@ -385,6 +428,9 @@ func TestStub(t *testing.T) {
 			switch d := d.(type) {
 			case *ast.FuncDecl:
 				name := d.Name.Name
+				if name == "init" && d.Recv == nil {
+					continue // it declares no identifier, and no code can name it
+				}
 				if d.Recv != nil && len(d.Recv.List) == 1 {
 					name = text(d.Recv.List[0].Type) + "." + name
 				}

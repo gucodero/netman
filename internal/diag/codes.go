@@ -24,6 +24,8 @@ const (
 	BadConfig      Code = "NT007"
 	NotAnalyzed    Code = "NT008"
 	ForeignSpec    Code = "NT009"
+	ServeCalled    Code = "NT011"
+	OwnRegister    Code = "NT014"
 	BadDirective   Code = "NT101"
 	BadRoute       Code = "NT102"
 	RouteConflict  Code = "NT103"
@@ -61,12 +63,14 @@ var registry = []Info{
 	{CompileError, Error, "El código no compila"},
 	{NoPackages, Error, "Ningún paquete coincide con los patrones"},
 	{NoScope, Error, "Falta NewmanScope(ctx context.Context, r *http.Request), o tiene otros parámetros"},
-	{HasApplication, Error, "Una app de netman no declara NewmanApplication: su entrada es serve()"},
+	{HasApplication, Error, "Una app de netman no declara NewmanApplication: su entrada es netman.Run()"},
 	{Reserved, Error, "El paquete de salida declara un identificador reservado para netman"},
 	{NoRoutes, Warning, "Ningún método tiene una directiva de ruta"},
 	{BadConfig, Error, "NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error)"},
 	{NotAnalyzed, Warning, "Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven"},
 	{ForeignSpec, Error, "Donde va openapi.json hay un archivo que netman no generó"},
+	{ServeCalled, Warning, "El código llama a serve(): main llama a netman.Run()"},
+	{OwnRegister, Error, "La aplicación registra su propia aplicación: netman_gen.go la registra"},
 	{BadDirective, Error, "Directiva //netman mal escrita o fuera de lugar"},
 	{BadRoute, Error, "Ruta inválida"},
 	{RouteConflict, Error, "Dos rutas coinciden con las mismas peticiones"},

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 
+	"github.com/gucodero/netman"
 	"github.com/gucodero/newman"
 
 	st "github.com/gucodero/netman/gen/testdata/newmanident/store"
@@ -23,7 +24,7 @@ func main() {
 		}
 		return
 	}
-	os.Exit(serve())
+	netman.Run()
 }
 
 func NewmanScope(ctx context.Context, r *http.Request) {}
@@ -56,7 +57,7 @@ func repository() (*st.ItemsRepository, error) { return modules().itemsRepositor
 type unit struct{ scope *newmanScope }
 
 // names lists the items through the controller of a scope that the
-// application begins, as serve does for each request.
+// application begins, as the server does for each request.
 func names(ctx context.Context, agent string) (out []string, err error) {
 	r := httptest.NewRequest("GET", "/items", nil)
 	r.Header.Set("User-Agent", agent)

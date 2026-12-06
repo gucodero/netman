@@ -66,7 +66,7 @@ func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, diag.List,
 			diags.Report(diag.SameOperation, out.Pos, "route %s %s is left out of openapi.json: %s %s is the same path and method there", out.Method, out.Pattern, r.Method, r.Pattern).
 				Details = []string{
 				fmt.Sprintf("OpenAPI has neither {name...} nor {$}: both routes are %s %s, and openapi.json describes the last one", r.Method, path),
-				"serve() serves both; change one of the paths to have both in openapi.json",
+				"the server serves both; change one of the paths to have both in openapi.json",
 			}
 		}
 		described[r.Method+" "+path] = r

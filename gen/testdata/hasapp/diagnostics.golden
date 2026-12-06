@@ -1,2 +1,2 @@
-main.go:13:6: netman: a netman application has no NewmanApplication: generated serve() is its entry point; call it from main as os.Exit(serve()) (NT004)
+main.go:14:6: netman: a netman application has no NewmanApplication: netman.Run() is its entry point; write main as func main() { netman.Run() } (NT004)
 ../newman.yaml:3:5: newman: warning: rule structs: "*Controller" of newman.yaml matches no type of the scanned packages (NM603)

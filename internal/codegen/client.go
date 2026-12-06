@@ -33,9 +33,10 @@ func (g *generator) client() {
 	slog, httptest := g.pkg("log/slog", "slog"), g.pkg("net/http/httptest", "httptest")
 	json, bytes := g.pkg("encoding/json", "json"), g.pkg("bytes", "bytes")
 	g.printf(`// netmanClient calls the routes of the application in memory, through the
-// router of serve and netman.Handler, with the modules that newmanReplace
-// replaced. Each method takes the request of its route and returns its
-// response, or a *netman.Problem as the error when the status is an error.
+// router that netman.Run serves and netman.Handler, with the modules that
+// newmanReplace replaced. Each method takes the request of its route and
+// returns its response, or a *netman.Problem as the error when the status
+// is an error.
 type netmanClient struct {
 	// Header goes in every request, as an Authorization.
 	Header %[1]s.Header

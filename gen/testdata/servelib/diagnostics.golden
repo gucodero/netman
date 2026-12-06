@@ -1,0 +1,3 @@
+srv/srv.go:13:27: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
+	move NewmanScope, NetmanConfig and the directives of the API to the package main, which calls netman.Run()
+	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()

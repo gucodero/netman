@@ -202,7 +202,7 @@ uno con la prueba que avisa si se olvida:
 - **API pública:** el runtime (la raíz) y `gen`. También son contrato las
   directivas, la salida de `-json` e `-inspect`, los códigos de los
   diagnósticos y los nombres del código generado que usan las aplicaciones
-  (`serve`, `netmanHandler`, `newNetmanClient`). El README lo dice en
+  (`netmanHandler`, `newNetmanClient` y `serve`, obsoleto). El README lo dice en
   «Versiones».
 - **`CHANGELOG.md`:** un cambio que nota quien usa netman (un mensaje, un
   flag, un comportamiento, la API, lo que se genera) se anota en «Sin

@@ -12,10 +12,16 @@ import (
 	"github.com/gucodero/netman"
 )
 
+// init registers the application: main runs it with netman.Run().
+func init() {
+	netman.Register(netman.App{Start: newmanStart, Close: newmanClose, Config: netmanConfig, Router: netmanRouter})
+}
+
 // serve runs the application: it builds the eager singletons of newman,
 // configures the server, serves the routes until the process gets SIGINT
-// or SIGTERM, and closes the singletons. It returns the exit status: call
-// it as os.Exit(serve()).
+// or SIGTERM, and closes the singletons. It returns the exit status.
+//
+// Deprecated: main calls netman.Run(), which serves what init registers.
 func serve() int {
 	if err := newmanStart(); err != nil {
 		slog.Error("netman: starting the application", "err", err)
@@ -59,9 +65,9 @@ func netmanConfig() (netman.Config, error) {
 }
 
 // netmanHandler routes each request to its handler. Tests can serve it
-// with net/http/httptest, wrapped by netman.Handler as serve does. If a
-// middleware cannot be built, every request is a 500 with the error in the
-// log; serve uses netmanRouter, and does not start.
+// with net/http/httptest, wrapped by netman.Handler as netman.Run does. If
+// a middleware cannot be built, every request is a 500 with the error in
+// the log; netman.Run uses netmanRouter, and does not start.
 func netmanHandler() http.Handler {
 	h, err := netmanRouter()
 	if err != nil {

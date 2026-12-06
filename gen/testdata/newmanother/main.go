@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/gucodero/netman"
 	"github.com/gucodero/netman/gen/testdata/newmanother/store"
 )
 
@@ -20,7 +21,7 @@ func main() {
 		}
 		return
 	}
-	os.Exit(serve())
+	netman.Run()
 }
 
 func NewmanScope(ctx context.Context, r *http.Request) {}

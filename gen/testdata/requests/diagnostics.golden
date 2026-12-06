@@ -1,21 +1,21 @@
-main.go:14:2: netman: field Name has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
-main.go:18:2: netman: field Name has several sources; a field is read from one place (NT201)
-main.go:22:2: netman: field ID has path:"key", and route GET /c/{id} has no {key} (NT202)
-main.go:26:2: netman: netman cannot read field M, of type map[string]string, from the query (NT203)
+main.go:15:2: netman: field Name has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
+main.go:19:2: netman: field Name has several sources; a field is read from one place (NT201)
+main.go:23:2: netman: field ID has path:"key", and route GET /c/{id} has no {key} (NT202)
+main.go:27:2: netman: netman cannot read field M, of type map[string]string, from the query (NT203)
 	a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them
-main.go:27:2: netman: netman cannot read field P, of type []string, from the path (NT203)
+main.go:28:2: netman: netman cannot read field P, of type []string, from the path (NT203)
 	a parameter is a string, bool, integer, float or a type with UnmarshalText([]byte) error; in query and header, also a slice of them
-main.go:31:2: netman: GET requests have no body; read the field from path, query or header (NT204)
-main.go:43:27: netman: route GET /c/{id} has {id}, and no field of Mismatch has path:"id" (NT202)
-main.go:57:2: netman: embedded field Page: a request reads each field from one place; give it a name (NT201)
-main.go:62:2: netman: field Body is always the JSON of the body; remove its query tag (NT201)
-main.go:67:2: netman: field Empty: query:"" must name the parameter, as in query:"id" (NT201)
-main.go:68:2: netman: field Two: header:"X-A, X-B" must name the parameter, as in header:"id" (NT201)
-main.go:93:2: netman: netman cannot read field ID, of type WrongText, from the path (NT203)
+main.go:32:2: netman: GET requests have no body; read the field from path, query or header (NT204)
+main.go:44:27: netman: route GET /c/{id} has {id}, and no field of Mismatch has path:"id" (NT202)
+main.go:58:2: netman: embedded field Page: a request reads each field from one place; give it a name (NT201)
+main.go:63:2: netman: field Body is always the JSON of the body; remove its query tag (NT201)
+main.go:68:2: netman: field Empty: query:"" must name the parameter, as in query:"id" (NT201)
+main.go:69:2: netman: field Two: header:"X-A, X-B" must name the parameter, as in header:"id" (NT201)
+main.go:94:2: netman: netman cannot read field ID, of type WrongText, from the path (NT203)
 	the UnmarshalText of WrongText is func(s string) error; netman reads a parameter with UnmarshalText(text []byte) error
-main.go:94:2: netman: netman cannot read field Tags, of type []WrongText, from the query (NT203)
+main.go:95:2: netman: netman cannot read field Tags, of type []WrongText, from the query (NT203)
 	the UnmarshalText of WrongText is func(s string) error; netman reads a parameter with UnmarshalText(text []byte) error
-main.go:95:2: netman: netman cannot read field V, of type Variadic, from the header (NT203)
+main.go:96:2: netman: netman cannot read field V, of type Variadic, from the header (NT203)
 	the UnmarshalText of Variadic is func(b ...byte) error; netman reads a parameter with UnmarshalText(text []byte) error
-main.go:96:2: netman: netman cannot read field N, of type NoError, from the query (NT203)
+main.go:97:2: netman: netman cannot read field N, of type NoError, from the query (NT203)
 	the UnmarshalText of NoError is func(b []byte); netman reads a parameter with UnmarshalText(text []byte) error

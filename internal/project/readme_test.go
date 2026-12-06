@@ -90,7 +90,7 @@ func TestREADMEExample(t *testing.T) {
 	}
 	users := imports(blocks[0], "users", "context")
 	users = strings.ReplaceAll(users, "{ ... }", "{ panic(\"an example\") }")
-	main := imports(blocks[1], "main", "context", "net/http", "os")
+	main := imports(blocks[1], "main", "context", "net/http", "github.com/gucodero/netman")
 
 	dir, err := filepath.Abs(filepath.Join("testdata", "readme"))
 	if err != nil {

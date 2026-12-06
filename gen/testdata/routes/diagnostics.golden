@@ -1,4 +1,4 @@
-main.go:26:27: netman: route GET /items/{id: parsing "GET /items/{id": at offset 11: bad wildcard segment (must end with '}') (NT102)
+main.go:27:27: netman: route GET /items/{id: parsing "GET /items/{id": at offset 11: bad wildcard segment (must end with '}') (NT102)
 	the path is a pattern of net/http: segments, wildcards such as {id}, {path...} at the end, or {$}
-main.go:32:27: netman: route GET /items/{name} conflicts with another one: GET /items/{name} matches the same requests as GET /items/{id} (NT103)
-	net/http would refuse both when serve() starts; change one of the paths
+main.go:33:27: netman: route GET /items/{name} conflicts with another one: GET /items/{name} matches the same requests as GET /items/{id} (NT103)
+	net/http would refuse both when the server starts; change one of the paths
