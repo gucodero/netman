@@ -165,6 +165,22 @@ type PutIn struct {
 	Body Item
 }
 
+// Menu and MenuItem refer to each other, and only MenuItem is a struct.
+// The route of Menu is declared before any other use of MenuItem.
+type Menu []MenuItem
+
+type MenuItem struct {
+	Label string `json:"label"`
+	Sub   Menu   `json:"sub"`
+}
+
+// Index and Entry refer to each other through a map.
+type Index map[string]Entry
+
+type Entry struct {
+	Kids Index `json:"kids"`
+}
+
 type ItemsController struct{}
 
 // List pages through the items. The cursor comes from the last page.
@@ -207,6 +223,21 @@ func (c *ItemsController) Maps(ctx context.Context, in struct{}) (Page[map[strin
 //netman:get /recursive
 func (c *ItemsController) Recursive(ctx context.Context, in struct{}) (Recursive, error) {
 	return Recursive{}, nil
+}
+
+//netman:get /menu
+func (c *ItemsController) Menu(ctx context.Context, in struct{}) (Menu, error) {
+	return nil, nil
+}
+
+//netman:get /menu/item
+func (c *ItemsController) MenuItem(ctx context.Context, in struct{}) (MenuItem, error) {
+	return MenuItem{}, nil
+}
+
+//netman:get /index
+func (c *ItemsController) Index(ctx context.Context, in struct{}) (Index, error) {
+	return nil, nil
 }
 
 //netman:post /orders

@@ -327,7 +327,13 @@ func (g *generator) component(n *types.Named) string {
 	name := g.name(n)
 	if _, done := g.schemas[name]; !done {
 		g.schemas[name] = object{} // a recursive type refers to it while it is built
+		// The component cuts its own cycles with its $ref, so the types open
+		// outside it do not count inside: its schema must not depend on where
+		// it was first reached from.
+		open := g.open
+		g.open = typeutil.Map{}
 		g.schemas[name] = g.object(n)
+		g.open = open
 	}
 	return name
 }

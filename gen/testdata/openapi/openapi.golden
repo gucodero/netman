@@ -22,6 +22,17 @@
         },
         "type": "object"
       },
+      "Entry": {
+        "properties": {
+          "kids": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "Item": {
         "properties": {
           "address": {
@@ -137,6 +148,20 @@
           },
           "since": {
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MenuItem": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "sub": {
+            "items": {
+              "$ref": "#/components/schemas/MenuItem"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -658,6 +683,39 @@
         ]
       }
     },
+    "/index": {
+      "get": {
+        "operationId": "ItemsControllerIndex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Entry"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
     "/items": {
       "get": {
         "description": "List pages through the items. The cursor comes from the last page.\n\nItems are sorted by id.",
@@ -958,6 +1016,69 @@
           }
         },
         "summary": "Levels reads a level from its text.",
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/menu": {
+      "get": {
+        "operationId": "ItemsControllerMenu",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MenuItem"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/menu/item": {
+      "get": {
+        "operationId": "ItemsControllerMenuItem",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error: the status and the problem say which"
+          }
+        },
         "tags": [
           "Items"
         ]
