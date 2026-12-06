@@ -297,7 +297,7 @@ func (g *generator) route(r *analysis.Route) {
 	if r.Status == nethttp.StatusNoContent {
 		g.printf("_ = out\nw.WriteHeader(%s.StatusNoContent)\n}\n\n", http)
 	} else {
-		g.printf("_ = %s.WriteJSON(w, %s, out)\n}\n\n", netman, statusExpr(http, r.Status))
+		g.printf("%s.Respond(w, r, %s, out)\n}\n\n", netman, statusExpr(http, r.Status))
 	}
 
 	g.printf("// netmanCall%s runs %s %s in the scope s.\n", r.Func, r.Method, r.Pattern)

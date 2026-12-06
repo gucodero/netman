@@ -48,4 +48,12 @@ func TestParams(t *testing.T) {
 			t.Errorf("%s: %d %s", query, w.Code, w.Body)
 		}
 	}
+
+	// A response that cannot be encoded, as JSON has no NaN, is a 500, not
+	// an empty 200.
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/p/ana/x?ratio=NaN", nil))
+	if w.Code != 500 || w.Header().Get("Content-Type") != "application/problem+json" || !strings.Contains(w.Body.String(), `"status":500`) {
+		t.Errorf("ratio=NaN: %d %v %s", w.Code, w.Header(), w.Body)
+	}
 }

@@ -215,7 +215,8 @@ explican en [OpenAPI](#openapi).
 
 Van en el comentario de un método exportado con receptor puntero, de firma
 `func (c *X) Nombre(ctx context.Context, in In) (Out, error)`. `In` es un
-struct (`struct{}` si no lee nada) y `Out` se responde como JSON.
+struct (`struct{}` si no lee nada) y `Out` se responde como JSON; si no se
+puede codificar, la respuesta es un 500 con el error en el log.
 
 ### Guards y middlewares
 

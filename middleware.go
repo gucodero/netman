@@ -76,7 +76,7 @@ type stateKey struct{}
 // requestState is what the log of a request needs from inside it.
 type requestState struct {
 	id    string
-	err   error // the error behind a 5xx, or the cause of a problem
+	err   error // the error behind a 5xx, the cause of a problem, or the error of writing the response
 	fault bool  // err is a failure of the server: the log shows it as an ERROR
 }
 

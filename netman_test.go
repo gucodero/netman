@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -266,6 +267,60 @@ func TestWriteErrorStatus(t *testing.T) {
 		}
 	}
 }
+
+// TestRespond checks that a value that cannot be encoded is a 500 with the
+// error in the log, and that a response that cannot be written is not
+// answered again.
+func TestRespond(t *testing.T) {
+	respond := func(v any) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { Respond(w, r, 201, v) }
+	}
+	w, log := logged(t, Config{}, respond(map[string]string{"a": "<b>"}), httptest.NewRequest("GET", "/", nil))
+	if w.Code != 201 || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != `{"a":"<b>"}`+"\n" {
+		t.Errorf("response: %d %v %s", w.Code, w.Header(), w.Body)
+	}
+	if !strings.Contains(log, "level=INFO") || strings.Contains(log, "err=") {
+		t.Errorf("log: %s", log)
+	}
+
+	nan := map[string]float64{"x": math.NaN()}
+	w, log = logged(t, Config{}, respond(nan), httptest.NewRequest("GET", "/", nil))
+	if w.Code != 500 || w.Header().Get("Content-Type") != "application/problem+json" || !strings.Contains(w.Body.String(), `"status":500`) {
+		t.Errorf("value that cannot be encoded: %d %v %s", w.Code, w.Header(), w.Body)
+	}
+	if !strings.Contains(log, "level=ERROR") || !strings.Contains(log, "status=500") || !strings.Contains(log, "encoding the response") {
+		t.Errorf("value that cannot be encoded: log: %s", log)
+	}
+
+	// WriteJSON returns that error before it writes anything.
+	rec := httptest.NewRecorder()
+	if err := WriteJSON(rec, 201, nan); err == nil || rec.Code != 200 || len(rec.Header()) != 0 || rec.Body.Len() != 0 {
+		t.Errorf("WriteJSON: %v, %d %v %s", err, rec.Code, rec.Header(), rec.Body)
+	}
+
+	// The client is gone: the status is sent once, and the log has the
+	// error without becoming an ERROR.
+	var buf bytes.Buffer
+	gone := &brokenWriter{header: http.Header{}}
+	Handler(Config{Logger: slog.New(slog.NewTextHandler(&buf, nil))}, respond("x")).ServeHTTP(gone, httptest.NewRequest("GET", "/", nil))
+	if len(gone.codes) != 1 || gone.codes[0] != 201 {
+		t.Errorf("response that cannot be written: statuses %v", gone.codes)
+	}
+	if log := buf.String(); !strings.Contains(log, "level=INFO") || !strings.Contains(log, "status=201") || !strings.Contains(log, `err="netman: writing the response: broken pipe"`) {
+		t.Errorf("response that cannot be written: log: %s", log)
+	}
+}
+
+// brokenWriter is the response of a client that is gone: it takes the
+// status and fails to write the body.
+type brokenWriter struct {
+	header http.Header
+	codes  []int
+}
+
+func (w *brokenWriter) Header() http.Header       { return w.header }
+func (w *brokenWriter) WriteHeader(code int)      { w.codes = append(w.codes, code) }
+func (w *brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
 
 func TestServe(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

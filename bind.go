@@ -131,18 +131,50 @@ func jsonKind(kind string) string {
 	return "an object"
 }
 
-// WriteJSON writes v as the JSON body of a response with status. Generated
-// code calls it.
+// WriteJSON writes v as the JSON body of a response with status. It returns
+// the error of encoding v, before it writes anything, or that of writing
+// the response, after it sent the status: Respond handles both.
 func WriteJSON(w http.ResponseWriter, status int, v any) error {
+	body, err := encodeJSON(v)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, status, body)
+}
+
+// Respond writes v as the JSON body of a response with status, as WriteJSON
+// does, and handles its errors. When v cannot be encoded, the response is
+// the 500 of WriteError, with the error in the log of the request. When
+// the response cannot be written, as when the client is gone, the log
+// records the error, without changing the level of the line. Generated
+// code calls it.
+func Respond(w http.ResponseWriter, r *http.Request, status int, v any) {
+	body, err := encodeJSON(v)
+	if err != nil {
+		WriteError(w, r, err)
+		return
+	}
+	if err := writeJSON(w, status, body); err != nil {
+		noted(r, fmt.Errorf("netman: writing the response: %w", err))
+	}
+}
+
+// encodeJSON returns v as the JSON body of a response.
+func encodeJSON(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(v); err != nil {
-		return fmt.Errorf("netman: encoding the response: %w", err)
+		return nil, fmt.Errorf("netman: encoding the response: %w", err)
 	}
+	return buf.Bytes(), nil
+}
+
+// writeJSON writes body, which is JSON, as a response with status.
+func writeJSON(w http.ResponseWriter, status int, body []byte) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, err := w.Write(buf.Bytes())
+	_, err := w.Write(body)
 	return err
 }
 
