@@ -56,7 +56,8 @@ var StopTimeout = 15 * time.Second
 // When a file changes it cancels the work in progress, generates the code
 // again if a declaration changed (not only the body of a function), builds
 // and restarts. A failed generation or build leaves the previous version
-// serving. Run returns when ctx is done.
+// serving, and a failed generation stays owed: the next change generates
+// even if it only changes a body. Run returns when ctx is done.
 func Run(ctx context.Context, o Options) error {
 	if o.Poll == 0 {
 		o.Poll = 300 * time.Millisecond
@@ -142,6 +143,9 @@ func Run(ctx context.Context, o Options) error {
 			return nil
 		case <-done:
 			cur.cancel()
+			// A generation that failed is still owed: the next change may
+			// fix it without changing a declaration.
+			needGen = needGen || cur.generate && !cur.generated
 			cur = nil
 		case <-tick.C:
 			now := scan(root)
@@ -175,6 +179,9 @@ type job struct {
 	cancel   context.CancelFunc
 	done     chan struct{}
 	generate bool
+	// generated says, once done is closed, that the cycle wrote the
+	// generated code.
+	generated bool
 }
 
 // begin starts a cycle.
@@ -183,7 +190,7 @@ func (d *runner) begin(ctx context.Context, generate bool) *job {
 	j := &job{cancel: cancel, done: make(chan struct{}), generate: generate}
 	go func() {
 		defer close(j.done)
-		d.cycle(cctx, generate)
+		j.generated = d.cycle(cctx, generate)
 	}()
 	return j
 }
@@ -204,8 +211,9 @@ func (d *runner) logf(format string, args ...any) {
 	fmt.Fprintf(d.o.Log, "netman dev: "+format+"\n", args...)
 }
 
-// cycle generates the code if gen, builds the application and restarts it.
-func (d *runner) cycle(ctx context.Context, generate bool) {
+// cycle generates the code if generate, builds the application and
+// restarts it. It reports whether it generated the code.
+func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 	start := time.Now()
 	if generate {
 		res, err := gen.Run(ctx, gen.Config{Dir: d.dir, Patterns: d.o.Patterns, Tags: d.o.Tags})
@@ -237,6 +245,7 @@ func (d *runner) cycle(ctx context.Context, generate bool) {
 			}
 		}
 		d.logf("generated the code (%d files changed)", written)
+		generated = true
 	} else {
 		d.logf("only the bodies of functions changed: not generating")
 	}
@@ -263,6 +272,7 @@ func (d *runner) cycle(ctx context.Context, generate bool) {
 		return
 	}
 	d.logf("started in %s", time.Since(start).Round(time.Millisecond))
+	return generated
 }
 
 func (d *runner) start(exe string) error {

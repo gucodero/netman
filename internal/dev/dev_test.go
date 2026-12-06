@@ -36,7 +36,8 @@ func (b *syncBuffer) String() string {
 }
 
 // TestRun serves the application of netman init and changes it: the body
-// of a handler, a new route, and code that does not compile.
+// of a handler, a new route, a route that does not compile until its body
+// is fixed, and code that does not compile.
 func TestRun(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an application several times")
@@ -118,6 +119,20 @@ func (c *HelloController) Bye(ctx context.Context, in GreetIn) (Greeting, error)
 	if strings.Count(log.String(), "generated the code") < 2 {
 		t.Errorf("a new route did not generate the code\n%s", log.String())
 	}
+
+	// A route whose body does not compile is not generated, and fixing the
+	// body alone generates it.
+	edit("// Greet returns", `// Later says goodbye too.
+//
+//netman:get /later/{name}
+func (c *HelloController) Later(ctx context.Context, in GreetIn) (Greeting, error) {
+	return Greeting{Message: missing + in.Name}, nil
+}
+
+// Greet returns`)
+	waitFor("the failed generation", logs("the code was not generated"))
+	edit(`missing + in.Name`, `"Later, " + in.Name`)
+	waitFor("the route of the fixed body", func() bool { code, _ := get("/later/ada"); return code == 200 })
 
 	edit(`"Hi, "`, `undefined + "Hi, "`)
 	waitFor("the failed build", logs("the build failed"))

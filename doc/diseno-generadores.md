@@ -186,10 +186,14 @@ En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
   escribe `newman_gen.go` junto a `NewmanScope` sin necesitar `-out`.
 - **Archivos de pasos posteriores:** tagman y newman corren antes que netman,
   pero `main` llama a `serve()`, que está en `netman_gen.go`. netman les pasa en
-  el overlay un `netman_gen.go` mínimo que solo declara `serve` y
-  `netmanHandler`, así que un archivo que falta o quedó viejo no los rompe. A
-  tagman además le vacía los archivos de newman, que pueden no compilar. Ni
-  tagman ni newman tuvieron que cambiar para esto.
+  el overlay un `netman_gen.go` mínimo (`codegen.Stub`) que declara, sin
+  hacer nada, lo que el archivo real declara aparte de las rutas: `serve`,
+  `netmanConfig`, `netmanHandler`, `netmanRouter`, `netmanOpenAPI` y
+  `netmanOpenAPISpec`. Así un archivo que falta o quedó viejo no los rompe, y
+  el código de la aplicación puede usar cualquiera de esos nombres. Una prueba
+  compara el stub con el archivo generado. A tagman además le vacía los
+  archivos de newman, que pueden no compilar. Ni tagman ni newman tuvieron que
+  cambiar para esto.
 - **OpenAPI:** `openapi.json` se genera junto a `netman_gen.go`, en
   OpenAPI 3.1 (JSON Schema 2020-12, que admite reglas al lado de un `$ref`).
   `info` sale del comentario del paquete de `main` (`//netman:title`,
@@ -199,8 +203,9 @@ En un `In` de netman, el primer segmento dice de dónde vino el dato: el campo
   `netman [flags] ./...`.
 - **`netman dev` no separa por generador:** con cada cambio revisa si solo
   cambiaron cuerpos de funciones, comparando las declaraciones sin cuerpos. En
-  ese caso no genera. Si no, corre la cadena entera, que tarda alrededor de un
-  segundo. La caché de compilación de Go se encarga del resto.
+  ese caso no genera, salvo que la última generación haya fallado: esa queda
+  pendiente y se reintenta con el siguiente cambio. Si no, corre la cadena
+  entera, que tarda alrededor de un segundo. La caché de compilación de Go se encarga del resto.
 - **`netman init`** agrega netman, newman y tagman en las versiones con las que
   se compiló el netman que corre, y escribe un `AGENTS.md` en inglés, como los
   comentarios del código generado.

@@ -59,3 +59,10 @@ var echoed netman.Middleware = func(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// configured uses netmanConfig from the code of the application: tagman
+// and newman load it with the stub of netman_gen.go, which declares it.
+func configured() bool {
+	_, err := netmanConfig()
+	return err == nil
+}

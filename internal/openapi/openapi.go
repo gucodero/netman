@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/tools/go/types/typeutil"
+
 	tagman "github.com/gucodero/tagman/gen"
 
 	"github.com/gucodero/netman/internal/analysis"
@@ -31,7 +33,6 @@ func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, error) {
 	g := &generator{
 		out:     prog.Out,
 		schemas: object{"Problem": problemSchema()},
-		names:   make(map[*types.TypeName]string),
 		taken:   map[string]bool{"Problem": true},
 		rules:   make(map[string]map[string]tagman.Check),
 	}
@@ -82,8 +83,9 @@ func info(api analysis.API) object {
 type generator struct {
 	out     *types.Package
 	schemas object
-	names   map[*types.TypeName]string
-	taken   map[string]bool
+	// names are the names of the components, by the identity of the type.
+	names typeutil.Map
+	taken map[string]bool
 	// rules are the checks of tagman by struct (package path and name) and
 	// field.
 	rules map[string]map[string]tagman.Check
@@ -287,20 +289,31 @@ func basic(b *types.Basic) object {
 }
 
 // component registers a named struct type in components and returns its
-// name there.
+// name there. Each instance of a generic type is a component:
+// Page[User] is Page_User, and Page[[]User], Page_UserList.
 func (g *generator) component(n *types.Named) string {
-	obj := n.Obj()
-	if name, ok := g.names[obj]; ok && n.TypeArgs().Len() == 0 {
+	name := g.name(n)
+	if _, done := g.schemas[name]; !done {
+		g.schemas[name] = object{} // a recursive type refers to it while it is built
+		g.schemas[name] = g.object(n.Underlying().(*types.Struct), g.checksOf(n))
+	}
+	return name
+}
+
+// name reserves the name of the component of a named struct type. Two
+// types with the same name get different ones: the second has the name of
+// its package before, and then a number.
+func (g *generator) name(n *types.Named) string {
+	// By the identity of the type: two instances of a generic type, or two
+	// types with the same name in two packages, are different components,
+	// and Page[Alias] is the component of Page[User] when Alias is User.
+	if name, ok := g.names.At(n).(string); ok {
 		return name
 	}
+	obj := n.Obj()
 	name := obj.Name()
 	for i := range n.TypeArgs().Len() {
-		name += "_" + typeName(n.TypeArgs().At(i))
-	}
-	if n.TypeArgs().Len() > 0 {
-		if _, done := g.schemas[name]; done {
-			return name
-		}
+		name += "_" + g.argName(n.TypeArgs().At(i))
 	}
 	if g.taken[name] && obj.Pkg() != nil {
 		name = upper(obj.Pkg().Name()) + name
@@ -310,17 +323,35 @@ func (g *generator) component(n *types.Named) string {
 		name = base + strconv.Itoa(i)
 	}
 	g.taken[name] = true
-	if n.TypeArgs().Len() == 0 {
-		g.names[obj] = name
-	}
-	g.schemas[name] = object{} // a recursive type refers to it while it is built
-	g.schemas[name] = g.object(n.Underlying().(*types.Struct), g.checksOf(n))
+	g.names.Set(n, name)
 	return name
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 
-func typeName(t types.Type) string {
+// argName is the name of a type argument in the name of a component: the
+// name of its own component for a struct, and around it UserList for
+// []User, NullableUser for *User and MapOfUser for map[string]User.
+func (g *generator) argName(t types.Type) string {
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		if _, isStruct := t.Underlying().(*types.Struct); isStruct && special(t) == nil {
+			return g.name(t)
+		}
+		name := t.Obj().Name()
+		for i := range t.TypeArgs().Len() {
+			name += "_" + g.argName(t.TypeArgs().At(i))
+		}
+		return name
+	case *types.Pointer:
+		return "Nullable" + upper(g.argName(t.Elem()))
+	case *types.Slice:
+		return g.argName(t.Elem()) + "List"
+	case *types.Array:
+		return g.argName(t.Elem()) + "List"
+	case *types.Map:
+		return "MapOf" + upper(g.argName(t.Elem()))
+	}
 	return unsafeName.ReplaceAllString(types.TypeString(t, func(p *types.Package) string { return "" }), "")
 }
 

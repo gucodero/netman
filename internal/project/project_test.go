@@ -27,10 +27,19 @@ func TestInit(t *testing.T) {
 			t.Errorf("missing %s: %v", f, err)
 		}
 	}
-	cmd := exec.Command("go", "test", "./...")
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go test: %v\n%s", err, out)
+	// What the README and AGENTS.md say to run next: the generator through
+	// `go run`, which needs in go.sum the modules that only it imports.
+	for _, args := range [][]string{
+		{"generate", "./..."},
+		{"run", Tool, "-check", "./..."},
+		{"mod", "tidy", "-diff"},
+		{"test", "./..."},
+	} {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md")); !bytes.HasPrefix(b, []byte("# app\n")) {
 		t.Errorf("AGENTS.md: %.40q", b)
