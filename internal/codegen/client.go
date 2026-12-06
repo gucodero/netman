@@ -3,7 +3,6 @@ package codegen
 import (
 	"bytes"
 	"fmt"
-	"go/format"
 	"go/types"
 	"regexp"
 	"strconv"
@@ -32,11 +31,7 @@ func GenerateClient(prog *analysis.Program, reserved []string) ([]byte, error) {
 	fmt.Fprintf(&src, "package %s\n\n", prog.Out.Name())
 	g.writeImports(&src)
 	src.Write(g.buf.Bytes())
-	out, err := format.Source(src.Bytes())
-	if err != nil {
-		return src.Bytes(), fmt.Errorf("netman: formatting generated code: %w", err)
-	}
-	return out, nil
+	return formatted(TestFilename, src.Bytes())
 }
 
 func (g *generator) client() {

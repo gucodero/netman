@@ -5,8 +5,10 @@ package codegen
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/format"
+	"go/scanner"
 	"go/types"
 	nethttp "net/http"
 	"slices"
@@ -39,12 +41,36 @@ func Generate(prog *analysis.Program, spec []byte, reserved []string) ([]byte, e
 	fmt.Fprintf(&src, "package %s\n\n", prog.Out.Name())
 	g.writeImports(&src)
 	src.Write(g.buf.Bytes())
-	out, err := format.Source(src.Bytes())
-	if err != nil {
-		return src.Bytes(), fmt.Errorf("netman: formatting generated code: %w", err)
-	}
-	return out, nil
+	return formatted(analysis.Filename, src.Bytes())
 }
+
+// formatted formats the source of the generated file name. A failure is a
+// bug in a template, and the source is not written anywhere: the error has
+// the lines around the position, to see what the template wrote.
+func formatted(name string, src []byte) ([]byte, error) {
+	out, err := format.Source(src)
+	if err == nil {
+		return out, nil
+	}
+	msg := fmt.Sprintf("netman: formatting the generated %s: %v", name, err)
+	var list scanner.ErrorList
+	if errors.As(err, &list) && len(list) > 0 {
+		lines := strings.Split(strings.TrimSuffix(string(src), "\n"), "\n")
+		at := list[0].Pos.Line
+		for n := max(at-excerptLines, 1); n <= min(at+excerptLines, len(lines)); n++ {
+			mark := " "
+			if n == at {
+				mark = ">"
+			}
+			msg += fmt.Sprintf("\n\t%s %4d\t%s", mark, n, lines[n-1])
+		}
+	}
+	return nil, errors.New(msg + "\n\tthis is a bug in netman; please report it at https://github.com/gucodero/netman/issues")
+}
+
+// excerptLines are the lines of the source that an error of formatted shows
+// before and after the one of the error.
+const excerptLines = 5
 
 // writeImports writes the import declaration of the packages that g used.
 func (g *generator) writeImports(src *bytes.Buffer) {
