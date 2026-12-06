@@ -505,6 +505,22 @@ trabajo necesario:
 Pasar el socket solo funciona en macOS y Linux. Mientras no compiló ninguna
 versión, las peticiones esperan en el socket.
 
+## Desarrollo
+
+Para trabajar en netman mismo:
+
+```sh
+gofmt -l .              # sin salida
+go vet ./...
+go test ./...           # compila aplicaciones de prueba; con -short las salta
+go test ./gen -update   # reescribe los .golden y los generados de examples/basic
+```
+
+CI corre las tres primeras en cada push a `main` y en cada pull request.
+Después de `-update`, revisa el `git diff`: cada cambio tiene que ser
+intencional. Cómo está organizado el repositorio, cómo se agrega un fixture o
+un código de diagnóstico y las demás reglas están en [AGENTS.md](AGENTS.md).
+
 ## Licencia
 
 MIT
