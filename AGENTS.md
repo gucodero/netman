@@ -76,9 +76,12 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   descubre nadie: necesita su prueba en el paquete `gen` (`gen/gen_test.go` o
   `gen/analysis_test.go`), `func TestX(t *testing.T) { runFixture(t, "x") }`,
   que genera el código en memoria y corre los tests del fixture con él.
-- Los fixtures comparten `gen/testdata/newman.yaml`, salvo los que traen el
-  suyo. Tocarlo cambia los golden de casi todos: sus advertencias NM603 están
-  en ellos.
+- Los fixtures comparten `gen/testdata/newman.yaml`, que solo tiene la regla
+  `*Controller`; el que declara otros módulos (guards, middlewares) trae su
+  `newman.yaml`. Una regla que no encuentra tipos es un aviso NM603 de newman
+  en el golden: hoy lo tienen los tres fixtures sin controllers (`hasapp`,
+  `noroutes` y `scopeparams`), y ahí prueba que netman deja pasar los avisos
+  de newman. Una regla más en el archivo compartido lo metería en casi todos.
 - `TestStub` compara `codegen.Stub` con el `netman_gen.go` generado: lo que
   el archivo real declare aparte de las rutas, el stub también lo declara.
 - `TestAgentsExamples` (`internal/project`) genera los bloques de Go del

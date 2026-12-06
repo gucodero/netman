@@ -5,4 +5,3 @@ other.go:4:1: netman: the package of main has two //netman:title (NT101)
 other.go:5:1: netman: //netman:openapi /a conflicts with a route: GET /a matches the same requests as GET /a (NT103)
 	openapi.json is served at GET /a; choose another path
 sub/sub.go:3:1: netman: //netman:title goes in the doc comment of the package of main, not of package sub (NT101)
-../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)

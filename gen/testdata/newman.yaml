@@ -2,5 +2,3 @@ version: 1
 rules:
   - structs: "*Controller"
     lifetime: auto
-  - structs: "*Guard"
-    lifetime: auto
