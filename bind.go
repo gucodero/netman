@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -32,16 +33,27 @@ func DecodeJSON(r *http.Request, v any) error {
 			return NewProblem(http.StatusUnsupportedMediaType, "the body must be JSON, with Content-Type application/json")
 		}
 	}
+	// The value is read from the body before v reads it, so that the error
+	// of a type that reads itself, whatever it is, is not taken for one of
+	// the body.
 	body := &bodyReader{r: r.Body}
 	dec := json.NewDecoder(body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return jsonProblem(err, body.err)
+	var raw json.RawMessage
+	if err := dec.Decode(&raw); err != nil {
+		return bodyProblem(err)
+	}
+	val := json.NewDecoder(bytes.NewReader(raw))
+	val.DisallowUnknownFields()
+	if err := val.Decode(v); err != nil {
+		return valueProblem(err, reflect.TypeOf(v))
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return jsonProblem(err, body.err)
+		switch {
+		case errors.As(err, &tooLarge):
+			return bodyProblem(err)
+		case body.err != nil && errors.Is(err, body.err):
+			return BadRequest("the body could not be read").WithCause(err)
 		}
 		return BadRequest("the body must hold one JSON value")
 	}
@@ -49,7 +61,7 @@ func DecodeJSON(r *http.Request, v any) error {
 }
 
 // bodyReader remembers the error of reading the body, which tells a body
-// that could not be read from one that v cannot take.
+// that could not be read from one that holds more than a value.
 type bodyReader struct {
 	r   io.Reader
 	err error
@@ -63,13 +75,12 @@ func (b *bodyReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// jsonProblem explains to the client err, the error of decoding the body
-// with encoding/json. readErr is the error of reading the body, if any.
-func jsonProblem(err, readErr error) *Problem {
+// bodyProblem explains to the client err, the error of reading the JSON
+// value of the body with encoding/json.
+func bodyProblem(err error) *Problem {
 	var (
 		tooLarge *http.MaxBytesError
 		syntax   *json.SyntaxError
-		typ      *json.UnmarshalTypeError
 	)
 	switch {
 	case errors.As(err, &tooLarge):
@@ -80,38 +91,88 @@ func jsonProblem(err, readErr error) *Problem {
 		return BadRequest("the body ends before its JSON value does")
 	case errors.As(err, &syntax):
 		return BadRequest("the body is not valid JSON at byte %d", syntax.Offset)
+	}
+	// What is left is the error of reading the body.
+	return BadRequest("the body could not be read").WithCause(err)
+}
+
+// valueProblem explains to the client err, the error of decoding the JSON
+// value of the body, which is valid, into a value of type into.
+func valueProblem(err error, into reflect.Type) *Problem {
+	var typ *json.UnmarshalTypeError
+	switch {
 	case errors.As(err, &typ):
 		p := BadRequest("the body has a value of the wrong type")
-		p.Errors = []InvalidParam{{In: "body", Pointer: bodyPointer(typ.Field), Detail: "must be " + jsonKind(typ.Type.Kind().String())}}
+		p.Errors = []InvalidParam{{In: "body", Pointer: bodyPointer(typ.Field, into), Detail: "must be " + jsonKind(typ.Type.Kind().String())}}
 		return p
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
-		// encoding/json has no type for this error: it quotes the name.
+		// encoding/json has no type for this error: it quotes the name,
+		// which is one key of an object, whatever it holds.
 		field := strings.TrimPrefix(err.Error(), "json: unknown field ")
 		if name, uErr := strconv.Unquote(field); uErr == nil {
 			field = name
 		}
 		p := BadRequest("the body has a field that the request does not take")
-		p.Errors = []InvalidParam{{In: "body", Pointer: bodyPointer(field), Detail: "is not a field of the request"}}
+		p.Errors = []InvalidParam{{In: "body", Pointer: "#" + tagman.Path{tagman.Field(field)}.Pointer(), Detail: "is not a field of the request"}}
 		return p
-	case readErr != nil && errors.Is(err, readErr):
-		return BadRequest("the body could not be read").WithCause(err)
 	}
 	// What is left is the error of a type that reads itself, with
-	// UnmarshalJSON or UnmarshalText: the JSON is valid, the value is not.
+	// UnmarshalJSON or UnmarshalText.
 	return BadRequest("the body has a value that cannot be read").WithCause(err)
 }
 
 // bodyPointer is the JSON Pointer in the body of the field that
-// encoding/json names: the names down to it, joined with dots, or "" for
-// the root.
-func bodyPointer(field string) string {
+// encoding/json names in a value of type t: the names down to it, joined
+// with dots, or "" for the root. Among them are the Go names of the
+// embedded structs on the way, which are not in the JSON and are left out.
+func bodyPointer(field string, t reflect.Type) string {
 	var path tagman.Path
 	if field != "" {
-		for name := range strings.SplitSeq(field, ".") {
+		names := strings.Split(field, ".")
+		for i, name := range names {
+			var embedded bool
+			t, embedded = jsonField(t, name)
+			if embedded && i < len(names)-1 {
+				continue
+			}
 			path = append(path, tagman.Field(name))
 		}
 	}
 	return "#" + path.Pointer()
+}
+
+// jsonField returns the type of what encoding/json calls name in a value of
+// type t, or in its elements, and whether it is a struct embedded in t
+// without a name in JSON, whose fields are in JSON those of t. A field with
+// that name in JSON comes first: encoding/json does not tell them apart.
+// The type is nil when t is, or has nothing with that name.
+func jsonField(t reflect.Type, name string) (reflect.Type, bool) {
+	for t != nil && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map) {
+		t = t.Elem()
+	}
+	if t == nil || t.Kind() != reflect.Struct {
+		return nil, false
+	}
+	var embedded reflect.Type
+	for i := range t.NumField() {
+		f := t.Field(i)
+		tag, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		switch {
+		case tag == "" && f.Name == name && f.Anonymous && structOrPointer(f.Type):
+			embedded = f.Type
+		case tag == name, tag == "" && f.Name == name:
+			return f.Type, false
+		}
+	}
+	return embedded, embedded != nil
+}
+
+// structOrPointer tells whether t is a struct or a pointer to one.
+func structOrPointer(t reflect.Type) bool {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t.Kind() == reflect.Struct
 }
 
 // jsonKind names a reflect.Kind as JSON would.
@@ -181,8 +242,9 @@ func writeJSON(w http.ResponseWriter, status int, body []byte) error {
 // WriteError writes err as a problem: a *Problem with its status, and any
 // other error as a 500 without details, as is a *Problem whose status is
 // not from 400 to 599. The log of the request records, in its attribute
-// err, the error of a 5xx, as an ERROR, and that of any other problem with
-// a Cause, without changing the level of the line. Generated code calls it.
+// err, the error of a 5xx, as an ERROR, and up to 1 KiB of that of any
+// other problem with a Cause, without changing the level of the line.
+// Generated code calls it.
 func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	var p *Problem
 	switch {

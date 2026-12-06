@@ -140,7 +140,8 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   `Type`, `Title`); con otro status, o sin él, la respuesta es un 500.
   `WithCause(err)` agrega la causa, que no llega al cliente y queda en la línea
   de log de la petición, en el atributo `err`; un 4xx con causa sigue en nivel
-  `INFO`.
+  `INFO`, y de su error el log toma hasta 1 KiB, porque puede citar lo que
+  mandó el cliente.
   Cualquier otro error es un 500 sin detalles, con el error en el log.
 
   ```json
