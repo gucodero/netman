@@ -33,8 +33,9 @@ curl localhost:8080/hello/world
 - `AGENTS.md`, con los comandos y las reglas para un agente.
 
 Después agrega netman, newman y tagman a `go.mod`, en las versiones con las que
-se compiló el netman que corre, y declara el generador como herramienta del
-módulo (la línea `tool` de `go.mod`). Al final genera el código y ordena
+se compiló el netman que corre (o en la última publicada, si se compiló en su
+repositorio fuera de un commit etiquetado y sin cambios), y declara el
+generador como herramienta del módulo (la línea `tool` de `go.mod`). Al final genera el código y ordena
 `go.mod`. No escribe nada si alguno de esos archivos ya existe.
 
 Para usar netman en un módulo que ya existe, sin `netman init`, declara la
