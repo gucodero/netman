@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 
+	apphttp "github.com/gucodero/netman/gen/testdata/middlewares/http"
 	_ "github.com/gucodero/netman/gen/testdata/middlewares/mw" // for //netman:use
 )
 
@@ -65,3 +66,12 @@ const limit = 3
 //netman:get /d
 //netman:use generic limit
 func (c *ItemsController) D(ctx context.Context, in In) (string, error) { return "", nil }
+
+// ownHandler has the shape of a middleware with the Handler of a package of
+// the application that is also called http: the message writes that package
+// by its path, not to say that the type it has is the one it needs.
+func ownHandler(next apphttp.Handler) apphttp.Handler { return next }
+
+//netman:get /e
+//netman:use ownHandler
+func (c *ItemsController) E(ctx context.Context, in In) (string, error) { return "", nil }

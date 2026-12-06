@@ -465,15 +465,26 @@ func (a *analyzer) config() *ServerConfig {
 }
 
 // typ writes a type in a message, always in the same way: the packages by
-// their names, as the code does, and the output package not at all.
+// their names, as the code does, and the output package not at all. A
+// package of namedInMessages that is not the one the messages mean goes by
+// its import path: a Handler of a package http of the application is not
+// the http.Handler that a message asks for.
 func (a *analyzer) typ(t types.Type) string {
 	return types.TypeString(t, func(p *types.Package) string {
 		if p == a.out.Types {
 			return ""
 		}
+		if path, known := namedInMessages[p.Name()]; known && p.Path() != path {
+			return p.Path()
+		}
 		return p.Name()
 	})
 }
+
+// namedInMessages has the packages that the messages name when they say
+// what netman expects, as in func(http.Handler) http.Handler, by their
+// import paths.
+var namedInMessages = map[string]string{"http": "net/http", "context": "context", "netman": runtimePath}
 
 // packageDoc reads the doc comment of a package: in the package of main,
 // it describes the API.
