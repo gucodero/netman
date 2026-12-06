@@ -31,3 +31,7 @@ jobs:
       # the network.
       - name: go test ./...
         run: go test ./...
+      # The runtime serves concurrent requests: its tests also run with the
+      # race detector.
+      - name: go test -race .
+        run: go test -race .
