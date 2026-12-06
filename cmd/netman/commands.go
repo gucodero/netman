@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/gucodero/netman/internal/dev"
@@ -21,11 +20,11 @@ func runInit(cwd string, args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	dir := fs.String("dir", ".", "the directory of the application; it may not exist")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: netman init [-dir d] [module path]\n\nWrites a new application: go.mod if there is none (then the module path is\nneeded), main.go, newman.yaml, a first controller, a test and AGENTS.md.")
+		fmt.Fprintln(stderr, "usage: netman init [-dir d] [module path]\n\nWrites a new application: go.mod if there is none (then the module path is\nneeded), main.go, newman.yaml, a first controller, a test and AGENTS.md.\nIf it fails, it can be run again.")
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if status, done := parse(fs, args); done {
+		return status
 	}
 	if fs.NArg() > 1 {
 		fs.Usage()
@@ -38,8 +37,7 @@ func runInit(cwd string, args []string, stdout, stderr io.Writer) int {
 		target = filepath.Join(cwd, target)
 	}
 	if err := project.Init(ctx, project.Options{Dir: target, Module: fs.Arg(0), Log: stderr}); err != nil {
-		fmt.Fprintln(stderr, "netman:", strings.TrimPrefix(err.Error(), "netman: "))
-		return 1
+		return fail(stderr, err)
 	}
 	cd := ""
 	if *dir != "." {
@@ -67,20 +65,14 @@ func runDev(cwd string, args []string, stderr io.Writer) int {
 			break
 		}
 	}
-	if err := fs.Parse(args); err != nil {
-		return 2
+	if status, done := parse(fs, args); done {
+		return status
 	}
 	ctx, stop := signalContext()
 	defer stop()
-	o := dev.Options{Dir: cwd, Patterns: fs.Args(), Addr: *addr, Args: appArgs, Log: stderr, Stdout: os.Stdout, Stderr: os.Stderr}
-	for t := range strings.SplitSeq(*tags, ",") {
-		if t = strings.TrimSpace(t); t != "" {
-			o.Tags = append(o.Tags, t)
-		}
-	}
+	o := dev.Options{Dir: cwd, Patterns: fs.Args(), Tags: splitTags(*tags), Addr: *addr, Args: appArgs, Log: stderr, Stdout: os.Stdout, Stderr: os.Stderr}
 	if err := dev.Run(ctx, o); err != nil {
-		fmt.Fprintln(stderr, "netman:", strings.TrimPrefix(err.Error(), "netman: "))
-		return 1
+		return fail(stderr, err)
 	}
 	return 0
 }

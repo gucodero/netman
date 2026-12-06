@@ -25,7 +25,8 @@ go run github.com/gucodero/netman/cmd/netman dev
 curl localhost:8080/hello/world
 ```
 
-`netman init [-dir d] [módulo]` escribe una aplicación nueva:
+`netman init [-dir d] [módulo]` escribe una aplicación nueva en el directorio
+actual o, con `-dir`, en otro, que puede no existir:
 
 - `go.mod`, si no hay uno; entonces necesita la ruta del módulo.
 - `main.go`, con `NewmanScope`, `serve()` y el `//go:generate`.
@@ -440,6 +441,12 @@ netman [generate] [flags] [packages]
   -explain NT201
               muestra qué significa un código de netman y termina
 ```
+
+`-json` e `-inspect` cambian lo que netman imprime, no lo que hace: sin
+`-dry-run` ni `-check` también escriben los archivos generados. Para consultar
+las rutas sin escribir nada, `netman -inspect -check ./...`. `netman -h`,
+`netman init -h` y `netman dev -h` imprimen la ayuda de cada comando y
+terminan con 0.
 
 Sin paquetes, `netman` analiza solo `.`, el paquete del directorio actual,
 como el comando `go`; `netman dev` y `netman init` usan `./...`. Si un paquete

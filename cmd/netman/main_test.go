@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -183,6 +184,85 @@ func TestGenerate(t *testing.T) {
 	}
 	if after, err := os.Stat(path("netman_gen.go")); err != nil || !after.ModTime().Equal(before.ModTime()) {
 		t.Errorf("netman_gen.go was written again: %v", err)
+	}
+
+	// A generated file that cannot be read stops netman, as it stops
+	// -check: it does not write over what it could not compare.
+	if os.Geteuid() > 0 { // not root, which reads it anyway, nor Windows
+		if err := os.Chmod(path("openapi.json"), 0); err != nil {
+			t.Fatal(err)
+		}
+		expect("a file that cannot be read", 1, "netman: open "+path("openapi.json")+": permission denied\n", "./...")
+		if info, err := os.Stat(path("openapi.json")); err != nil || info.Mode().Perm() != 0 {
+			t.Errorf("netman wrote over the file that it could not read: %v", err)
+		}
+		if err := os.Chmod(path("openapi.json"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		expect("readable again", 0, "", "-check", "./...")
+	}
+}
+
+// TestHelp checks the help of each command: -h prints it and is not an
+// error, the one of netman names the other commands and says that -inspect
+// writes, and the README documents every flag that the help lists.
+func TestHelp(t *testing.T) {
+	readme, err := os.ReadFile(repo(t, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	flagLine := regexp.MustCompile(`(?m)^  -([a-z-]+)`)
+	generate := []string{"usage: netman [generate] [flags] [packages]", "netman init [-dir d]", "netman dev [-addr a]", "-inspect change what it prints, not what it does", "add -check to only look"}
+	for _, c := range []struct {
+		args  []string
+		flags int
+		want  []string
+	}{
+		{[]string{"-h"}, 6, generate},
+		{[]string{"generate", "-help"}, 6, generate},
+		{[]string{"init", "-h"}, 1, []string{"usage: netman init [-dir d] [module path]", "it can be run again"}},
+		{[]string{"dev", "-h"}, 2, []string{"usage: netman dev [-addr a] [-tags t]", "kills it if it has not stopped 15s later", "not on Windows"}},
+	} {
+		name := "netman " + strings.Join(c.args, " ")
+		code, stdout, stderr := netman(t.TempDir(), c.args...)
+		if code != 0 || stdout != "" {
+			t.Errorf("%s: exit %d, stdout %q", name, code, stdout)
+		}
+		for _, want := range c.want {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("%s does not say %q:\n%s", name, want, stderr)
+			}
+		}
+		flags := flagLine.FindAllStringSubmatch(stderr, -1)
+		if len(flags) != c.flags {
+			t.Errorf("%s lists %d flags, want %d:\n%s", name, len(flags), c.flags, stderr)
+		}
+		for _, f := range flags {
+			if !regexp.MustCompile("[ `\\[]-" + f[1] + `\b`).Match(readme) {
+				t.Errorf("the README does not document -%s of %s", f[1], name)
+			}
+		}
+	}
+}
+
+// TestErrorPrefix checks that an error has the prefix of netman once,
+// whether the package it comes from puts it, as gen does, or not, as
+// internal/project, and that the JSON has the error without it.
+func TestErrorPrefix(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+	code, stdout, stderr := netman(gone, "./...")
+	if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "netman: loading packages: ") || strings.Count(stderr, "netman: ") != 1 {
+		t.Errorf("an error of gen: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = netman(gone, "-json", "./...")
+	var out jsonOutcome
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil || code != 1 || stderr != "" || !strings.HasPrefix(out.Error, "loading packages: ") {
+		t.Errorf("an error of gen with -json: %v, exit %d, stderr %q: %s", err, code, stderr, stdout)
+	}
+	t.Setenv("GOFLAGS", "")
+	code, _, stderr = netman(t.TempDir(), "init")
+	if code != 1 || stderr != "netman: there is no go.mod: give the module path, as netman init example.com/app\n" {
+		t.Errorf("an error of init: exit %d, stderr %q", code, stderr)
 	}
 }
 
