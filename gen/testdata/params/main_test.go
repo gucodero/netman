@@ -26,6 +26,9 @@ func TestParams(t *testing.T) {
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != string(body) {
 		t.Errorf("%d %s\nwant %s", w.Code, w.Body, body)
 	}
+	if w.Header().Get("X-Echoed") != "yes" {
+		t.Error("the middleware did not run")
+	}
 	got, err := newNetmanClient().ParamsControllerEcho(want)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("client: %+v, %v\nwant %+v", got, err, want)

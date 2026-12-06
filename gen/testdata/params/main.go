@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/gucodero/netman"
 )
 
 func main() { os.Exit(serve()) }
@@ -47,4 +49,13 @@ type Name string
 type ParamsController struct{}
 
 //netman:get /p/{name}/{rest...}
+//netman:use echoed
 func (c *ParamsController) Echo(ctx context.Context, in In) (In, error) { return in, nil }
+
+// echoed is a middleware that is a variable of the package of main.
+var echoed netman.Middleware = func(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Echoed", "yes")
+		next.ServeHTTP(w, r)
+	})
+}

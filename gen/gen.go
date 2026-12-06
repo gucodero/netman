@@ -249,7 +249,7 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 		roots[p] = true
 	}
 	stub := func(path, pkg string) {
-		o.stubs[path] = fmt.Appendf(nil, "%s\n\npackage %s\n\nimport \"net/http\"\n\nfunc serve() int { return 0 }\n\nfunc netmanHandler() http.Handler { return nil }\n", analysis.Header, pkg)
+		o.stubs[path] = fmt.Appendf(nil, "%s\n\npackage %s\n\nimport \"net/http\"\n\nfunc serve() int { return 0 }\n\nfunc netmanHandler() http.Handler { return nil }\n\nfunc netmanRouter() (http.Handler, error) { return nil, nil }\n", analysis.Header, pkg)
 		o.isStub[path] = true
 	}
 	packages.Visit(pkgs, nil, func(p *packages.Package) {

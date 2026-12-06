@@ -16,7 +16,9 @@ type Program struct {
 	// netman_gen.go.
 	Package string `json:"package"`
 	// Routes are in the order of their files.
-	Routes []Route         `json:"routes"`
+	Routes []Route `json:"routes"`
+	// Server is NetmanConfig, if the application declares it.
+	Server *Server         `json:"server,omitempty"`
 	Newman *newman.Program `json:"newman"`
 	Tagman *tagman.Program `json:"tagman"`
 }
@@ -42,8 +44,21 @@ type Route struct {
 	Validate bool `json:"validate,omitempty"`
 	// Guards are the modules of newman that run first, by their method.
 	Guards []string `json:"guards,omitempty"`
+	// Middlewares wrap the request, outermost first, as //netman:use wrote
+	// them.
+	Middlewares []string `json:"middlewares,omitempty"`
 	// Client is the method of netmanClient that calls the route in tests.
 	Client string `json:"client"`
+}
+
+// Server is the NetmanConfig of the application, which configures the
+// server.
+type Server struct {
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Column int    `json:"column"`
+	// Params are the types of the modules it receives.
+	Params []string `json:"params,omitempty"`
 }
 
 // Param is a field of In read from the request.
@@ -57,6 +72,9 @@ type Param struct {
 func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program) *Program {
 	p := &Program{Package: prog.Out.Path(), Routes: []Route{}, Newman: n, Tagman: t}
 	str := func(t types.Type) string { return types.TypeString(t, nil) }
+	if c := prog.Config; c != nil {
+		p.Server = &Server{File: c.Pos.Filename, Line: c.Pos.Line, Column: c.Pos.Column, Params: c.Types}
+	}
 	for _, r := range prog.Routes {
 		d := Route{
 			Method: r.Method, Pattern: r.Pattern, Handler: "(" + str(types.NewPointer(r.Type)) + ")." + r.Handler,
@@ -72,6 +90,9 @@ func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program) *Pro
 		}
 		for _, g := range r.Guards {
 			d.Guards = append(d.Guards, g.Method)
+		}
+		for _, m := range r.Middlewares {
+			d.Middlewares = append(d.Middlewares, m.Name)
 		}
 		p.Routes = append(p.Routes, d)
 	}

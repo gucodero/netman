@@ -32,7 +32,7 @@ reflection.
   //
   //netman:get /users/{id}
   //netman:status 200      // optional; 204 sends no body
-  //netman:use AdminGuard  // optional; a module with Allow(ctx, r) error
+  //netman:use AdminGuard  // optional; guards and middlewares, in order
   func (c *UsersController) Get(ctx context.Context, in GetUserIn) (UserOut, error)
   ```
 
@@ -46,10 +46,20 @@ reflection.
 - Return errors as `*netman.Problem` (`netman.NotFound("...")`,
   `netman.Conflict("...")`): they become RFC 9457 responses. Any other error
   is a 500 whose detail is logged, not sent.
-- Controllers, services, repositories and guards are structs whose names end
-  in `Controller`, `Service`, `Repository` or `Guard` (see `newman.yaml`):
+- `//netman:use` takes guards (a module with `Allow(ctx, r) error`, run in
+  the scope of the request) and middlewares (a module with
+  `Wrap(next http.Handler) http.Handler`, a singleton built once with the
+  router, or a `func(http.Handler) http.Handler`). Above the controller type
+  it applies to every route of the controller.
+- Controllers, services, repositories, guards and middlewares are structs
+  whose names end in `Controller`, `Service`, `Repository`, `Guard` or
+  `Middleware` (see `newman.yaml`):
   their fields are their dependencies, and newman writes their constructors.
   An `Init() error` method runs after the fields are set.
+- The server is configured by `func NetmanConfig(modules...) netman.Config`
+  (or `(netman.Config, error)`) in `main.go`, if declared: its parameters are
+  singletons of newman, such as settings read from the environment, and
+  `Middlewares` wraps every route.
 - `NewmanScope` in `main.go` declares the values of each request; do not
   remove it, and do not declare `NewmanApplication`: `serve()` is the entry
   point.

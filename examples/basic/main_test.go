@@ -95,3 +95,49 @@ func TestClient(t *testing.T) {
 		t.Error("the replaced repository still has bob")
 	}
 }
+
+// TestMiddlewares checks the middleware of the controller, on every route,
+// and the one of List, also through the client.
+func TestMiddlewares(t *testing.T) {
+	srv := httptest.NewServer(netman.Handler(netman.Config{}, netmanHandler()))
+	defer srv.Close()
+	for path, deprecated := range map[string]bool{"/users": true, "/users/1": false} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control %q", path, got)
+		}
+		if got := resp.Header.Get("Deprecation") != ""; got != deprecated {
+			t.Errorf("%s: Deprecation %v, want %v", path, got, deprecated)
+		}
+	}
+}
+
+// TestConfig checks NetmanConfig: its middleware, on every route, and its
+// body limit, which the client applies too.
+func TestConfig(t *testing.T) {
+	cfg, err := netmanConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(netman.Handler(cfg, netmanHandler()))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options %q", got)
+	}
+
+	big := users.CreateUserIn{Body: users.CreateUserBody{Name: strings.Repeat("x", 70<<10), Email: "a@example.com"}}
+	_, err = newNetmanClient().UsersControllerCreate(big)
+	var p *netman.Problem
+	if !errors.As(err, &p) || p.Status != http.StatusRequestEntityTooLarge {
+		t.Errorf("a body over 64 KiB: %v", err)
+	}
+}

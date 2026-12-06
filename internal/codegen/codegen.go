@@ -30,6 +30,7 @@ func Generate(prog *analysis.Program) ([]byte, error) {
 		g.taken[n] = true
 	}
 	g.serve()
+	g.config()
 	g.router()
 	for _, r := range prog.Routes {
 		g.route(r)
@@ -125,8 +126,9 @@ func (g *generator) typ(t types.Type) string {
 func (g *generator) serve() {
 	netman, slog := g.pkg("github.com/gucodero/netman", "netman"), g.pkg("log/slog", "slog")
 	g.printf(`// serve runs the application: it builds the eager singletons of newman,
-// serves the routes until the process gets SIGINT or SIGTERM, and closes the
-// singletons. It returns the exit status: call it as os.Exit(serve()).
+// configures the server, serves the routes until the process gets SIGINT
+// or SIGTERM, and closes the singletons. It returns the exit status: call
+// it as os.Exit(serve()).
 func serve() int {
 	if err := newmanStart(); err != nil {
 		%[2]s.Error("netman: starting the application", "err", err)
@@ -135,7 +137,23 @@ func serve() int {
 		}
 		return 1
 	}
-	code := %[1]s.Main(%[1]s.Config{}, netmanHandler())
+	cfg, err := netmanConfig()
+	if err != nil {
+		%[2]s.Error("netman: configuring the server", "err", err)
+		if err := newmanClose(); err != nil {
+			%[2]s.Error("netman: closing the application", "err", err)
+		}
+		return 1
+	}
+	h, err := netmanRouter()
+	if err != nil {
+		%[2]s.Error("netman: building the router", "err", err)
+		if err := newmanClose(); err != nil {
+			%[2]s.Error("netman: closing the application", "err", err)
+		}
+		return 1
+	}
+	code := %[1]s.Main(cfg, h)
 	if err := newmanClose(); err != nil {
 		%[2]s.Error("netman: closing the application", "err", err)
 		code = 1
@@ -146,16 +164,88 @@ func serve() int {
 `, netman, slog)
 }
 
-func (g *generator) router() {
-	http := g.pkg("net/http", "http")
-	g.printf("// netmanHandler routes each request to its handler. Tests can serve it\n")
-	g.printf("// with net/http/httptest, wrapped by netman.Handler as serve does.\n")
-	g.printf("func netmanHandler() %s.Handler {\n", http)
-	g.printf("mux := %s.NewServeMux()\n", http)
-	for _, r := range g.prog.Routes {
-		g.printf("mux.HandleFunc(%q, netman%s)\n", r.Method+" "+r.Pattern, r.Func)
+// config writes netmanConfig, which calls NetmanConfig if the application
+// declares it.
+func (g *generator) config() {
+	netman := g.pkg("github.com/gucodero/netman", "netman")
+	c := g.prog.Config
+	if c == nil {
+		g.printf("// netmanConfig is the configuration of the server: the defaults of\n// netman.Config, since the application declares no NetmanConfig.\n")
+		g.printf("func netmanConfig() (%[1]s.Config, error) {\nreturn %[1]s.Config{}, nil\n}\n\n", netman)
+		return
 	}
-	g.printf("return mux\n}\n\n")
+	g.printf("// netmanConfig is the configuration of the server: it calls NetmanConfig\n// with its modules.\n")
+	g.printf("func netmanConfig() (%s.Config, error) {\n", netman)
+	var args []string
+	for i, p := range c.Params {
+		v := "p" + strconv.Itoa(i)
+		args = append(args, v)
+		g.printf("%s, err := newmanInstance.%s()\nif err != nil {\nreturn %s.Config{}, err\n}\n", v, p.Method, netman)
+	}
+	call := analysis.ConfigName + "(" + strings.Join(args, ", ") + ")"
+	if c.Err {
+		g.printf("return %s\n}\n\n", call)
+	} else {
+		g.printf("return %s, nil\n}\n\n", call)
+	}
+}
+
+func (g *generator) router() {
+	http, netman := g.pkg("net/http", "http"), g.pkg("github.com/gucodero/netman", "netman")
+	g.printf(`// netmanHandler routes each request to its handler. Tests can serve it
+// with net/http/httptest, wrapped by netman.Handler as serve does. If a
+// middleware cannot be built, every request is a 500 with the error in the
+// log; serve uses netmanRouter, and does not start.
+func netmanHandler() %[1]s.Handler {
+	h, err := netmanRouter()
+	if err != nil {
+		return %[1]s.HandlerFunc(func(w %[1]s.ResponseWriter, r *%[1]s.Request) { %[2]s.WriteError(w, r, err) })
+	}
+	return h
+}
+
+`, http, netman)
+	g.printf("// netmanRouter builds the middlewares, once, and routes each request to\n// its handler through them.\n")
+	g.printf("func netmanRouter() (%s.Handler, error) {\n", http)
+	g.printf("mux := %s.NewServeMux()\n", http)
+	vars := make(map[string]string) // by method of newmanInstance
+	for _, r := range g.prog.Routes {
+		for _, m := range r.Middlewares {
+			if m.Module == nil || vars[m.Module.Method] != "" {
+				continue
+			}
+			v := "mw" + strconv.Itoa(len(vars))
+			vars[m.Module.Method] = v
+			fmt := g.pkg("fmt", "fmt")
+			g.printf("%s, err := newmanInstance.%s()\nif err != nil {\nreturn nil, %s.Errorf(\"middleware %s: %%w\", err)\n}\n", v, m.Module.Method, fmt, m.Name)
+		}
+	}
+	for _, r := range g.prog.Routes {
+		if len(r.Middlewares) == 0 {
+			g.printf("mux.HandleFunc(%q, netman%s)\n", r.Method+" "+r.Pattern, r.Func)
+			continue
+		}
+		h := http + ".HandlerFunc(netman" + r.Func + ")"
+		for i := len(r.Middlewares) - 1; i >= 0; i-- {
+			m := r.Middlewares[i]
+			if m.Module != nil {
+				h = vars[m.Module.Method] + ".Wrap(" + h + ")"
+			} else {
+				h = g.object(m.Func) + "(" + h + ")"
+			}
+		}
+		g.printf("mux.Handle(%q, %s)\n", r.Method+" "+r.Pattern, h)
+	}
+	g.printf("return mux, nil\n}\n\n")
+}
+
+// object names a package-level function or variable from the output
+// package.
+func (g *generator) object(obj types.Object) string {
+	if obj.Pkg() == g.prog.Out {
+		return obj.Name()
+	}
+	return g.pkg(obj.Pkg().Path(), obj.Pkg().Name()) + "." + obj.Name()
 }
 
 // access is the expression that gets a module.

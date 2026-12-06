@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -12,8 +13,9 @@ import (
 )
 
 // serve runs the application: it builds the eager singletons of newman,
-// serves the routes until the process gets SIGINT or SIGTERM, and closes the
-// singletons. It returns the exit status: call it as os.Exit(serve()).
+// configures the server, serves the routes until the process gets SIGINT
+// or SIGTERM, and closes the singletons. It returns the exit status: call
+// it as os.Exit(serve()).
 func serve() int {
 	if err := newmanStart(); err != nil {
 		slog.Error("netman: starting the application", "err", err)
@@ -22,7 +24,23 @@ func serve() int {
 		}
 		return 1
 	}
-	code := netman.Main(netman.Config{}, netmanHandler())
+	cfg, err := netmanConfig()
+	if err != nil {
+		slog.Error("netman: configuring the server", "err", err)
+		if err := newmanClose(); err != nil {
+			slog.Error("netman: closing the application", "err", err)
+		}
+		return 1
+	}
+	h, err := netmanRouter()
+	if err != nil {
+		slog.Error("netman: building the router", "err", err)
+		if err := newmanClose(); err != nil {
+			slog.Error("netman: closing the application", "err", err)
+		}
+		return 1
+	}
+	code := netman.Main(cfg, h)
 	if err := newmanClose(); err != nil {
 		slog.Error("netman: closing the application", "err", err)
 		code = 1
@@ -30,15 +48,41 @@ func serve() int {
 	return code
 }
 
+// netmanConfig is the configuration of the server: it calls NetmanConfig
+// with its modules.
+func netmanConfig() (netman.Config, error) {
+	p0, err := newmanInstance.settingsSingleton()
+	if err != nil {
+		return netman.Config{}, err
+	}
+	return NetmanConfig(p0), nil
+}
+
 // netmanHandler routes each request to its handler. Tests can serve it
-// with net/http/httptest, wrapped by netman.Handler as serve does.
+// with net/http/httptest, wrapped by netman.Handler as serve does. If a
+// middleware cannot be built, every request is a 500 with the error in the
+// log; serve uses netmanRouter, and does not start.
 func netmanHandler() http.Handler {
+	h, err := netmanRouter()
+	if err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { netman.WriteError(w, r, err) })
+	}
+	return h
+}
+
+// netmanRouter builds the middlewares, once, and routes each request to
+// its handler through them.
+func netmanRouter() (http.Handler, error) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /users/{id}", netmanUsersControllerGet)
-	mux.HandleFunc("GET /users", netmanUsersControllerList)
-	mux.HandleFunc("POST /users", netmanUsersControllerCreate)
-	mux.HandleFunc("DELETE /users/{id}", netmanUsersControllerDelete)
-	return mux
+	mw0, err := newmanInstance.noStoreMiddleware()
+	if err != nil {
+		return nil, fmt.Errorf("middleware NoStoreMiddleware: %w", err)
+	}
+	mux.Handle("GET /users/{id}", mw0.Wrap(http.HandlerFunc(netmanUsersControllerGet)))
+	mux.Handle("GET /users", mw0.Wrap(users.Deprecated(http.HandlerFunc(netmanUsersControllerList))))
+	mux.Handle("POST /users", mw0.Wrap(http.HandlerFunc(netmanUsersControllerCreate)))
+	mux.Handle("DELETE /users/{id}", mw0.Wrap(http.HandlerFunc(netmanUsersControllerDelete)))
+	return mux, nil
 }
 
 // netmanUsersControllerGet serves GET /users/{id} with users.UsersController.Get.

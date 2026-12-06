@@ -21,7 +21,7 @@ import (
 func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDecl, dirs []directive) {
 	r := &Route{Pos: a.fset.Position(fd.Name.Pos()), Handler: fd.Name.Name, Status: http.StatusOK, Doc: strings.TrimSpace(fd.Doc.Text())}
 	var statusSet bool
-	var guards []directive
+	var uses []directive
 	ok := true
 	for _, d := range dirs {
 		switch verb, isVerb := verbs[d.name]; {
@@ -48,11 +48,11 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 			r.Status, statusSet = n, true
 		case d.name == "use":
 			if len(d.args) == 0 {
-				a.diags.Report(diag.BadDirective, d.pos, "//netman:use takes the guards of the route, as in //netman:use AuthGuard AdminGuard")
+				a.diags.Report(diag.BadDirective, d.pos, "//netman:use takes the guards and middlewares of the route, as in //netman:use AuthGuard AdminGuard")
 				ok = false
 				continue
 			}
-			guards = append(guards, d)
+			uses = append(uses, d)
 		default:
 			a.diags.Report(diag.BadDirective, d.pos, "unknown directive //netman:%s; netman has get, post, put, patch, delete, status and use", d.name)
 			ok = false
@@ -71,14 +71,17 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 	if fn == nil || !a.signature(pkg, fn, r) {
 		return
 	}
-	for _, d := range guards {
-		for _, name := range d.args {
-			if g, found := a.guard(pkg, file, name, d.pos); found {
-				r.Guards = append(r.Guards, g)
-			} else {
-				ok = false
-			}
+	if u := a.typeUses[r.Type.Obj()]; u != nil {
+		if !u.used {
+			u.used = true
+			u.ok = a.resolve(u.pkg, u.file, u.dirs, &u.guards, &u.middlewares)
 		}
+		ok = ok && u.ok
+		r.Guards = append(r.Guards, u.guards...)
+		r.Middlewares = append(r.Middlewares, u.middlewares...)
+	}
+	if !a.resolve(pkg, file, uses, &r.Guards, &r.Middlewares) {
+		ok = false
 	}
 	if ok {
 		a.routes = append(a.routes, r)
@@ -440,9 +443,30 @@ func bits(k types.BasicKind) int {
 	return 64
 }
 
-// guard finds the module of the guard name, a type of the package of the
-// controller or pkg.Type of a package that its file imports.
-func (a *analyzer) guard(pkg *packages.Package, file *ast.File, name string, at token.Position) (Access, bool) {
+// resolve adds the guards and middlewares of dirs, //netman:use directives.
+func (a *analyzer) resolve(pkg *packages.Package, file *ast.File, dirs []directive, guards *[]Access, mws *[]Middleware) bool {
+	ok := true
+	for _, d := range dirs {
+		for _, name := range d.args {
+			guard, mw, found := a.use(pkg, file, name, d.pos)
+			switch {
+			case !found:
+				ok = false
+			case guard != nil:
+				*guards = append(*guards, *guard)
+			default:
+				*mws = append(*mws, *mw)
+			}
+		}
+	}
+	return ok
+}
+
+// use finds what //netman:use names, in the package of the controller or as
+// pkg.Name of a package that file imports: a guard (a module with Allow), or
+// a middleware (a module with Wrap, or a function or variable of type
+// func(http.Handler) http.Handler).
+func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at token.Position) (*Access, *Middleware, bool) {
 	var obj types.Object
 	if qual, typ, dotted := strings.Cut(name, "."); dotted {
 		for _, imp := range file.Imports {
@@ -452,8 +476,8 @@ func (a *analyzer) guard(pkg *packages.Package, file *ast.File, name string, at 
 				continue
 			}
 			local := dep.Name
-			if imp.Name != nil {
-				local = imp.Name.Name
+			if imp.Name != nil && imp.Name.Name != "_" {
+				local = imp.Name.Name // a blank import, only for directives, keeps the name of the package
 			}
 			if local == qual {
 				obj = dep.Types.Scope().Lookup(typ)
@@ -462,25 +486,68 @@ func (a *analyzer) guard(pkg *packages.Package, file *ast.File, name string, at 
 	} else {
 		obj = pkg.Types.Scope().Lookup(name)
 	}
-	tn, isType := obj.(*types.TypeName)
-	if !isType {
-		a.diags.Report(diag.UnknownGuard, at, "//netman:use %s: no type %s in package %s or in a package that this file imports", name, name, pkg.Types.Name())
-		return Access{}, false
-	}
-	for _, t := range []types.Type{types.NewPointer(tn.Type()), tn.Type()} {
-		m, found := a.modules[types.TypeString(t, nil)]
-		if !found {
-			continue
+	switch obj := obj.(type) {
+	case *types.Func, *types.Var:
+		if !wraps(obj.Type()) {
+			a.diags.Report(diag.NotGuard, at, "%s is a %s of type %s; a middleware has type func(http.Handler) http.Handler", name, kindName(obj), obj.Type())
+			return nil, nil, false
 		}
-		if !allows(t) {
-			a.diags.Report(diag.NotGuard, at, "guard %s has no method Allow(ctx context.Context, r *http.Request) error", name)
-			return Access{}, false
+		if !obj.Exported() && obj.Pkg() != a.out.Types {
+			a.diags.Report(diag.Unexported, at, "the generated code cannot name %s, which is not exported", name)
+			return nil, nil, false
 		}
-		return Access{Method: m.Method, InScope: m.InScope}, true
+		return nil, &Middleware{Name: name, Func: obj}, true
+	case *types.TypeName:
+		for _, t := range []types.Type{types.NewPointer(obj.Type()), obj.Type()} {
+			m, found := a.modules[types.TypeString(t, nil)]
+			if !found {
+				continue
+			}
+			isGuard, isWrapper := allows(t), hasWrap(t)
+			switch {
+			case isGuard && isWrapper:
+				a.diags.Report(diag.NotGuard, at, "%s has both Allow and Wrap: a type is a guard or a middleware, not both", name)
+			case isGuard:
+				return &Access{Method: m.Method, InScope: m.InScope}, nil, true
+			case isWrapper && m.InScope:
+				a.diags.Report(diag.ScopedWrapper, at, "middleware %s is scoped, but netman builds it once, with the router", name).
+					Details = []string{"a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields", "with lifetime auto, it is scoped when it depends on a scoped module or on a value of NewmanScope; newman -inspect shows why"}
+			case isWrapper:
+				return nil, &Middleware{Name: name, Module: &Access{Method: m.Method}}, true
+			default:
+				a.diags.Report(diag.NotGuard, at, "%s has no method Allow(ctx context.Context, r *http.Request) error, of a guard, nor Wrap(next http.Handler) http.Handler, of a middleware", name)
+			}
+			return nil, nil, false
+		}
+		a.diags.Report(diag.NotGuard, at, "%s is not a module of newman", name).
+			Details = []string{`add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto (or "*Middleware")`}
+		return nil, nil, false
 	}
-	a.diags.Report(diag.NotGuard, at, "guard %s is not a module of newman", name).
-		Details = []string{`add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto`}
-	return Access{}, false
+	a.diags.Report(diag.UnknownGuard, at, "//netman:use %s: nothing named %s in package %s or in a package that this file imports", name, name, pkg.Types.Name())
+	return nil, nil, false
+}
+
+func kindName(obj types.Object) string {
+	if _, ok := obj.(*types.Func); ok {
+		return "function"
+	}
+	return "variable"
+}
+
+// wraps reports whether t is func(http.Handler) http.Handler, or a type
+// whose underlying type it is, as netman.Middleware.
+func wraps(t types.Type) bool {
+	sig, ok := t.Underlying().(*types.Signature)
+	return ok && sig.Params().Len() == 1 && sig.Results().Len() == 1 && !sig.Variadic() &&
+		isHandler(sig.Params().At(0).Type()) && isHandler(sig.Results().At(0).Type())
+}
+
+func isHandler(t types.Type) bool { return types.TypeString(t, nil) == "net/http.Handler" }
+
+// hasWrap reports whether t implements netman.Wrapper.
+func hasWrap(t types.Type) bool {
+	sel := types.NewMethodSet(t).Lookup(nil, "Wrap")
+	return sel != nil && wraps(sel.Type())
 }
 
 // allows reports whether t implements netman.Guard.

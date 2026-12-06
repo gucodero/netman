@@ -58,11 +58,23 @@ type netmanClient struct {
 	h      %[1]s.Handler
 }
 
-// newNetmanClient returns a client whose requests are not logged.
+// newNetmanClient returns a client with the configuration of the server
+// (its middlewares and body limit), except that requests are not logged.
+// It panics if the server cannot be configured or a middleware cannot be
+// built.
 func newNetmanClient() *netmanClient {
+	cfg, err := netmanConfig()
+	if err != nil {
+		panic("netman: configuring the server: " + err.Error())
+	}
+	cfg.Logger = %[3]s.New(%[3]s.DiscardHandler)
+	h, err := netmanRouter()
+	if err != nil {
+		panic("netman: building the router: " + err.Error())
+	}
 	return &netmanClient{
 		Header: %[1]s.Header{},
-		h:      %[2]s.Handler(%[2]s.Config{Logger: %[3]s.New(%[3]s.DiscardHandler)}, netmanHandler()),
+		h:      %[2]s.Handler(cfg, h),
 	}
 }
 
@@ -106,7 +118,7 @@ func netmanBody(v any) *%[6]s.Reader {
 var segment = regexp.MustCompile(`\{([^{}]*)\}`)
 
 func (g *generator) clientMethod(r *analysis.Route) {
-	http, url := g.pkg("net/http", "http"), g.pkg("net/url", "url")
+	url := func() string { return g.pkg("net/url", "url") }
 	httptest := g.pkg("net/http/httptest", "httptest")
 	g.printf("// %s calls %s %s.\n", r.Func, r.Method, r.Pattern)
 	g.printf("func (c *netmanClient) %s(in %s) (%s, error) {\n", r.Func, g.typ(r.In), g.typ(r.Out))
@@ -133,9 +145,9 @@ func (g *generator) clientMethod(r *analysis.Route) {
 		v := g.text(p, "in."+p.Name)
 		if many {
 			strings := g.pkg("strings", "strings")
-			parts = append(parts, fmt.Sprintf("%s.ReplaceAll(%s.PathEscape(%s), \"%%2F\", \"/\")", strings, url, v))
+			parts = append(parts, fmt.Sprintf("%s.ReplaceAll(%s.PathEscape(%s), \"%%2F\", \"/\")", strings, url(), v))
 		} else {
-			parts = append(parts, fmt.Sprintf("%s.PathEscape(%s)", url, v))
+			parts = append(parts, fmt.Sprintf("%s.PathEscape(%s)", url(), v))
 		}
 	}
 	if last < len(r.Pattern) {
@@ -149,7 +161,7 @@ func (g *generator) clientMethod(r *analysis.Route) {
 		}
 	}
 	if hasQuery {
-		g.printf("q := %s.Values{}\n", url)
+		g.printf("q := %s.Values{}\n", url())
 		for _, p := range r.Params {
 			if p.In == "query" {
 				g.add(p, func(v string) string { return fmt.Sprintf("q.Add(%q, %s)", p.Key, v) })
@@ -169,7 +181,7 @@ func (g *generator) clientMethod(r *analysis.Route) {
 			g.add(p, func(v string) string { return fmt.Sprintf("req.Header.Add(%q, %s)", p.Key, v) })
 		case "cookie":
 			g.add(p, func(v string) string {
-				return fmt.Sprintf("req.AddCookie(&%s.Cookie{Name: %q, Value: %s})", http, p.Key, v)
+				return fmt.Sprintf("req.AddCookie(&%s.Cookie{Name: %q, Value: %s})", g.pkg("net/http", "http"), p.Key, v)
 			})
 		}
 	}
