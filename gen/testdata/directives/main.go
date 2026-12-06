@@ -37,3 +37,35 @@ func (c *ItemsController) F(ctx context.Context, in In) (string, error) { return
 
 //netman:get /g
 func Loose(ctx context.Context, in In) (string, error) { return "", nil }
+
+// G has directives of a type and of the package of main.
+//
+//netman:get /g
+//netman:prefix /x
+//netman:title Items
+func (c *ItemsController) G(ctx context.Context, in In) (string, error) { return "", nil }
+
+// H has a //netman:use that names nothing.
+//
+//netman:get /h
+//netman:use
+func (c *ItemsController) H(ctx context.Context, in In) (string, error) { return "", nil }
+
+// OtherController has a //netman:use that names nothing, and a directive of
+// the package of main.
+//
+//netman:use
+//netman:version 1.0.0
+type OtherController struct{}
+
+// loose is not a method, a type nor a package: no directive goes here.
+//
+//netman:use AuthGuard
+//netman:prefix /x
+//netman:openapi /x
+//netman:nothing
+var loose int
+
+// A directive without a name, in a comment that documents nothing:
+
+//netman:

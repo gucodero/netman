@@ -24,8 +24,13 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 	var uses []directive
 	ok := true
 	for _, d := range dirs {
-		switch verb, isVerb := verbs[d.name]; {
-		case isVerb:
+		if !goes(d.name, onMethod) {
+			a.misplaced(d, "a method")
+			ok = false
+			continue
+		}
+		switch method := httpMethod(d.name); {
+		case method != "":
 			if r.Method != "" {
 				a.diags.Report(diag.BadDirective, d.pos, "%s has two routes; a handler serves one route", fd.Name.Name)
 				ok = false
@@ -36,7 +41,7 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 				ok = false
 				continue
 			}
-			r.Method, r.Pattern = verb, d.args[0]
+			r.Method, r.Pattern = method, d.args[0]
 		case d.name == "status":
 			n, err := strconv.Atoi(strings.Join(d.args, " "))
 			if err != nil || statusSet || n < 200 || n > 299 {
@@ -47,14 +52,13 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 			}
 			r.Status, statusSet = n, true
 		case d.name == "use":
-			if len(d.args) == 0 {
-				a.diags.Report(diag.BadDirective, d.pos, "//netman:use takes the guards and middlewares of the route, as in //netman:use AuthGuard AdminGuard")
+			if !a.useArgs(d) {
 				ok = false
 				continue
 			}
 			uses = append(uses, d)
 		default:
-			a.diags.Report(diag.BadDirective, d.pos, "unknown directive //netman:%s; netman has get, post, put, patch, delete, status and use", d.name)
+			a.unread(d, "a method")
 			ok = false
 		}
 	}
@@ -108,35 +112,47 @@ func (a *analyzer) checkPattern(r *Route) (ok bool) {
 	return true
 }
 
-// checkConflicts reports routes that match the same requests, which
-// net/http would refuse when serve() starts.
+// checkConflicts reports the routes that match the same requests, which
+// net/http would refuse when serve() starts, and removes them. Then it
+// checks the path of //netman:openapi in the same mux, against the routes
+// that are left.
 func (a *analyzer) checkConflicts() {
 	mux := http.NewServeMux()
 	kept := a.routes[:0]
 	for _, r := range a.routes {
-		if a.register(mux, r) {
-			kept = append(kept, r)
+		if msg := conflict(mux, r.Method+" "+r.Pattern); msg != "" {
+			a.diags.Report(diag.RouteConflict, r.Pos, "route %s %s conflicts with another one: %s", r.Method, r.Pattern, msg).
+				Details = []string{"net/http would refuse both when serve() starts; change one of the paths"}
+			continue
 		}
+		kept = append(kept, r)
 	}
 	a.routes = kept
+	if a.api.OpenAPI == "" {
+		return
+	}
+	if msg := conflict(mux, "GET "+a.api.OpenAPI); msg != "" {
+		a.diags.Report(diag.RouteConflict, a.api.OpenAPIPos, "//netman:openapi %s conflicts with a route: %s", a.api.OpenAPI, msg).
+			Details = []string{"openapi.json is served at GET " + a.api.OpenAPI + "; choose another path"}
+		a.api.OpenAPI = ""
+	}
 }
 
-func (a *analyzer) register(mux *http.ServeMux, r *Route) (ok bool) {
+// conflict registers pattern in mux as serve() will, and returns why
+// net/http refuses it, or "".
+func conflict(mux *http.ServeMux, pattern string) (msg string) {
 	defer func() {
 		if e := recover(); e != nil {
 			// net/http says where each pattern was registered, in netman;
 			// its last line says how they conflict.
-			msg := fmt.Sprint(e)
+			msg = fmt.Sprint(e)
 			if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 				msg = msg[i+1:]
 			}
-			a.diags.Report(diag.RouteConflict, r.Pos, "route %s %s conflicts with another one: %s", r.Method, r.Pattern, msg).
-				Details = []string{"net/http would refuse both when serve() starts; change one of the paths"}
-			ok = false
 		}
 	}()
-	mux.Handle(r.Method+" "+r.Pattern, http.NotFoundHandler())
-	return true
+	mux.Handle(pattern, http.NotFoundHandler())
+	return ""
 }
 
 // wildcards returns the names of the wildcards of a pattern.

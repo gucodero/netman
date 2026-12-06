@@ -30,3 +30,9 @@ type Plain struct{}
 
 //netman:get /e
 func (p *Plain) E(ctx context.Context, in In) (string, error) { return "", nil }
+
+// Counter is not a struct.
+type Counter int
+
+//netman:get /f
+func (c *Counter) F(ctx context.Context, in In) (string, error) { return "", nil }

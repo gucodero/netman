@@ -10,7 +10,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -205,12 +204,30 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if diags.HasErrors() {
 		return nil, diags, nil
 	}
+	// checkProgram reads the NewmanScope that newman found, and the generated
+	// code begins one per request: without it there is nothing to analyze.
+	if cfg.Newman.Scope == nil {
+		diags.Report(diag.NoScope, token.Position{}, "no NewmanScope found; declare func NewmanScope(ctx context.Context, r *http.Request) {} in the package of main")
+		return nil, diags, nil
+	}
 	a := &analyzer{cfg: cfg, fset: pkgs[0].Fset, diags: &diags, modules: modules(cfg.Newman), funcs: make(map[string]int),
 		typeUses: make(map[*types.TypeName]*typeUse), typeDocs: make(map[*ast.CommentGroup]bool), seen: make(map[string]bool)}
 	a.out = a.outPackage(pkgs)
 	if a.out == nil {
 		return nil, diags, nil
 	}
+	// The passes run in this order: each one reads what those before it left
+	// in the analyzer.
+	//   - checkProgram reads the program of newman and the output package.
+	//   - scanTypes runs on every package before scan: it writes typeDocs,
+	//     the comments that scan must not report, and typeUses, where handler
+	//     finds the prefix, the guards and the middlewares of a controller.
+	//   - scan writes routes and api, and marks the typeUses that have routes.
+	//   - checkTypeUses and the warning of no routes read whether there are
+	//     errors so far: a route with errors is not in routes.
+	//   - checkConflicts removes the routes that conflict and checks
+	//     api.OpenAPI against the ones left; nameFuncs names those.
+	//   - config reports its diagnostics, so it runs before diags is returned.
 	a.checkProgram()
 	for _, pkg := range pkgs {
 		a.scanTypes(pkg)
@@ -220,11 +237,11 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	}
 	a.checkTypeUses()
 	if len(a.routes) == 0 && !diags.HasErrors() {
-		diags.Report(diag.NoRoutes, token.Position{}, "no method has a //netman:get, post, put, patch or delete directive; serve() answers 404 to every request")
+		diags.Report(diag.NoRoutes, token.Position{}, "no method has a //netman:%s directive; serve() answers 404 to every request", routeNames())
 	}
 	a.checkConflicts()
-	a.checkOpenAPI()
 	a.nameFuncs()
+	config := a.config()
 	api := a.api
 	if api.Title == "" {
 		path := a.out.Types.Path()
@@ -233,7 +250,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if api.Version == "" {
 		api.Version = "0.0.0"
 	}
-	return &Program{Out: a.out.Types, Fset: a.fset, Routes: a.routes, Config: a.config(), API: api}, diags, nil
+	return &Program{Out: a.out.Types, Fset: a.fset, Routes: a.routes, Config: config, API: api}, diags, nil
 }
 
 // CompileErrors reports the errors of loading pkgs, except the compiler
@@ -294,10 +311,6 @@ func modules(p *newman.Program) map[string]newman.Module {
 // outPackage finds the package of NewmanScope, where newman wrote
 // newman_gen.go.
 func (a *analyzer) outPackage(pkgs []*packages.Package) *packages.Package {
-	if a.cfg.Newman.Scope == nil {
-		a.diags.Report(diag.NoScope, token.Position{}, "no NewmanScope found; declare func NewmanScope(ctx context.Context, r *http.Request) {} in the package of main")
-		return nil
-	}
 	var out *packages.Package
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
 		if p.PkgPath == a.cfg.Newman.Package {
@@ -378,7 +391,7 @@ func (a *analyzer) scan(pkg *packages.Package) {
 				continue
 			}
 			for _, d := range directives(a.fset, cg) {
-				a.diags.Report(diag.BadDirective, d.pos, "//netman:%s must be in the doc comment of a method of a controller (or //netman:use, of a controller)", d.name)
+				a.misplaced(d, "")
 			}
 		}
 	}
@@ -449,7 +462,7 @@ func (a *analyzer) packageDoc(pkg *packages.Package, doc *ast.CommentGroup) {
 	dirs := directives(a.fset, doc)
 	if pkg.Types != a.out.Types {
 		for _, d := range dirs {
-			a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above a package, except //netman:title, version and openapi above the package of main", d.name)
+			a.misplaced(d, "package "+pkg.Types.Name())
 		}
 		return
 	}
@@ -457,6 +470,10 @@ func (a *analyzer) packageDoc(pkg *packages.Package, doc *ast.CommentGroup) {
 		a.api.Description = text
 	}
 	for _, d := range dirs {
+		if !goes(d.name, onMain) {
+			a.misplaced(d, "the package of main")
+			continue
+		}
 		arg := strings.Join(d.args, " ")
 		if a.seen[d.name] {
 			a.diags.Report(diag.BadDirective, d.pos, "the package of main has two //netman:%s", d.name)
@@ -480,33 +497,9 @@ func (a *analyzer) packageDoc(pkg *packages.Package, doc *ast.CommentGroup) {
 			}
 			a.api.OpenAPI, a.api.OpenAPIPos, a.seen[d.name] = arg, d.pos, true
 		default:
-			a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above the package of main; there go //netman:title, version and openapi", d.name)
+			a.unread(d, "the package of main")
 		}
 	}
-}
-
-// checkOpenAPI checks that the path of //netman:openapi does not conflict
-// with a route.
-func (a *analyzer) checkOpenAPI() {
-	if a.api.OpenAPI == "" {
-		return
-	}
-	mux := http.NewServeMux()
-	for _, r := range a.routes {
-		mux.Handle(r.Method+" "+r.Pattern, http.NotFoundHandler())
-	}
-	defer func() {
-		if e := recover(); e != nil {
-			msg := fmt.Sprint(e)
-			if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
-				msg = msg[i+1:]
-			}
-			a.diags.Report(diag.RouteConflict, a.api.OpenAPIPos, "//netman:openapi %s conflicts with a route: %s", a.api.OpenAPI, msg).
-				Details = []string{"openapi.json is served at GET " + a.api.OpenAPI + "; choose another path"}
-			a.api.OpenAPI = ""
-		}
-	}()
-	mux.Handle("GET "+a.api.OpenAPI, http.NotFoundHandler())
 }
 
 // scanTypes finds the //netman:use and //netman:prefix in the doc comments
@@ -538,8 +531,12 @@ func (a *analyzer) scanTypes(pkg *packages.Package) {
 				tn, _ := pkg.TypesInfo.Defs[ts.Name].(*types.TypeName)
 				u := &typeUse{pkg: pkg, file: file, pos: dirs[0].pos}
 				for _, d := range dirs {
-					switch {
-					case d.name == "prefix":
+					if !goes(d.name, onType) {
+						a.misplaced(d, "a type")
+						continue
+					}
+					switch d.name {
+					case "prefix":
 						switch p := strings.Join(d.args, " "); {
 						case u.prefix != "":
 							a.diags.Report(diag.BadDirective, d.pos, "%s has two //netman:prefix", ts.Name.Name)
@@ -548,12 +545,12 @@ func (a *analyzer) scanTypes(pkg *packages.Package) {
 						default:
 							u.prefix = p
 						}
-					case d.name != "use":
-						a.diags.Report(diag.BadDirective, d.pos, "//netman:%s does not go above a type; above a controller, only //netman:use and //netman:prefix", d.name)
-					case len(d.args) == 0:
-						a.diags.Report(diag.BadDirective, d.pos, "//netman:use takes the guards and middlewares of the routes, as in //netman:use AuthGuard")
+					case "use":
+						if a.useArgs(d) {
+							u.dirs = append(u.dirs, d)
+						}
 					default:
-						u.dirs = append(u.dirs, d)
+						a.unread(d, "a type")
 					}
 				}
 				if tn != nil && (len(u.dirs) > 0 || u.prefix != "") {
@@ -580,27 +577,3 @@ func (a *analyzer) checkTypeUses() {
 		a.diags.Report(diag.BadDirective, a.typeUses[tn].pos, "//netman directives above %s, which has no routes", tn.Name())
 	}
 }
-
-type directive struct {
-	name string
-	args []string
-	pos  token.Position
-}
-
-func directives(fset *token.FileSet, cg *ast.CommentGroup) []directive {
-	var out []directive
-	for _, c := range cg.List {
-		text, ok := strings.CutPrefix(c.Text, "//netman:")
-		if !ok {
-			continue
-		}
-		f := strings.Fields(text)
-		if len(f) == 0 {
-			f = []string{""}
-		}
-		out = append(out, directive{name: f[0], args: f[1:], pos: fset.Position(c.Pos())})
-	}
-	return out
-}
-
-var verbs = map[string]string{"get": "GET", "post": "POST", "put": "PUT", "patch": "PATCH", "delete": "DELETE"}

@@ -1,0 +1,2 @@
+../newman.yaml:5:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
+netman: no NewmanScope found; declare func NewmanScope(ctx context.Context, r *http.Request) {} in the package of main (NT003)
