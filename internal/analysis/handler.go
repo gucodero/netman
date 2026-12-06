@@ -715,19 +715,31 @@ var derived = []string{"Call", "Params"}
 // controllers share both, and a number after when that is not enough. A
 // name is taken also when the two would share a derived name, as the
 // controllers Users and CallUsers do: the netmanCall<Func> of one is the
-// netman<Func> of the other.
+// netman<Func> of the other. Only the names that codegen declares count,
+// so that a name changes only where the generated code would not compile:
+// ParamsUsers and Users keep theirs when the route of Users does not
+// validate.
 func (a *analyzer) nameFuncs() {
 	count := make(map[string]int)
 	for _, r := range a.routes {
 		count[r.Type.Obj().Name()+r.Handler]++
 	}
-	used := make(map[string]bool)
-	taken := func(name string) bool {
-		if used[name] {
+	used := make(map[string]*Route)
+	// declares reports whether the route owner, which may be nil, declares
+	// netman<prefix><Func>: every route has a netmanCall, and only one that
+	// validates has a netmanParams, as codegen writes them.
+	declares := func(owner *Route, prefix string) bool {
+		return owner != nil && (prefix != "Params" || owner.Validate || owner.BodyValidate)
+	}
+	taken := func(r *Route, name string) bool {
+		if used[name] != nil {
 			return true
 		}
 		for _, prefix := range derived {
-			if rest, ok := strings.CutPrefix(name, prefix); used[prefix+name] || ok && used[rest] {
+			if used[prefix+name] != nil && declares(r, prefix) {
+				return true
+			}
+			if rest, ok := strings.CutPrefix(name, prefix); ok && declares(used[rest], prefix) {
 				return true
 			}
 		}
@@ -739,10 +751,10 @@ func (a *analyzer) nameFuncs() {
 			name = upper(r.Type.Obj().Pkg().Name()) + name
 		}
 		base := name
-		for i := 2; taken(name); i++ {
+		for i := 2; taken(r, name); i++ {
 			name = base + strconv.Itoa(i)
 		}
-		used[name] = true
+		used[name] = r
 		r.Func = name
 	}
 }
