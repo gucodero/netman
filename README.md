@@ -9,8 +9,32 @@ reflection en runtime.
 > **Estado: en construcción.** Ya están el runtime (errores, binding y
 > servidor) y el [generador](#generador) (rutas, binding, validación, guards,
 > `serve()`, [OpenAPI](#openapi), el [cliente de pruebas](#pruebas-netmanclient)
-> e `-inspect`), según el [diseño](doc/diseno-generadores.md). Faltan `init` y
-> `dev`.
+> e `-inspect`), [`netman init`](#empezar-netman-init) y
+> [`netman dev`](#desarrollo-con-recarga-netman-dev), según el
+> [diseño](doc/diseno-generadores.md).
+
+## Empezar: `netman init`
+
+```sh
+mkdir app && cd app
+go run github.com/gucodero/netman/cmd/netman@latest init example.com/app
+go run github.com/gucodero/netman/cmd/netman dev
+curl localhost:8080/hello/world
+```
+
+`netman init [-dir d] [módulo]` escribe una aplicación nueva:
+
+- `go.mod`, si no hay uno; entonces necesita la ruta del módulo.
+- `main.go`, con `NewmanScope`, `serve()` y el `//go:generate`.
+- `newman.yaml`, con los sufijos `Controller`, `Service`, `Repository` y
+  `Guard`.
+- `hello/hello.go`, con un controller y una ruta validada.
+- `main_test.go`, que prueba la ruta con el cliente generado.
+- `AGENTS.md`, con los comandos y las reglas para un agente.
+
+Después agrega netman, newman y tagman a `go.mod`, en las versiones con las que
+se compiló el netman que corre. Al final genera el código y ordena `go.mod`.
+No escribe nada si alguno de esos archivos ya existe.
 
 ## Cómo se ve
 
@@ -114,7 +138,8 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   apagado ordenado de 10 s al recibir SIGINT o SIGTERM. Cada petición lleva un
   `X-Request-ID` (el del cliente si es seguro, o uno nuevo;
   `netman.RequestID(ctx)`), una línea de log con `slog` y recover de panics
-  como 500.
+  como 500. Con `NETMAN_LISTENER_FD` (`netman.ListenerEnv`), que pone
+  `netman dev`, atiende en ese socket heredado en lugar de `Addr`.
 
 ## Generador
 
@@ -243,7 +268,7 @@ reservados en el paquete de `main`.
 ### CLI
 
 ```
-netman [flags] [packages]
+netman [generate] [flags] [packages]
 
   -tags list  build tags adicionales, separados por comas (se suman a los de GOFLAGS)
   -dry-run    imprime los archivos generados en lugar de escribirlos
@@ -261,6 +286,9 @@ Los diagnósticos de tagman (TMxxx) y newman (NMxxx) salen con su código, en la
 misma lista y con la misma forma JSON que los de netman. Un archivo generado
 desactualizado que ya no compila no impide regenerar.
 
+Los otros comandos son [`netman init`](#empezar-netman-init) y
+[`netman dev`](#desarrollo-con-recarga-netman-dev).
+
 ### Como librería: `gen`
 
 [`github.com/gucodero/netman/gen`](gen/gen.go) hace lo mismo desde otro
@@ -277,7 +305,7 @@ err = res.Write()      // o res.Check(), como -check
 
 - La configuración del servidor es la de `netman.Config{}` (puerto de `$PORT`
   o `:8080`).
-- Todavía no hay middleware por ruta ni cliente tipado.
+- Todavía no hay middleware por ruta.
 - `info` de `openapi.json` lleva el nombre del paquete de `main` como título y
   la versión `0.0.0`.
 - netman corre desde el directorio del paquete de `main`, como hace
@@ -319,20 +347,35 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 
 ## Desarrollo con recarga: `netman dev`
 
-Go no puede reemplazar código dentro de un proceso en marcha como el HMR de
-Node, así que `netman dev` reinicia el proceso, pero hace solo el trabajo
-necesario:
+```
+netman dev [-addr a] [-tags t] [packages] [-- argumentos de la aplicación]
+```
 
-1. Observa los archivos y sabe exactamente cuáles cambiaron.
-2. Con el grafo de paquetes (`go list -deps`) calcula qué paquetes quedan
-   invalidados, y vuelve a correr solo los generadores afectados: tagman en los
-   paquetes de DTOs que cambiaron, newman si cambió el grafo de dependencias, y
-   netman si cambiaron rutas. Un cambio dentro del cuerpo de una función no
-   regenera nada.
-3. No reescribe un archivo generado si queda igual, para no invalidar la caché
-   de compilación de Go, que recompila solo los paquetes afectados.
-4. Mantiene abierto el socket del servidor y se lo pasa al proceso nuevo: las
-   peticiones esperan durante el reinicio en vez de fallar.
+Corre desde el directorio de `main`. Genera el código, compila la aplicación y
+la sirve. Con cada cambio la reinicia. Go no puede reemplazar código dentro de
+un proceso en marcha, como el HMR de Node, así que `netman dev` hace solo el
+trabajo necesario:
+
+1. **Socket abierto.** Abre el socket (`-addr`, o `:$PORT`, o `:8080`) y se lo
+   pasa a cada proceso nuevo. Durante el reinicio, las peticiones esperan en
+   vez de fallar.
+2. **Sin generar si no hace falta.** Revisa los `.go`, `newman.yaml`, `go.mod`
+   y `go.sum` del módulo, sin contar los tests ni los archivos generados.
+   - Si solo cambió el cuerpo de una función, no genera: compila y reinicia.
+   - Si cambió una declaración (una firma, un tipo, un tag, una directiva o un
+     comentario de documentación), vuelve a generar todo.
+3. **Sin reescribir lo que no cambió.** Un archivo generado que queda igual no
+   se reescribe, para no invalidar la caché de compilación de Go. Así, Go
+   recompila solo los paquetes afectados.
+4. **Cancelar lo viejo.** Si otro archivo cambia durante una generación o un
+   build, cancela ese trabajo y empieza de nuevo.
+5. **Si algo falla, sigue la versión anterior.** Cuando la generación o el
+   build fallan, muestra el error y la versión anterior sigue atendiendo.
+6. **Apagado ordenado.** Detiene la versión anterior con SIGTERM, con el
+   apagado ordenado del servidor, antes de arrancar la nueva.
+
+Pasar el socket solo funciona en macOS y Linux. Mientras no compiló ninguna
+versión, las peticiones esperan en el socket.
 
 ## Licencia
 

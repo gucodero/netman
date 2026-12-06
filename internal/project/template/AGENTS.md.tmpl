@@ -1,0 +1,57 @@
+# {{.Name}}
+
+An HTTP API in Go built with [netman](https://github.com/gucodero/netman):
+routes are methods of controllers, [newman](https://github.com/gucodero/newman)
+builds the modules and [tagman](https://github.com/gucodero/tagman) validates
+the requests. All of it is generated at `go generate` time, without
+reflection.
+
+## Commands
+
+- `go generate ./...` regenerates the code after changing a route, a request
+  or response type, a `validate` tag, a module or `newman.yaml`.
+- `go test ./...` runs the tests.
+- `go run github.com/gucodero/netman/cmd/netman dev` serves on :8080 (or
+  `$PORT`) and restarts on every change.
+- `go run github.com/gucodero/netman/cmd/netman -check ./...` fails if a
+  generated file is out of date: run it before committing.
+- `go run github.com/gucodero/netman/cmd/netman -inspect ./...` prints the
+  routes, their types, guards and the modules, as JSON.
+- `go run github.com/gucodero/netman/cmd/netman -explain NT201` explains a
+  diagnostic code of netman (NTxxx); those of newman (NMxxx) and tagman
+  (TMxxx) come with a link to their docs.
+
+## Rules
+
+- Never edit the generated files: `*_gen.go`, `*_gen_test.go` and
+  `openapi.json`. Change the code they come from and run `go generate ./...`.
+- A route is a method of a controller with a directive in its doc comment:
+
+  ```go
+  // Get returns a user.
+  //
+  //netman:get /users/{id}
+  //netman:status 200      // optional; 204 sends no body
+  //netman:use AdminGuard  // optional; a module with Allow(ctx, r) error
+  func (c *UsersController) Get(ctx context.Context, in GetUserIn) (UserOut, error)
+  ```
+
+  Verbs: get, post, put, patch, delete. Patterns are those of `net/http`
+  (`{id}`, `{path...}`, `{$}`).
+- `In` is a struct: each field has one of the tags `path`, `query`, `header`
+  or `cookie`, except a field named `Body`, decoded from JSON. Path fields
+  match the wildcards of the pattern.
+- Validation uses `validate` tags of tagman (`required`, `min=1`, `max=40`,
+  `email`, `oneof=a b`, `dive`...). An invalid request is a 422 with the field.
+- Return errors as `*netman.Problem` (`netman.NotFound("...")`,
+  `netman.Conflict("...")`): they become RFC 9457 responses. Any other error
+  is a 500 whose detail is logged, not sent.
+- Controllers, services, repositories and guards are structs whose names end
+  in `Controller`, `Service`, `Repository` or `Guard` (see `newman.yaml`):
+  their fields are their dependencies, and newman writes their constructors.
+  An `Init() error` method runs after the fields are set.
+- `NewmanScope` in `main.go` declares the values of each request; do not
+  remove it, and do not declare `NewmanApplication`: `serve()` is the entry
+  point.
+- Tests call routes in memory with `newNetmanClient()` and replace modules
+  with `newmanReplace(t)`, as in `main_test.go`.

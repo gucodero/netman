@@ -6,7 +6,13 @@
 //
 //	//go:generate go run github.com/gucodero/netman/cmd/netman ./...
 //
-// Flags:
+// netman generate [flags] [packages] is the same. Other commands:
+//
+//	netman init [-dir d] [module]   write a new application
+//	netman dev [-addr a] [-tags t] [packages] [-- args]
+//	                                serve it and restart it on every change
+//
+// Flags of generate:
 //
 //	-tags     build tags, comma separated, added to those of GOFLAGS
 //	-dry-run  print the generated files instead of writing them
@@ -54,6 +60,16 @@ type jsonOutcome struct {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "init":
+			return runInit(args[1:], stdout, stderr)
+		case "dev":
+			return runDev(args[1:], stderr)
+		case "generate":
+			args = args[1:]
+		}
+	}
 	fs := flag.NewFlagSet("netman", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	tags := fs.String("tags", "", "build tags, comma separated, added to those of GOFLAGS")

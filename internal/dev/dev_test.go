@@ -1,0 +1,160 @@
+package dev
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gucodero/netman/internal/project"
+	"github.com/gucodero/netman/internal/testmod"
+)
+
+// syncBuffer is a bytes.Buffer for several goroutines.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// TestRun serves the application of netman init and changes it: the body
+// of a handler, a new route, and code that does not compile.
+func TestRun(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds an application several times")
+	}
+	dir := t.TempDir()
+	testmod.Prepare(t, dir)
+	if err := project.Init(context.Background(), project.Options{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + ln.Addr().String()
+	var log syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	ran := make(chan error, 1)
+	go func() {
+		ran <- Run(ctx, Options{Dir: dir, Listener: ln, Poll: 50 * time.Millisecond, Log: &log, Stderr: io.Discard})
+	}()
+	defer func() {
+		cancel()
+		<-ran
+	}()
+
+	client := &http.Client{Timeout: 60 * time.Second}
+	get := func(path string) (int, string) {
+		resp, err := client.Get(base + path)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(90 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				t.Fatalf("waiting for %s\n%s", what, log.String())
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	logs := func(s string) func() bool { return func() bool { return strings.Count(log.String(), s) > 0 } }
+	edit := func(old, new string) {
+		t.Helper()
+		p := filepath.Join(dir, "hello", "hello.go")
+		b, err := os.ReadFile(p)
+		if err != nil || !bytes.Contains(b, []byte(old)) {
+			t.Fatalf("hello.go has no %q: %v", old, err)
+		}
+		if err := os.WriteFile(p, bytes.Replace(b, []byte(old), []byte(new), 1), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The requests made before the first start wait on the socket.
+	if code, body := get("/hello/ada"); code != 200 || !strings.Contains(body, "Hello, ada!") {
+		t.Fatalf("first request: %d %s\n%s", code, body, log.String())
+	}
+
+	edit(`"Hello, "`, `"Hi, "`)
+	waitFor("the new body", func() bool { _, b := get("/hello/ada"); return strings.Contains(b, "Hi, ada!") })
+	if !strings.Contains(log.String(), "only the bodies of functions changed") {
+		t.Errorf("a new body generated the code\n%s", log.String())
+	}
+
+	edit("// Greet returns", `// Bye says goodbye.
+//
+//netman:get /bye/{name}
+func (c *HelloController) Bye(ctx context.Context, in GreetIn) (Greeting, error) {
+	return Greeting{Message: "Bye, " + in.Name}, nil
+}
+
+// Greet returns`)
+	waitFor("the new route", func() bool { code, _ := get("/bye/ada"); return code == 200 })
+	if strings.Count(log.String(), "generated the code") < 2 {
+		t.Errorf("a new route did not generate the code\n%s", log.String())
+	}
+
+	edit(`"Hi, "`, `undefined + "Hi, "`)
+	waitFor("the failed build", logs("the build failed"))
+	if _, body := get("/hello/ada"); !strings.Contains(body, "Hi, ada!") {
+		t.Errorf("the previous version stopped serving: %s", body)
+	}
+
+	cancel()
+	if err := <-ran; err != nil {
+		t.Errorf("Run: %v", err)
+	}
+	ran <- nil // for the deferred function
+	if code, _ := get("/hello/ada"); code != 0 {
+		t.Errorf("the application still serves after Run: %d", code)
+	}
+}
+
+func TestShape(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.go")
+	write := func(src string) [32]byte {
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return shape(p)
+	}
+	a := write("package a\n\n// F does.\n//\n//netman:get /a\nfunc F() int {\n\treturn 1\n}\n\ntype T struct {\n\tX int `validate:\"min=1\"`\n}\n")
+	if b := write("package a\n\n// F does.\n//\n//netman:get /a\nfunc F() int {\n\t// two\n\treturn 2\n}\n\ntype T struct {\n\tX int `validate:\"min=1\"`\n}\n"); a != b {
+		t.Error("a body changed the shape")
+	}
+	for name, src := range map[string]string{
+		"directive": "package a\n\n// F does.\n//\n//netman:get /b\nfunc F() int {\n\treturn 1\n}\n\ntype T struct {\n\tX int `validate:\"min=1\"`\n}\n",
+		"tag":       "package a\n\n// F does.\n//\n//netman:get /a\nfunc F() int {\n\treturn 1\n}\n\ntype T struct {\n\tX int `validate:\"min=2\"`\n}\n",
+		"signature": "package a\n\n// F does.\n//\n//netman:get /a\nfunc F() int64 {\n\treturn 1\n}\n\ntype T struct {\n\tX int `validate:\"min=1\"`\n}\n",
+	} {
+		if write(src) == a {
+			t.Errorf("%s did not change the shape", name)
+		}
+	}
+}
