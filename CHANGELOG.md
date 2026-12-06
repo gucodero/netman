@@ -42,8 +42,16 @@ generado por v0.3.0 sigue compilando con este runtime.
   `GET /u/{$}` y `GET /u/`). `openapi.json` describe una sola, y netman dice
   cuál deja fuera; la aplicación sirve las dos.
 - **NT009**: donde netman escribe `openapi.json` hay un archivo que no generó.
-  No lo reemplaza ni genera nada. Para reconocer el suyo, `openapi.json` lleva
-  `"x-generator": "netman"` en la raíz.
+  No lo reemplaza ni genera nada, tampoco si está junto a un `netman_gen.go`
+  generado. Para reconocer el suyo, `openapi.json` lleva
+  `"x-generator": "netman"` en la raíz. El que escribió v0.3.0 o anterior, que
+  no tiene la marca, se reconoce por su contenido: solo `openapi`, `info`,
+  `paths` y `components` en la raíz, `"openapi": "3.1.0"` y el esquema de
+  `netman.Problem` en `components.schemas.Problem`.
+- **NT207** (aviso): un parámetro cuyo tipo tiene un `UnmarshalText` de otra
+  forma, que no recibe un solo argumento o no devuelve solo `error` (por
+  ejemplo `UnmarshalText([]byte)` sin resultado). netman no llama a ese método
+  y lee el parámetro por su tipo de base, como hacía v0.3.0; ahora lo avisa.
 - `gen.Result.Apply`, que escribe como `Write` y devuelve qué hizo con cada
   archivo (`gen.Written`, `gen.Removed` o al día). `Write` y `Check` no
   cambian.
@@ -117,7 +125,13 @@ generado por v0.3.0 sigue compilando con este runtime.
   medias como si fuera completa. Un flush cuenta como respuesta empezada.
 - `openapi.json` lleva `"x-generator": "netman"`. Después de actualizar,
   `netman -check` da `openapi.json` y `netman_gen.go` por desactualizados una
-  vez; `go generate ./...` lo arregla.
+  vez; `go generate ./...` lo arregla, también si el `openapi.json` de v0.3.0
+  no tiene al lado su `netman_gen.go` (un repo que versiona `openapi.json` y
+  no los archivos Go).
+- Al borrar un `netman_gen.go` que quedó en otro paquete, netman borra el
+  `openapi.json` de al lado solo si lo generó él (con la marca, o el de v0.3.0
+  o anterior); antes borraba cualquiera. El de la aplicación se queda donde
+  está.
 - El `newman.yaml` de `netman init` trae activa solo la regla `*Controller`.
   Las de `*Service`, `*Repository`, `*Guard` y `*Middleware` van comentadas y
   se activan con el primer tipo de cada clase: la aplicación nueva genera sin
@@ -134,7 +148,9 @@ generado por v0.3.0 sigue compilando con este runtime.
 - Se aceptan alias de `context.Context`, `*http.Request`, `http.Handler` y
   `netman.Config` en handlers, guards, middlewares y `NetmanConfig`.
 - Los mensajes escriben los tipos con el nombre de su paquete
-  (`http.Handler`, `api.Level`), no con la ruta de import entera.
+  (`http.Handler`, `api.Level`), no con la ruta de import entera. Un paquete
+  de la aplicación que se llama `http`, `context` o `netman` sale con su ruta
+  de import, para no confundirlo con el que el mensaje pide.
 - Dos casos que terminaban en NT901 «please report it» tienen su diagnóstico.
   Un parámetro cuyo tipo tiene un `UnmarshalText` que devuelve `error` y no
   recibe un `[]byte` (`UnmarshalText(string) error`, o con `...byte`) es

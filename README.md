@@ -347,9 +347,11 @@ de [newman.yaml](#newmanyaml).
 - Un parámetro es `string`, `bool`, un entero, un float, un tipo con esos
   tipos de base o uno con `UnmarshalText([]byte) error`; en query y header,
   también un slice de ellos (`?tag=a&tag=b`). Un valor que no se puede leer es
-  un 400 con el nombre del parámetro. Un tipo con `UnmarshalText` lleva también
-  `MarshalText`, con el que lo escribe el cliente de pruebas; si falta, netman
-  avisa (NT206).
+  un 400 con el nombre del parámetro. Un `UnmarshalText` de un argumento que
+  devuelve solo `error` y no recibe un `[]byte` es NT203; con cualquier otra
+  forma netman no lo llama, lee el tipo de base y avisa (NT207). Un tipo con
+  `UnmarshalText` lleva también `MarshalText`, con el que lo escribe el
+  cliente de pruebas; si falta, netman avisa (NT206).
 - Cada `{nombre}` de la ruta tiene su campo `path:"nombre"`, y al revés.
 - Los tags `validate` los convierte tagman en `Validate()`, que netman llama
   antes del handler: un error es el 422 de arriba, con cada campo en su lugar.
