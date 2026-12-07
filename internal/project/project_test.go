@@ -167,11 +167,8 @@ func TestInit(t *testing.T) {
 	}
 	path := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
 
-	// main.go declares NewmanScope again, as the one of netman v0.4 or an
-	// agent that follows an AGENTS.md of then: netman warns (NT010) and
-	// keeps netman_scope_gen.go, without NewmanScope. go generate reads the
-	// files of the package after main.go, where it runs netman, and stops
-	// on one that netman removed.
+	// An application scope is rejected before generation. The generated
+	// scope on disk must stay intact.
 	mainSrc, err := os.ReadFile(path("cmd/server/main.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -187,13 +184,19 @@ func NewmanScope(ctx context.Context, r *http.Request) {}`, 1)
 	if err := os.WriteFile(path("cmd/server/main.go"), []byte(withScope), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out := goCmd(dir, "generate", "./..."); !strings.Contains(out, "(NT010)") {
-		t.Errorf("go generate with the NewmanScope of the application:\n%s", out)
+	scopePath := path("cmd/server/netman_scope_gen.go")
+	scope, err := os.ReadFile(scopePath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(path("cmd/server/netman_scope_gen.go")); err != nil {
-		t.Errorf("netman_scope_gen.go: %v", err)
+	cmd := exec.Command("go", "generate", "./...")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "(NT010)") {
+		t.Errorf("go generate with an application scope: %v\n%s", err, out)
 	}
-	goCmd(dir, "build", "./...")
+	if got, err := os.ReadFile(scopePath); err != nil || string(got) != string(scope) {
+		t.Errorf("generated scope changed after NT010: %v\n%s", err, got)
+	}
 	if err := os.WriteFile(path("cmd/server/main.go"), mainSrc, 0o644); err != nil {
 		t.Fatal(err)
 	}

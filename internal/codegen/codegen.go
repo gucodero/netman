@@ -24,7 +24,7 @@ import (
 // which an import must not take: a variable with the name of a package
 // hides it. Those that end in a number are in numbered. A test of gen fails
 // when a generated file declares one that is not here.
-var locals = []string{"w", "r", "s", "in", "out", "err", "c", "q", "v", "vs", "x", "b", "n", "f", "errs", "mux", "code", "ck", "cfg", "h"}
+var locals = []string{"w", "r", "s", "in", "out", "err", "c", "q", "v", "vs", "x", "b", "n", "f", "errs", "mux", "ck", "cfg", "h"}
 
 // clientLocals are those of netman_gen_test.go, besides locals.
 var clientLocals = []string{"req", "rec", "path", "p", "k", "T"}
@@ -68,7 +68,6 @@ func (e *Error) Error() string {
 func Generate(prog *analysis.Program, spec []byte, reserved []string) ([]byte, error) {
 	g := newGenerator(prog, locals, reserved)
 	g.register()
-	g.serve()
 	g.config()
 	g.router()
 	for _, r := range prog.Routes {
@@ -226,14 +225,9 @@ func (g *generator) typ(t types.Type) string {
 }
 
 // register writes the init function that registers the application, which
-// main runs with netman.Run(). Only in a package main: Go has one per
-// binary, and netman.Register panics when it is called twice. An output
-// package that is not main, the one of NewmanScope in a library, gets serve
-// alone, as before netman.Run.
+// main runs with netman.Run(). The output package is the only main in
+// the binary, and netman.Register panics when it is called twice.
 func (g *generator) register() {
-	if g.prog.Out.Name() != "main" {
-		return
-	}
 	netman := g.pkg("github.com/gucodero/netman", "netman")
 	g.printf(`// init registers the application: main runs it with netman.Run().
 func init() {
@@ -241,55 +235,6 @@ func init() {
 }
 
 `, netman)
-}
-
-// serve writes serve, which is deprecated: its Deprecated paragraph says
-// what replaces it, which in a package that is not main, without init, is
-// to move the application to main, as NT011 says there.
-func (g *generator) serve() {
-	netman, slog := g.pkg("github.com/gucodero/netman", "netman"), g.pkg("log/slog", "slog")
-	deprecated := "main calls netman.Run(), which serves what init registers."
-	if g.prog.Out.Name() != "main" {
-		deprecated = "move NewmanScope, NetmanConfig and the directives of the API to\n// the package main, which calls netman.Run()."
-	}
-	g.printf(`// serve runs the application: it builds the eager singletons of newman,
-// configures the server, serves the routes until the process gets SIGINT
-// or SIGTERM, and closes the singletons. It returns the exit status.
-//
-// Deprecated: %[3]s
-func serve() int {
-	if err := newmanStart(); err != nil {
-		%[2]s.Error("netman: starting the application", "err", err)
-		if err := newmanClose(); err != nil {
-			%[2]s.Error("netman: closing the application", "err", err)
-		}
-		return 1
-	}
-	cfg, err := netmanConfig()
-	if err != nil {
-		%[2]s.Error("netman: configuring the server", "err", err)
-		if err := newmanClose(); err != nil {
-			%[2]s.Error("netman: closing the application", "err", err)
-		}
-		return 1
-	}
-	h, err := netmanRouter()
-	if err != nil {
-		%[2]s.Error("netman: building the router", "err", err)
-		if err := newmanClose(); err != nil {
-			%[2]s.Error("netman: closing the application", "err", err)
-		}
-		return 1
-	}
-	code := %[1]s.Main(cfg, h)
-	if err := newmanClose(); err != nil {
-		%[2]s.Error("netman: closing the application", "err", err)
-		code = 1
-	}
-	return code
-}
-
-`, netman, slog, deprecated)
 }
 
 // config writes netmanConfig, which calls NetmanConfig if the application
@@ -398,7 +343,7 @@ func (g *generator) object(obj types.Object) string {
 
 // access is the expression that gets a module. newmanInstance.<method>(),
 // s.<method>() on the scope of newmanBeginScope, and the newmanStart and
-// newmanClose of init and serve, are what newman documents of its
+// newmanClose of init, are what newman documents of its
 // generated code (Program and Module.Method in its gen/describe.go): the
 // versions of newman that an application may use keep them.
 func access(a analysis.Access) string {

@@ -41,12 +41,14 @@ try {
 
 const run = (...args) => execFileSync(bin, args, { cwd: repo, env, encoding: 'utf8' });
 
-/** Filas "| NT001 | título |" de una tabla Markdown. */
-function parseTable(text) {
+/** Filas de la tabla del CLI y de la tabla del README, que incluye severidad. */
+function parseTable(text, withSeverity = false) {
 	const rows = [];
 	for (const line of text.split('\n')) {
-		const m = line.match(/^\|\s*(NT\d{3})\s*\|\s*(.+?)\s*\|\s*$/);
-		if (m) rows.push({ code: m[1], title: m[2] });
+		const m = withSeverity
+			? line.match(/^\|\s*(NT\d{3})\s*\|\s*(.+?)\s*\|\s*(error|aviso|retirado)\s*\|\s*$/)
+			: line.match(/^\|\s*(NT\d{3})\s*\|\s*(.+?)\s*\|\s*$/);
+		if (m) rows.push(withSeverity ? { code: m[1], title: m[2], severity: m[3] } : { code: m[1], title: m[2] });
 	}
 	return rows;
 }
@@ -65,7 +67,7 @@ const groups = [
 
 const codes = table.map(({ code, title }) => {
 	const line = run('-explain', code).split('\n')[0];
-	const m = line.match(/^(NT\d{3}) \((error|warning)\): (.*)$/);
+	const m = line.match(/^(NT\d{3}) \((error|warning|retired)\): (.*)$/);
 	if (!m || m[1] !== code) fail(`salida inesperada de netman -explain ${code}: ${line}`);
 	if (m[3] !== title) fail(`${code}: el título de -explain ${code} no es el de -explain all`);
 	const group = groups.find(([p]) => code.startsWith(p))?.[1] ?? 'Otros';
@@ -76,9 +78,11 @@ const codes = table.map(({ code, title }) => {
 const readme = readFileSync(join(repo, 'README.md'), 'utf8');
 const block = readme.match(/<!-- diagnostics:begin -->([\s\S]*?)<!-- diagnostics:end -->/);
 if (!block) fail('el README no tiene la tabla entre <!-- diagnostics:begin --> y <!-- diagnostics:end -->');
-const readmeRows = parseTable(block[1]);
+const readmeRows = parseTable(block[1], true);
 const a = JSON.stringify(readmeRows);
-const b = JSON.stringify(codes.map(({ code, title }) => ({ code, title })));
+const b = JSON.stringify(codes.map(({ code, title, severity }) => ({
+	code, title, severity: { retired: 'retirado', warning: 'aviso', error: 'error' }[severity],
+})));
 if (a !== b) fail('la tabla del README no coincide con netman -explain all');
 
 const warningsLine = readme.match(/^((?:NT\d{3}, )*NT\d{3} y NT\d{3}) son avisos/m);

@@ -63,12 +63,12 @@ func Register(app App) {
 // Run runs the application registered with Register and exits the
 // process: it never returns.
 //
-// Run calls Start, Config and Router of the App, serves the routes with
-// Main until the process gets SIGINT or SIGTERM, and calls Close, also when
+// Run calls Start, Config and Router of the App, serves the routes until
+// the process gets SIGINT or SIGTERM, and calls Close, also when
 // Start, Config or Router fail. The process exits with 0 after an orderly
 // shutdown, and with 1 if any of those steps fails. The error goes to the
-// default logger of slog, except when the server stops with an error, which
-// Main logs with the Logger of the Config. If nothing called Register, Run
+// default logger of slog. If the server stops with an error, it uses the
+// Logger of the Config. If nothing called Register, Run
 // logs that no application is registered and exits with 1.
 //
 // Since Run exits the process, the deferred calls of its caller do not run:
@@ -106,7 +106,7 @@ func run(app App) int {
 		closeApp(app)
 		return 1
 	}
-	code := Main(cfg, h)
+	code := serveApplication(cfg, h)
 	if !closeApp(app) {
 		code = 1
 	}

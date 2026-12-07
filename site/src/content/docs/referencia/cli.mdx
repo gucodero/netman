@@ -91,15 +91,13 @@ vez y escribe los archivos solo si todo está bien:
 | `newman_gen.go` | newman | en el paquete de salida, junto a `NewmanScope` |
 | `newman_structs_gen.go` | newman | en cada paquete con módulos desde structs |
 | `netman_gen.go`, `openapi.json`, `netman_gen_test.go` | netman | en el paquete de salida |
-| `netman_scope_gen.go` | netman | en el paquete de salida. Declara `NewmanScope`, lo que trae cada petición, salvo con NT010 |
+| `netman_scope_gen.go` | netman | en el paquete de salida. Declara `NewmanScope`, lo que trae cada petición |
 
 - Un archivo que ya tiene lo que netman generaría no se reescribe.
 - Si cambia el paquete de salida, netman borra sus archivos del anterior.
   También borra el `newman_gen.go` que quedó allí si el paquete no declara
   `NewmanApplication`. `-check` informa los archivos que sobran como `stale`.
-- netman conserva sus propios archivos en el paquete de salida. Con NT010,
-  escribe `netman_scope_gen.go` con la cabecera, la cláusula `package` y un
-  comentario. Ver [Límites](/netman/referencia/limites/#borrados-durante-go-generate).
+- netman conserva sus propios archivos en el paquete de salida. Ver [Límites](/netman/referencia/limites/#borrados-durante-go-generate).
 - Con un error, no escribe ningún archivo.
 - Un archivo generado desactualizado que ya no compila no impide regenerar.
 
@@ -121,14 +119,6 @@ o debajo, como en `cmd/server`:
 Con los generados al día, `netman -check ./...` y `go build ./...` desde
 la raíz terminan con 0. Con un archivo de un paquete `main` a medio
 escribir, netman informa el error de sintaxis.
-
-<Aside type="note" title="Aplicaciones de netman v0.4">
-Una aplicación que todavía no llama a `netman.Run` tiene su paquete de
-salida en el de su `NewmanScope`, aunque sea una librería: ahí netman genera
-`serve`, obsoleto, y no el `init` que registra la aplicación. Una versión
-posterior quita ese respaldo; ver
-[De `serve()` a `netman.Run()`](/netman/referencia/versiones/#de-serve-a-netmanrun).
-</Aside>
 
 ### Qué imprime
 

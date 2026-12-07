@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,7 @@ import (
 
 // TestREADME checks that the table of codes in the README is up to date,
 // that the README has the heading that DocURL points at, and that the
-// paragraph after the table names the warnings: the table has no severity.
+// paragraph after the table names the warnings.
 func TestREADME(t *testing.T) {
 	data, err := os.ReadFile("../../README.md")
 	if err != nil {
@@ -20,8 +21,20 @@ func TestREADME(t *testing.T) {
 	if !ok1 || !ok2 {
 		t.Fatal("README has no diagnostics table markers")
 	}
-	if table != Table() {
-		t.Errorf("README diagnostics table is out of date; want:\n%s", Table())
+	var want strings.Builder
+	want.WriteString("| Código | Qué pasa | Severidad |\n|---|---|---|\n")
+	for _, i := range Codes() {
+		severity := "error"
+		switch {
+		case i.Severity == Retired:
+			severity = "retirado"
+		case i.Severity == Warning:
+			severity = "aviso"
+		}
+		fmt.Fprintf(&want, "| %s | %s | %s |\n", i.Code, i.Title, severity)
+	}
+	if table != want.String() {
+		t.Errorf("README diagnostics table is out of date; want:\n%s", want.String())
 	}
 
 	// GitHub makes the anchor of a heading from its text in lower case.
@@ -78,6 +91,10 @@ func TestEveryCodeHasFixture(t *testing.T) {
 		found := strings.Contains(all.String(), "("+string(i.Code)+")")
 		_, excused := noFixture[i.Code]
 		switch {
+		case i.Severity == Retired:
+			if found {
+				t.Errorf("a fixture reports retired code %s", i.Code)
+			}
 		case !found && !excused:
 			t.Errorf("no fixture of gen/testdata reports %s; add a case to one, or say why not in noFixture", i.Code)
 		case found && excused:

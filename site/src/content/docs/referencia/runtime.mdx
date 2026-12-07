@@ -36,7 +36,7 @@ dependencias del generador no llegan a tu binario.
 | [`WriteJSON`](#writejson) | función | utilidad |
 | [`ListenerEnv`, `ParentEnv`](#el-socket-de-netman-dev) | constantes | `netman dev` |
 | [`App`, `Register`](#app-y-register) | tipo y función | **solo** el código generado |
-| [`Param`, `Invalid`, `BadParam`, `DecodeJSON`, `Respond`, `Main`](#api-del-código-generado) | tipo y funciones | **solo** el código generado |
+| [`Param`, `Invalid`, `BadParam`, `DecodeJSON`, `Respond`](#api-del-código-generado) | tipo y funciones | **solo** el código generado |
 
 ## Arranque
 
@@ -67,8 +67,8 @@ las funciones de la [`App`](#app-y-register) en este orden:
 2. `Config`: la configuración del servidor (`netmanConfig`, que llama a
    `NetmanConfig` si la app la declara).
 3. `Router`: construye los middlewares y arma el router (`netmanRouter`).
-4. Sirve las rutas con [`Main`](#main) hasta SIGINT o SIGTERM, con el
-   apagado ordenado de [`Serve`](#serve).
+4. Sirve las rutas con [`Serve`](#serve) y activa el apagado ordenado al
+   recibir SIGINT o SIGTERM.
 5. `Close`: cierra los singletons (`newmanClose`). Si falla `Start`, `Config`
    o `Router`, llama a `Close` igual.
 
@@ -139,15 +139,6 @@ func TestStart(t *testing.T) {
 	}
 }
 ```
-
-<Aside type="note" title="serve(), obsoleto">
-Hasta netman v0.4.1, `main` era `os.Exit(serve())`. `netman_gen.go`
-todavía declara `serve()`, que hace lo mismo que `Run` pero devuelve el
-código de salida, para las aplicaciones que no migraron;
-usarlo es un aviso ([NT011](/netman/referencia/diagnosticos/#nt011)) y una
-versión posterior deja de generarlo. Cómo pasar a `netman.Run()` está en
-[Versiones](/netman/referencia/versiones/#de-serve-a-netmanrun).
-</Aside>
 
 ## Errores
 
@@ -350,8 +341,7 @@ func Serve(ctx context.Context, cfg Config, h http.Handler) error
 Escucha en `cfg.Addr`, o en el socket de `netman dev`, y sirve `h`
 envuelto por `Handler` hasta que `ctx` termina. Entonces deja de aceptar
 peticiones y espera hasta `cfg.ShutdownTimeout` a las que están en curso:
-devuelve un error si no terminaron. [`Run`](#run) sirve con `Main`, que llama
-a `Serve`. Para servir sin salir del proceso (en otro programa, o con código
+devuelve un error si no terminaron. Para servir sin salir del proceso (en otro programa, o con código
 que tiene que correr después del apagado), `Serve` recibe el router
 generado: `netman.Serve(ctx, cfg, netmanHandler())`.
 
@@ -467,9 +457,8 @@ Las pone `netman dev`: no hace falta ponerlas a mano. Ver
 ## API del código generado
 
 <Aside type="caution" title="No es para tu aplicación">
-`Param`, `Invalid`, `BadParam`, `DecodeJSON`, `Respond` y `Main` están
-exportados porque los llama `netman_gen.go`, y `Register` y `App`, para el
-código generado. El código generado y el runtime
+`netman_gen.go` usa `Param`, `Invalid`, `BadParam`, `DecodeJSON`,
+`Respond`, `Register` y `App`. El código generado y el runtime
 son de la misma versión del módulo: lo que reciben o hacen puede cambiar de
 una versión a otra junto con el código que los llama. Después de cambiar la
 versión de netman en `go.mod`, vuelve a generar con `go generate ./...`;
@@ -483,7 +472,6 @@ versión de netman en `go.mod`, vuelve a generar con `go generate ./...`;
 | `BadParam` | `func(in, name, want string) *Problem` | el 400 de un parámetro que no se puede leer; `want` dice qué tiene que ser, como `"must be an integer"` |
 | `DecodeJSON` | `func(r *http.Request, v any) error` | lee el cuerpo en `v`, estricto (ver abajo) |
 | `Respond` | `func(w http.ResponseWriter, r *http.Request, status int, v any)` | escribe `v` como JSON, como `WriteJSON`, y maneja sus errores |
-| `Main` | `func(cfg Config, h http.Handler) int` | sirve `h` hasta SIGINT o SIGTERM y devuelve el código de salida; `Run` sirve con él, y también `serve()`, obsoleto |
 | `App` | `struct{ Start, Close func() error; Config func() (Config, error); Router func() (http.Handler, error) }` | lo que `Run` arranca, sirve y cierra: ver [abajo](#app-y-register) |
 | `Register` | `func(app App)` | registra la aplicación que sirve `Run`: ver [abajo](#app-y-register) |
 
@@ -506,11 +494,6 @@ versión de netman en `go.mod`, vuelve a generar con `go generate ./...`;
   respuesta es el 500 de `WriteError`, con el error en el log.
 - Si la respuesta no se puede escribir, como cuando el cliente se fue, el log
   lo registra sin cambiar el nivel de la línea.
-
-### `Main`
-
-Si `Serve` devuelve un error, `Main` lo registra (`netman: the server
-stopped`) y devuelve 1; si no, 0.
 
 ### `App` y `Register`
 
