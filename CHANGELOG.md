@@ -9,6 +9,8 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.6.0] - 2026-12-07
+
 ### Agregado
 
 - `netman new repository --source local` prepara una fuente de datos en el
@@ -422,7 +424,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.5.0...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/gucodero/netman/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/gucodero/netman/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/gucodero/netman/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/gucodero/netman/compare/v0.3.0...v0.4.0
