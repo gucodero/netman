@@ -12,7 +12,7 @@ type Code string
 // The codes, by stage: NT0xx the program, NT1xx routes and handlers, NT2xx
 // request structs, and NT205 whatever the generated code cannot name (a
 // handler, a type, a field or a middleware that is not exported), NT3xx
-// guards and middlewares, NT9xx bugs in netman. Diagnostics of tagman
+// guards and middlewares, NT4xx layers, NT9xx bugs in netman. Diagnostics of tagman
 // (TMxxx) and newman (NMxxx) keep their codes.
 const (
 	CompileError   Code = "NT001"
@@ -46,6 +46,8 @@ const (
 	UnknownGuard   Code = "NT301"
 	NotGuard       Code = "NT302"
 	ScopedWrapper  Code = "NT303"
+	LayerImport    Code = "NT401"
+	DomainTag      Code = "NT402"
 	Internal       Code = "NT901"
 )
 
@@ -94,6 +96,8 @@ var registry = []Info{
 	{UnknownGuard, Error, "Nombre desconocido en //netman:use"},
 	{NotGuard, Error, "Lo de //netman:use no es un guard ni un middleware"},
 	{ScopedWrapper, Error, "Un middleware se construye con el router: no puede ser scoped"},
+	{LayerImport, Warning, "Una capa importa un paquete fuera de sus límites"},
+	{DomainTag, Warning, "Un modelo de dominio declara un tag de transporte o persistencia"},
 	{Internal, Error, "Error interno de netman"},
 }
 

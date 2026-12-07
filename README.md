@@ -798,13 +798,45 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT301 | Nombre desconocido en //netman:use |
 | NT302 | Lo de //netman:use no es un guard ni un middleware |
 | NT303 | Un middleware se construye con el router: no puede ser scoped |
+| NT401 | Una capa importa un paquete fuera de sus límites |
+| NT402 | Un modelo de dominio declara un tag de transporte o persistencia |
 | NT901 | Error interno de netman |
 <!-- diagnostics:end -->
 
-NT006, NT008, NT010, NT011, NT107, NT206 y NT207 son avisos: netman los informa y genera igual. Los demás
+NT006, NT008, NT010, NT011, NT107, NT206, NT207, NT401 y NT402 son avisos: netman los informa y genera igual. Los demás
 son errores: con uno, no escribe ningún archivo. `netman -explain NT201`
-muestra el título y la severidad de un código, y `netman -explain all`, la
-tabla entera.
+muestra el título, la severidad y la URL de la documentación.
+`netman -explain all` muestra la tabla entera.
+
+### Avisos de arquitectura
+
+Netman activa NT401 y NT402 si el módulo del paquete de salida contiene
+`internal/<feature>/usecase` con algún archivo Go regular de producción que
+declare `package usecase`. Descubre la señal incluso si los patrones o los
+tags excluyen ese archivo. Ignora enlaces, tests, generados y módulos
+anidados al buscar la señal.
+
+NT401 comprueba los imports directos en los paquetes `domain`, `usecase`,
+`data`, `data/datasource` y `api` incluidos por los patrones y los tags.
+Los subpaquetes son destinos con los mismos límites que su capa.
+`cmd/server` e `internal/platform` pueden importar cualquier paquete.
+NT402 pide mover los tags `json` o `db` de los structs de `domain` a tipos
+de `api` o `data/datasource`, respectivamente, y convertir los valores en
+esa frontera.
+
+| Capa | Imports permitidos |
+|---|---|
+| `domain` | Estándar con exclusiones, `internal/platform/clock` y el `domain` de cualquier feature |
+| `usecase` | Estándar con exclusiones, el `domain` de cualquier feature y el `usecase` de otra feature |
+| `data` | Estándar con exclusiones, su propio `domain` y `data/datasource`, e `internal/platform` |
+| `data/datasource` | Biblioteca estándar, su propio `domain`, `internal/platform` y dependencias externas |
+| `api` | Biblioteca estándar, `domain` y `usecase` de cualquier feature, y el runtime de netman |
+
+«Estándar con exclusiones» deja fuera `net/http`, `database/sql` y sus subpaquetes.
+
+Estos avisos salen al generar y con `-check`, también en `-json`, y aparecen
+en el registro de `netman dev`. Con todos los generados al día, `-check`
+termina con código 0 aunque haya avisos.
 
 ## Desarrollo con recarga: `netman dev`
 

@@ -59,6 +59,7 @@ const groups = [
 	['NT1', 'Rutas y handlers'],
 	['NT2', 'La petición (In)'],
 	['NT3', 'Guards y middlewares'],
+	['NT4', 'Arquitectura'],
 	['NT9', 'Interno'],
 ];
 

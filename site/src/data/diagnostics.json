@@ -191,6 +191,18 @@
 			"group": "Guards y middlewares"
 		},
 		{
+			"code": "NT401",
+			"severity": "warning",
+			"title": "Una capa importa un paquete fuera de sus límites",
+			"group": "Arquitectura"
+		},
+		{
+			"code": "NT402",
+			"severity": "warning",
+			"title": "Un modelo de dominio declara un tag de transporte o persistencia",
+			"group": "Arquitectura"
+		},
+		{
 			"code": "NT901",
 			"severity": "error",
 			"title": "Error interno de netman",
