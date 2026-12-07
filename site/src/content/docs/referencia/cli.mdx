@@ -301,7 +301,7 @@ Para agregar netman conservando la organización de un módulo, consulta
 ```text
 netman new feature [-dry-run] <feature>
 netman new usecase [-dry-run] <feature> <Nombre>
-netman new repository [-dry-run] --source postgres,http,cache <feature> <Nombre>
+netman new repository [-dry-run] --source postgres,http,cache,local <feature> <Nombre>
 netman new controller [-dry-run] <feature> <Nombre>
 ```
 
@@ -320,7 +320,7 @@ y sin el sufijo que agrega el comando.
 | `repository` | Interfaz en `domain`, repositorio con bind en `data` y una fuente por opción en `data/datasource`. Usa un modelo existente del mismo nombre o crea uno mínimo. |
 | `controller` | Controller, DTO, mapper y traducción de errores en `api`. Su `GET /<nombre>/{id}` responde 501 hasta que conectes la operación. |
 
-`--source` acepta una lista no vacía de `postgres`, `http` y `cache`,
+`--source` acepta una lista no vacía de `postgres`, `http`, `cache` y `local`,
 separada por comas, sin espacios ni repeticiones. El repositorio consulta
 las fuentes en ese orden y pasa a la siguiente con `domain.ErrNotFound`.
 

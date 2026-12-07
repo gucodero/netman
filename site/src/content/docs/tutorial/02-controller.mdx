@@ -52,10 +52,10 @@ paquete es el módulo, y la ruta va junto a su handler. Más en
 
    `main_test.go` todavía importa `hello`: lo reescribes en el subpaso 3.
 
-2. **Crea `tasks/tasks.go`.** Es un archivo nuevo, en un directorio nuevo,
+2. **Crea `internal/tasks/api/tasks_controller.go`.** Es un archivo nuevo, en un directorio nuevo,
    `tasks/`:
 
-   <TutorialCode step="02-controller" file="tasks/tasks.go" mark={[12, 23, 31, 47, 48]} ins={['newman:"-"']} />
+   <TutorialCode step="02-controller" file="internal/tasks/api/tasks_controller.go" mark="{13-15,20,34-35}" ins={['newman:"-"']} />
 
    Recórrelo por partes:
 
@@ -63,7 +63,7 @@ paquete es el módulo, y la ruta va junto a su handler. Más en
      nombres de los campos en la respuesta; con `omitempty`, una tarea sin
      etiquetas no lleva `tags`.
    - **`TasksController` (línea 23)** es un módulo por su sufijo. No tiene
-     dependencias todavía: sus tres campos llevan `newman:"-"`, que le dice a
+     dependencias todavía: sus dos campos llevan `newman:"-"`, que le dice a
      newman que no son dependencias y que no los toque.
    - **Es singleton.** Con `lifetime: auto` y sin nada que dependa de la
      petición, newman crea un solo `TasksController` para toda la app. Por eso
@@ -86,7 +86,7 @@ paquete es el módulo, y la ruta va junto a su handler. Más en
 3. **Reescribe `main_test.go`.** La prueba de `hello` deja paso a una de las
    tareas:
 
-   <TutorialDiff step="02-controller" file="main_test.go" />
+   <TutorialDiff step="02-controller" file="cmd/server/main_test.go" />
 
    El cliente generado tiene un método por ruta, con el nombre del controller
    y el del método: `TasksControllerList`. Recibe el `In` de la ruta (aquí,
@@ -111,13 +111,13 @@ Si tienes `netman dev` corriendo, no hace falta: genera y reinicia solo al
 ver el cambio.
 
 newman escribió el constructor del controller en
-`tasks/newman_structs_gen.go`. Fíjate en que llama a `Init`:
+`internal/tasks/api/newman_structs_gen.go`. Fíjate en que llama a `Init`:
 
-<TutorialCode step="02-controller" file="tasks/newman_structs_gen.go" mark={[9]} />
+<TutorialCode step="02-controller" file="internal/tasks/api/newman_structs_gen.go" mark={[9]} />
 
 Y netman registró la ruta en `netman_gen.go`, con su función:
 
-<TutorialCode step="02-controller" file="netman_gen.go" collapse="1-72" mark={[77, 94, 95, 99]} />
+<TutorialCode step="02-controller" file="cmd/server/netman_gen.go" collapse="1-72" mark={[77, 94, 95, 99]} />
 
 - **Línea 77**: `GET /tasks` en el router de `net/http`.
 - **Línea 94**: el `In` de la ruta, que aquí no se llena con nada.
@@ -149,7 +149,7 @@ código, así que solo lo usa netman. Vuelve a ser directo en el
   `GET /hello/world` es el 404 en texto plano del router.
 
 <Checkpoint command="go test ./...">
-- El directorio `hello/` ya no existe y tienes `tasks/tasks.go`.
+- El directorio `hello/` ya no existe y tienes `internal/tasks/api/tasks_controller.go`.
 - `go generate ./...` termina sin errores.
 - `curl localhost:8080/tasks` responde las tres tareas de ejemplo.
 </Checkpoint>

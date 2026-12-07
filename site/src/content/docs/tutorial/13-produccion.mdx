@@ -35,12 +35,12 @@ En este paso vas a:
 
 <Steps>
 
-1. **Crea un controller de salud en `health/health.go`.**
+1. **Crea un controller de salud en `internal/health/api/health_controller.go`.**
 
    Un balanceador de carga o Kubernetes pregunta cada tanto si la app está en
-   pie. Crea el paquete `health` con su controller:
+   pie. Crea la feature `health` con su controller en `internal/health/api`:
 
-   <TutorialCode step="13-produccion" file="health/health.go" mark={['8', '17-20']} />
+   <TutorialCode step="13-produccion" file="internal/health/api/health_controller.go" mark="{6,10-12}" />
 
    - Es un segundo controller, en **otro paquete**. La regla `*Controller` de
      `newman.yaml` lo registra, y `go generate ./...` lo encuentra: no tocas
@@ -54,7 +54,7 @@ En este paso vas a:
    En producción, los logs suelen ir a un sistema que lee JSON. La app lo
    elige con la variable `TAREAS_LOG`:
 
-   <TutorialDiff step="13-produccion" file="config.go" context={2} />
+   <TutorialDiff step="13-produccion" file="cmd/server/config.go" context={2} />
 
    - `TAREAS_LOG` es `text` (o no está) o `json`. Cualquier otro valor es un
      error, y la app no arranca.
@@ -63,7 +63,7 @@ En este paso vas a:
 
 3. **Prueba la ruta nueva en `main_test.go`.**
 
-   <TutorialDiff step="13-produccion" file="main_test.go" context={1} />
+   <TutorialDiff step="13-produccion" file="cmd/server/main_test.go" context={1} />
 
    El cliente tiene un método nuevo, `HealthControllerCheck`, como cualquier
    otra ruta.

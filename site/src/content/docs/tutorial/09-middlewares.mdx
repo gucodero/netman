@@ -71,9 +71,9 @@ todo sobre los dos.
    `NoStoreMiddleware` y lo rechaza (lo verás en
    [Errores frecuentes](#errores-frecuentes)).
 
-2. **Crea `tasks/middleware.go` con los dos middlewares.**
+2. **Crea `internal/tasks/api/middleware.go` con los dos middlewares.**
 
-   <TutorialCode step="09-middlewares" file="tasks/middleware.go" mark={['9-17', '22-27']} />
+   <TutorialCode step="09-middlewares" file="internal/tasks/api/middleware.go" mark={['9-17', '22-27']} />
 
    - `NoStoreMiddleware` es un struct vacío: no tiene dependencias, así que
      newman lo crea una sola vez (singleton).
@@ -88,9 +88,9 @@ todo sobre los dos.
    - Está **exportada**: el código generado vive en el paquete de `main` y
      tiene que poder nombrarla.
 
-3. **Úsalos en `tasks/tasks.go`.**
+3. **Úsalos en `internal/tasks/api/tasks_controller.go`.**
 
-   <TutorialDiff step="09-middlewares" file="tasks/tasks.go" context={3} />
+   <TutorialDiff step="09-middlewares" file="internal/tasks/api/tasks_controller.go" context={3} />
 
    - `//netman:use NoStoreMiddleware` va en el comentario del **tipo**
      `TasksController`: vale para todas sus rutas.
@@ -125,12 +125,7 @@ Hay dos reglas:
 
 Lo puedes ver en el router que genera netman, en `netman_gen.go`:
 
-<TutorialCode
-  step="09-middlewares"
-  file="netman_gen.go"
-  collapse={['1-74', '90-309']}
-  mark={['79-82', '83-87']}
-/>
+<TutorialCode step="09-middlewares" file="cmd/server/netman_gen.go" collapse="1-75" mark="{78-87}" />
 
 - `newmanInstance.noStoreMiddleware()` construye `NoStoreMiddleware` **una
   sola vez**, al armar el router. Por eso un módulo middleware tiene que ser
@@ -163,7 +158,7 @@ generación es automática):
 
 Qué cambia en los archivos generados:
 
-- `tasks/newman_structs_gen.go` tiene un constructor nuevo,
+- `internal/tasks/api/newman_structs_gen.go` tiene un constructor nuevo,
   `NewNoStoreMiddleware()`.
 - `newman_gen.go` registra el módulo `NoStoreMiddleware` como singleton.
 - `netman_gen.go` construye el middleware y envuelve cada ruta, como viste
@@ -177,7 +172,7 @@ El cliente de pruebas devuelve el `Out` de la ruta o el problema, pero no las
 cabeceras. Para verlas, sirve el router en un servidor de prueba, como lo
 sirve `netman.Run()`. Agrega `TestMiddlewares` a `main_test.go`:
 
-<TutorialDiff step="09-middlewares" file="main_test.go" context={2} />
+<TutorialDiff step="09-middlewares" file="cmd/server/main_test.go" context={2} />
 
 - `netman.Handler(netman.Config{}, netmanHandler())` envuelve el router con lo
   que agrega netman a cada petición (request ID, log, recover, límite del

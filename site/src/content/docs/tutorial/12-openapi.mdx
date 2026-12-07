@@ -55,7 +55,7 @@ reglas.
 
 1. **Describe la API en el comentario del paquete, en `main.go`.**
 
-   <TutorialDiff step="12-openapi" file="main.go" />
+   <TutorialDiff step="12-openapi" file="cmd/server/main.go" />
 
    - El texto del comentario del paquete es la descripción de la API
      (`info.description`). El de `netman init` estaba en inglés; aquí lo
@@ -67,9 +67,9 @@ reglas.
      `GET /openapi.json`. Es opcional.
    - La línea `//go:generate` no cambia.
 
-2. **Reescribe los comentarios de los handlers en `tasks/tasks.go`.**
+2. **Reescribe los comentarios de los handlers en `internal/tasks/api/tasks_controller.go`.**
 
-   <TutorialDiff step="12-openapi" file="tasks/tasks.go" context={2} />
+   <TutorialDiff step="12-openapi" file="internal/tasks/api/tasks_controller.go" context={2} />
 
    - La **primera oración** de cada comentario es el `summary` de la
      operación: corta, para una lista de rutas.
@@ -82,7 +82,7 @@ reglas.
 
 3. **Comprueba en `main_test.go` que la app sirve el archivo.**
 
-   <TutorialDiff step="12-openapi" file="main_test.go" context={1} />
+   <TutorialDiff step="12-openapi" file="cmd/server/main_test.go" context={1} />
 
    `TestOpenAPI` pide `GET /openapi.json` y lo compara con el archivo del
    repositorio: son el mismo.
@@ -103,7 +103,7 @@ Así queda `openapi.json`. Despliega las partes plegadas para ver el resto:
 
 <TutorialCode
   step="12-openapi"
-  file="openapi.json"
+  file="cmd/server/openapi.json"
   collapse={['45-185', '226-270', '276-568']}
   mark={['9-20', '27-28', 31, '35-36', '40-42', '186-190', '195-196', '219-220', '271-274']}
 />

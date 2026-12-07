@@ -322,7 +322,7 @@ Desde el módulo, usa estos comandos para empezar una feature de inventario:
 ```sh
 go tool netman new feature inventory
 go tool netman new usecase inventory RegisterItem
-go tool netman new repository --source postgres,http,cache inventory Item
+go tool netman new repository --source postgres,http,cache,local inventory Item
 go tool netman new controller inventory Items
 ```
 
@@ -332,6 +332,9 @@ go tool netman new controller inventory Items
 | `new usecase` | El input y el struct `RegisterItemUseCase` con `Execute`. Completa la operación. |
 | `new repository` | El contrato en `domain`, el repositorio con bind en `data` y una fuente concreta por cada opción de `--source`. Completa las integraciones. |
 | `new controller` | El controller, los DTO, el mapper y la traducción de errores en `api`. Conecta la ruta inicial, que responde 501 mientras sea un stub. |
+
+Usa `--source local` para una fuente con datos en el proceso, como en el
+[paso 7 del tutorial](/netman/tutorial/07-servicios/).
 
 Cada comando de pieza reutiliza las reglas de newman que ya la cubren,
 agrega las reglas por capa necesarias y regenera desde la raíz. Escribe

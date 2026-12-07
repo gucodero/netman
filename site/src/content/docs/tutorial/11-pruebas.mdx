@@ -56,7 +56,7 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
 
    <TutorialCode
      step="11-pruebas"
-     file="netman_gen_test.go"
+     file="cmd/server/netman_gen_test.go"
      collapse={['1-17', '49-82', '102-131']}
      mark={['23-27', '33-47', '83-101']}
    />
@@ -82,7 +82,7 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
    Reemplaza el contenido de `main_test.go`. Empieza por tres funciones que
    usan todas las pruebas:
 
-   <TutorialCode step="11-pruebas" file="main_test.go" collapse="43-177" mark={['17-21', '25-32', '37-41']} />
+   <TutorialCode step="11-pruebas" file="cmd/server/main_test.go" collapse="47-178" mark="{21-25,29-36,41-45}" />
 
    - `newEditor()` devuelve un cliente con el token de un editor, para las
      rutas que escriben.
@@ -97,7 +97,7 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
 
 3. **Escribe una prueba por ruta.**
 
-   <TutorialCode step="11-pruebas" file="main_test.go" collapse="1-42" mark={['44', '56', '61-65', '83', '90-92', '97-105', '113-115']} />
+   <TutorialCode step="11-pruebas" file="cmd/server/main_test.go" collapse="1-47" mark="{49,74,88,114}" />
 
    - Cada prueba empieza con `newRepository(t)`: trabaja con sus tres tareas,
      y la primera que crea tiene siempre el id 4.
@@ -117,7 +117,7 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
    de los tres niveles de middlewares, `TestHeaders` sirve la app en un
    servidor de prueba:
 
-   <TutorialCode step="11-pruebas" file="main_test.go" collapse="1-153" mark={['157-161', '169-171']} />
+   <TutorialCode step="11-pruebas" file="cmd/server/main_test.go" collapse="1-159" mark="{162-172}" />
 
    `netman.Handler(cfg, netmanHandler())`, con `cfg` de `netmanConfig()`, es
    lo mismo que sirve `netman.Run()`.

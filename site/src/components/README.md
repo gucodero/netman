@@ -33,7 +33,7 @@ Un archivo del paso, con el componente `Code` de Starlight.
 | Prop | Tipo | Por defecto | Qué hace |
 |---|---|---|---|
 | `step` | `string` | — | directorio del paso, p. ej. `"05-validacion"` |
-| `file` | `string` | — | ruta dentro del paso, p. ej. `"tasks/tasks.go"` |
+| `file` | `string` | — | ruta dentro del paso, p. ej. `"internal/tasks/api/tasks_dto.go"` |
 | `title` | `string` | `file` | título del marco |
 | `ins`, `mark`, `del` | rangos o textos | — | líneas a marcar: `"{3-5,9}"`, `"3-5,9"`, `7`, o un arreglo de números, rangos (`"3-5"`) y textos (`"validate:"`) o `RegExp` |
 | `lang` | `string` | según la extensión | lenguaje de resaltado |
@@ -42,7 +42,7 @@ Un archivo del paso, con el componente `Code` de Starlight.
 | `source` | `boolean` | `true` | enlace al archivo en GitHub debajo |
 
 ```mdx
-<TutorialCode step="05-validacion" file="tasks/tasks.go" mark="{48-52}" ins={['validate:']} />
+<TutorialCode step="05-validacion" file="internal/tasks/api/tasks_dto.go" mark="{14-23}" ins={['validate:']} />
 ```
 
 ### `<TutorialDiff>`
@@ -61,7 +61,7 @@ Arriba dice «Archivo nuevo», «Sin cambios» o «Cambios respecto de … +N �
 | `from` | `string` | el paso anterior | paso con el que comparar |
 
 ```mdx
-<TutorialDiff step="05-validacion" file="tasks/tasks.go" context={3} />
+<TutorialDiff step="05-validacion" file="internal/tasks/api/tasks_dto.go" context={3} />
 ```
 
 ### `<StepFiles>`

@@ -181,10 +181,10 @@ sirve la app en un servidor de prueba. `netmanHandler()` es el router, y
 <Tabs>
   <TabItem label="Con la configuración de la app">
     Con `netmanConfig()`, la función generada que llama a tu `NetmanConfig`,
-    el servidor de prueba tiene los middlewares globales y los límites de la
-    app:
+    el handler de prueba aplica la configuración de la app. El ejemplo
+    comprueba las cabeceras de los tres niveles de middleware.
 
-    <TutorialCode step="11-pruebas" file="main_test.go" mark="{157-161}" collapse="1-153" />
+    <TutorialCode step="11-pruebas" file="cmd/server/main_test.go" mark="{162-172}" collapse="1-159" />
   </TabItem>
   <TabItem label="Con los defaults">
     Con `netman.Config{}`, el servidor de prueba tiene los defaults de netman,

@@ -65,15 +65,15 @@ no sea `nil`: que el campo venga.
 
 ## Agrega las reglas
 
-Todo el paso son tags en `tasks/tasks.go` y una prueba nueva en
+Todo el paso son tags en `internal/tasks/api/tasks_dto.go` y una prueba nueva en
 `main_test.go`. No cambia ningún handler.
 
 <Steps>
 
-1. **Valida los parámetros.** En `tasks/tasks.go`, agrega `validate` al
+1. **Valida los parámetros.** En `internal/tasks/api/tasks_dto.go`, agrega `validate` al
    `Limit` de `ListTasksIn` y al `ID` de `GetTaskIn`:
 
-   <TutorialCode step="05-validacion" file="tasks/tasks.go" ins={['validate:']} collapse={['1-46', '54-85', '90-189']} />
+   <TutorialCode step="05-validacion" file="internal/tasks/api/tasks_dto.go" collapse={["1-11", "24-56"]} ins={['validate:']} />
 
    - `validate:"min=0,max=50"` en `Limit`: la cabecera `X-Limit` acepta de 0
      (sin límite) a 50. Un parámetro se valida igual que un campo del cuerpo,
@@ -87,7 +87,7 @@ Todo el paso son tags en `tasks/tasks.go` y una prueba nueva en
 2. **Valida el cuerpo de `Create`.** Las reglas del cuerpo van en los campos
    de `CreateTaskBody`, junto a su tag `json`:
 
-   <TutorialCode step="05-validacion" file="tasks/tasks.go" ins={['validate:']} collapse={['1-103', '116-189']} />
+   <TutorialCode step="05-validacion" file="internal/tasks/api/tasks_dto.go" collapse={["1-24", "37-56"]} ins={['validate:']} />
 
    - `Title`: `required` (no puede venir vacío) y `max=100` (100 caracteres
      como mucho).
@@ -105,7 +105,7 @@ Todo el paso son tags en `tasks/tasks.go` y una prueba nueva en
 3. **Valida el cuerpo del `PATCH`.** `UpdateTaskBody` usa punteros para
    distinguir un campo que no vino de un valor cero. Las reglas van igual:
 
-   <TutorialCode step="05-validacion" file="tasks/tasks.go" ins={['validate:']} collapse={['1-132', '147-170', '175-189']} />
+   <TutorialCode step="05-validacion" file="internal/tasks/api/tasks_dto.go" collapse={["1-37", "52-56"]} ins={['validate:']} />
 
    - `Title`: `min=1,max=100`. Si viene, no puede quedar vacío; si no viene
      (`nil`), no se revisa.
@@ -113,14 +113,14 @@ Todo el paso son tags en `tasks/tasks.go` y una prueba nueva en
      ser una de las tres. Si no viene, el puntero es `nil` y la regla no corre.
    - `Done` no lleva reglas: `true` y `false` valen los dos.
 
-4. **Comprueba tus cambios.** Estos son todos los cambios de `tasks/tasks.go`
+4. **Comprueba tus cambios.** Estos son todos los cambios de `internal/tasks/api/tasks_dto.go`
    respecto del paso anterior: solo tags y tres comentarios.
 
-   <TutorialDiff step="05-validacion" file="tasks/tasks.go" context={1} />
+   <TutorialDiff step="05-validacion" file="internal/tasks/api/tasks_dto.go" context={1} />
 
 5. **Prueba la validación.** En `main_test.go`, agrega `TestValidation`:
 
-   <TutorialDiff step="05-validacion" file="main_test.go" context={2} />
+   <TutorialDiff step="05-validacion" file="cmd/server/main_test.go" context={2} />
 
    El cuerpo no trae título, trae una prioridad que no existe y una etiqueta
    vacía: son tres errores en una sola respuesta. El cliente de pruebas
@@ -141,11 +141,11 @@ netman: written netman_gen.go
 netman: written openapi.json`}
 />
 
-- **`tasks/tagman_gen.go`** trae un `Validate()` por cada struct con reglas.
+- **`internal/tasks/api/tagman_gen.go`** trae un `Validate()` por cada struct con reglas.
   Es código que podrías haber escrito tú: cada regla es un `if`, y cada error
   se anota con su lugar, su regla y sus parámetros.
 
-  <TutorialCode step="05-validacion" file="tasks/tagman_gen.go" mark="14-38" collapse={['1-11', '39-112']} />
+  <TutorialCode step="05-validacion" file="internal/tasks/api/tagman_gen.go" mark="14-38" collapse={['1-11', '39-112']} />
 
   Fíjate en la línea 21: `omitempty` es un `if v.Priority != ""` alrededor
   de `oneof`. Y en la 29: `dive` es un `for` sobre las etiquetas, con
@@ -154,7 +154,7 @@ netman: written openapi.json`}
 - **`netman_gen.go`** llama a `in.Validate()` después de leer el cuerpo y antes
   de construir el controller:
 
-  <TutorialCode step="05-validacion" file="netman_gen.go" mark="191-193" collapse={['1-184', '205-283']} />
+  <TutorialCode step="05-validacion" file="cmd/server/netman_gen.go" mark="191-193" collapse={['1-184', '205-283']} />
 
   `netmanParamsTasksControllerCreate` le dice a `netman.Invalid` dónde está
   cada campo de `In` en la petición (aquí, `Body` es el cuerpo) para ubicar
@@ -246,7 +246,7 @@ su formulario, en su propio idioma, sin leer `detail`.
 </Aside>
 
 <Checkpoint command="go test ./...">
-- `go generate ./...` escribe `tasks/tagman_gen.go` y termina sin errores.
+- `go generate ./...` escribe `internal/tasks/api/tagman_gen.go` y termina sin errores.
 - `curl -i localhost:8080/tasks/0` responde 422 con el error en `"in":"path","name":"id"`.
 - `curl -i localhost:8080/tasks -H 'Content-Type: application/json' -d '{"title":""}'` responde 422 con `"pointer":"#/title"`.
 - `TestValidation` pasa.

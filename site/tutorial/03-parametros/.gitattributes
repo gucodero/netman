@@ -1,0 +1,3 @@
+*_gen.go linguist-generated
+*_gen_test.go linguist-generated
+cmd/server/openapi.json linguist-generated

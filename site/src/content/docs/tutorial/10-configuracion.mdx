@@ -48,9 +48,9 @@ netman separa lo que describe las rutas de lo que configura el servidor:
 
 <Steps>
 
-1. **Pon un prefijo a `TasksController` en `tasks/tasks.go`.**
+1. **Pon un prefijo a `TasksController` en `internal/tasks/api/tasks_controller.go`.**
 
-   <TutorialDiff step="10-configuracion" file="tasks/tasks.go" context={1} />
+   <TutorialDiff step="10-configuracion" file="internal/tasks/api/tasks_controller.go" context={1} />
 
    - `//netman:prefix /tasks` va en el comentario del **tipo**, junto a su
      `//netman:use`. Se antepone a la ruta de cada handler del controller.
@@ -63,7 +63,7 @@ netman separa lo que describe las rutas de lo que configura el servidor:
 
 2. **Crea `config.go` en el paquete de `main`, junto a `main.go`.**
 
-   <TutorialCode step="10-configuracion" file="config.go" mark={['20-30', '36-41']} />
+   <TutorialCode step="10-configuracion" file="cmd/server/config.go" mark={['20-30', '36-41']} />
 
    - `Settings` guarda lo que la app lee del entorno. Aquí solo es el límite
      del cuerpo, `TAREAS_MAX_BODY_BYTES`, con 1 KiB si no está.
@@ -85,7 +85,7 @@ netman separa lo que describe las rutas de lo que configura el servidor:
 
 3. **Prueba la configuración en `main_test.go`.**
 
-   <TutorialDiff step="10-configuracion" file="main_test.go" context={1} />
+   <TutorialDiff step="10-configuracion" file="cmd/server/main_test.go" context={1} />
 
    - `newNetmanClient()` usa la misma configuración que el servidor, salvo el
      logger: ve el límite del cuerpo, y un título de 2 KiB es un 413.
@@ -128,7 +128,7 @@ Qué cambia en los archivos generados:
 - `newman_gen.go` registra `*Settings` como singleton.
 - Las rutas del router no cambian: el prefijo da las mismas rutas completas.
 
-<TutorialCode step="10-configuracion" file="netman_gen.go" collapse={['1-56', '66-313']} mark="59-65" />
+<TutorialCode step="10-configuracion" file="cmd/server/netman_gen.go" collapse={['1-56', '66-313']} mark="59-65" />
 
 Si el entorno trae un valor que no es un número, `NewSettingsSingleton`
 devuelve un error y la app no arranca:

@@ -65,15 +65,19 @@ Más en [La petición](/netman/guias/peticion/).
 
 <StepFiles step="03-parametros" />
 
-Todo el cambio está en `tasks/tasks.go` y en `main_test.go`.
+Todo el cambio está en `internal/tasks/api/tasks_controller.go` y en `main_test.go`.
 
 <Steps>
 
-1. **Cambia `tasks/tasks.go`.** Estos son todos sus cambios respecto del paso
+1. **Cambia `internal/tasks/api/tasks_controller.go`.** Estos son todos sus cambios respecto del paso
    anterior: el import de netman, los filtros de `List` y la ruta nueva,
    `Get`, al final del archivo.
 
-   <TutorialDiff step="03-parametros" file="tasks/tasks.go" context={3} />
+   <TutorialDiff step="03-parametros" file="internal/tasks/api/tasks_controller.go" context={3} />
+
+   <TutorialDiff step="03-parametros" file="internal/tasks/api/tasks_dto.go" context={2} />
+
+   <TutorialDiff step="03-parametros" file="internal/tasks/api/tasks_dto.go" context={2} />
 
    Primero, **los filtros de `List`**. `ListTasksIn` va antes de `List`, y
    `List` lo recibe como su `In`:
@@ -108,7 +112,7 @@ Todo el cambio está en `tasks/tasks.go` y en `main_test.go`.
 
 2. **Prueba los filtros y la ruta nueva** en `main_test.go`:
 
-   <TutorialDiff step="03-parametros" file="main_test.go" context={2} />
+   <TutorialDiff step="03-parametros" file="cmd/server/main_test.go" context={2} />
 
    El cliente generado manda los campos de `In` como parámetros de la
    petición: `ListTasksIn{Tags: []string{"netman"}}` es `GET /tasks?tag=netman`.
@@ -130,12 +134,7 @@ ok  \texample.com/tareas\t0.284s
 
 Mira cómo lee netman los parámetros en `netman_gen.go`:
 
-<TutorialCode
-  step="03-parametros"
-  file="netman_gen.go"
-  collapse={['1-93', '123-134']}
-  mark={[98, 102, 106, 109, 113, 139, 142]}
-/>
+<TutorialCode step="03-parametros" file="cmd/server/netman_gen.go" collapse={["1-94", "124-135"]} mark="{97-117,138-146}" />
 
 - **Línea 98**: solo lee `done` si viene. Si no, `Done` se queda en `false`.
   Lo mismo vale para las cabeceras (línea 109) y las cookies.

@@ -2,8 +2,8 @@ github.com/dominikbraun/graph v0.23.0 h1:TdZB4pPqCLFxYhdyMFb1TBdFxp8XLcJfTTBQucV
 github.com/dominikbraun/graph v0.23.0/go.mod h1:yOjYyogZLY1LSG9E33JWZJiq5k83Qy2C6POAuiViluc=
 github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
 github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
-github.com/gucodero/newman v0.7.0 h1:X5yOPJOsmS/o/OZwLFOZh9zGtuXc4pI28aDdUnsWP9Y=
-github.com/gucodero/newman v0.7.0/go.mod h1:A93Ttn3m91farLhAjf7f/1ulygvciM2SMCwG+oX7Q8M=
+github.com/gucodero/newman v0.9.0 h1:qVbQbkX4dPOnyff1EjJaUK4xDAKPtQZJtgptvOYZyU8=
+github.com/gucodero/newman v0.9.0/go.mod h1:A93Ttn3m91farLhAjf7f/1ulygvciM2SMCwG+oX7Q8M=
 github.com/gucodero/tagman v0.3.0 h1:NLA6vqWDyCrMJNmPWVbQMVTNgmKCEd+5gAIkzm2Bn8c=
 github.com/gucodero/tagman v0.3.0/go.mod h1:cYCv1QdHR43DwZE2Dg0eSjOpviKbwtYqCKg6NJ9ZM30=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=

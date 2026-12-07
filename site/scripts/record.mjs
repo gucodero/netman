@@ -94,7 +94,7 @@ async function record(step) {
   let app;
   try {
     console.error(`${step}: compilando`);
-    await run('go', ['build', '-o', bin, '.'], { cwd: dir, env: goEnv });
+    await run('go', ['build', '-o', bin, './cmd/server'], { cwd: dir, env: goEnv });
     const port = await freePort();
     app = start(bin, dir, port, spec.env ?? {});
     const base = `http://127.0.0.1:${port}`;

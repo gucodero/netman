@@ -52,10 +52,12 @@ La respuesta correcta es un 200, salvo que la directiva
 
 <Steps>
 
-1. **Agrega las tres rutas al final de `tasks/tasks.go`**, después de `Get`.
+1. **Agrega las tres rutas al final de `internal/tasks/api/tasks_controller.go`**, después de `Get`.
    El resto del archivo no cambia:
 
-   <TutorialDiff step="04-cuerpo" file="tasks/tasks.go" context={2} />
+   <TutorialDiff step="04-cuerpo" file="internal/tasks/api/tasks_controller.go" context={2} />
+
+   <TutorialDiff step="04-cuerpo" file="internal/tasks/api/tasks_dto.go" context={2} />
 
    **Crear, con `POST /tasks`:**
 
@@ -88,7 +90,7 @@ La respuesta correcta es un 200, salvo que la directiva
 2. **Prueba las tres rutas** en `main_test.go`. Agrega `TestCreateUpdateDelete`
    al final:
 
-   <TutorialDiff step="04-cuerpo" file="main_test.go" context={2} />
+   <TutorialDiff step="04-cuerpo" file="cmd/server/main_test.go" context={2} />
 
    El cliente manda `Body` como el JSON del cuerpo, con
    `Content-Type: application/json`. Para el puntero `Done` de
@@ -110,12 +112,7 @@ ok  \texample.com/tareas\t0.287s
 En `netman_gen.go`, cada directiva se convierte en Go que podrías leer en voz
 alta:
 
-<TutorialCode
-  step="04-cuerpo"
-  file="netman_gen.go"
-  collapse={['1-155', '179-211', '223-240']}
-  mark={[164, 170, 221]}
-/>
+<TutorialCode step="04-cuerpo" file="cmd/server/netman_gen.go" collapse={["1-76", "84-167", "180-191", "214-224"]} mark="{80-82,170-172,202-204,225}" />
 
 - **Línea 164**: `//netman:status 201` es `http.StatusCreated`.
 - **Línea 170**: `netman.DecodeJSON` lee el cuerpo en `in.Body`, con las

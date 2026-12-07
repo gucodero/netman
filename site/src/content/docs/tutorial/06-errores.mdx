@@ -63,16 +63,16 @@ cliente por accidente. Todo esto está en la guía
 
 ## Agrega las reglas de las tareas
 
-Todos los cambios del paso están en `tasks/tasks.go`, más una prueba en
+Todos los cambios del paso están en `internal/tasks/api/tasks_controller.go`, más una prueba en
 `main_test.go`.
 
 <Steps>
 
-1. **Un error de dominio para el título repetido.** En `tasks/tasks.go`,
-   agrega los imports `errors`, `fmt` y `net/http`, y al final del archivo
+1. **Un error de dominio para el título repetido.** En `internal/tasks/api/tasks_controller.go`,
+   agrega los imports `errors` y `fmt`, y al final del archivo
    `errTitleTaken` y `save`:
 
-   <TutorialCode step="06-errores" file="tasks/tasks.go" ins={[6, 7, 9, '202-215']} collapse={['15-201', '216-236']} />
+   <TutorialCode step="06-errores" file="internal/tasks/api/tasks_controller.go" ins="{145-158}" collapse="10-144" />
 
    - `errTitleTaken` es un error centinela: el que devolvería un índice único
      de una base de datos. No sabe nada de HTTP.
@@ -83,7 +83,7 @@ Todos los cambios del paso están en `tasks/tasks.go`, más una prueba en
 2. **Traduce el error a uno de netman.** Debajo de `save`, agrega
    `saveError`:
 
-   <TutorialCode step="06-errores" file="tasks/tasks.go" mark={[219, 222, 224]} collapse={['1-216', '226-236']} />
+   <TutorialCode step="06-errores" file="internal/tasks/api/tasks_controller.go" mark="{161-166}" collapse="1-159" />
 
    - `errors.Is(err, errTitleTaken)` reconoce el error aunque venga envuelto.
    - `netman.Conflict(...)` es el 409 que ve el cliente, con un `detail` que
@@ -95,16 +95,16 @@ Todos los cambios del paso están en `tasks/tasks.go`, más una prueba en
 3. **Usa `save` en `Create` y `Update`.** Donde guardaban la tarea con
    `c.tasks[t.ID] = t`, ahora llaman a `save` y responden con `saveError`:
 
-   <TutorialCode step="06-errores" file="tasks/tasks.go" ins={['131-133', '172-174']} collapse={['1-119', '137-152', '177-236']} />
+   <TutorialCode step="06-errores" file="internal/tasks/api/tasks_controller.go" ins="{94-97,120-122}" collapse={["1-84", "100-101", "126-166"]} />
 
    En `Create`, `c.next++` va después de guardar: si el título está tomado,
    el id no se gasta.
 
 4. **Un problema propio para borrar una tarea pendiente.** Desde ahora solo se
-   borra una tarea completada. Agrega `taskNotDone` al final del archivo y
+   borra una tarea completada. Agrega `taskNotDone` en `internal/tasks/api/problems.go` y
    úsalo en `Delete`:
 
-   <TutorialCode step="06-errores" file="tasks/tasks.go" ins={['191', '195-197', '227-236']} collapse={['1-182', '201-226']} />
+   <TutorialCode step="06-errores" file="internal/tasks/api/problems.go" ins="{12-19}" />
 
    `taskNotDone` arma el `*netman.Problem` a mano:
 
@@ -116,14 +116,14 @@ Todos los cambios del paso están en `tasks/tasks.go`, más una prueba en
      del status, como `Conflict`.
    - `Detail`: lo que pasó esta vez, para el cliente.
 
-5. **Comprueba tus cambios.** Este es el cambio completo de `tasks/tasks.go`
+5. **Comprueba tus cambios.** Este es el cambio completo de `internal/tasks/api/tasks_controller.go`
    respecto del paso anterior:
 
-   <TutorialDiff step="06-errores" file="tasks/tasks.go" context={1} />
+   <TutorialDiff step="06-errores" file="internal/tasks/api/tasks_controller.go" context={1} />
 
 6. **Prueba los conflictos.** En `main_test.go`, agrega `TestConflicts`:
 
-   <TutorialDiff step="06-errores" file="main_test.go" context={2} />
+   <TutorialDiff step="06-errores" file="cmd/server/main_test.go" context={2} />
 
    Un título repetido vuelve como un `*netman.Problem` con `Status` 409, y la
    tarea pendiente, con el `Type` propio. Así prueba un cliente que su

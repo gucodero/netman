@@ -76,9 +76,9 @@ lugar de buscarlo en un mapa.
 
    <TutorialDiff step="08-guards" file="newman.yaml" />
 
-2. **Escribe el guard.** Crea `tasks/guard.go`:
+2. **Escribe el guard.** Crea `internal/tasks/api/guard.go`:
 
-   <TutorialCode step="08-guards" file="tasks/guard.go" mark={[16, '26-36']} />
+   <TutorialCode step="08-guards" file="internal/tasks/api/guard.go" mark={[16, '26-36']} />
 
    - `AuthGuard struct{}`: el sufijo `Guard` lo hace un módulo. No tiene
      dependencias; si necesitara un service, sería un campo, como en el
@@ -91,11 +91,11 @@ lugar de buscarlo en un mapa.
      quién es, pero no puede escribir.
    - `return nil`: la petición sigue.
 
-3. **Usa el guard en las rutas que escriben.** En `tasks/tasks.go`, agrega
+3. **Usa el guard en las rutas que escriben.** En `internal/tasks/api/tasks_controller.go`, agrega
    `//netman:use AuthGuard` a `Create`, `Update` y `Delete`, junto a sus otras
    directivas:
 
-   <TutorialDiff step="08-guards" file="tasks/tasks.go" context={3} />
+   <TutorialDiff step="08-guards" file="internal/tasks/api/tasks_controller.go" context={3} />
 
    `//netman:use` recibe el nombre del guard: un tipo del paquete del
    controller, o `pkg.Nombre` si es de otro. `List` y `Get` no lo llevan, así
@@ -106,7 +106,7 @@ lugar de buscarlo en un mapa.
    escriben ahora necesitan el token de un editor, y `TestGuard` prueba el 401
    y el 403:
 
-   <TutorialDiff step="08-guards" file="main_test.go" context={1} />
+   <TutorialDiff step="08-guards" file="cmd/server/main_test.go" context={1} />
 
    `c.Header` es la cabecera del cliente de pruebas: lo que pongas ahí va en
    cada petición de `c`. Sin la línea del token, `TestCreateUpdateDelete`
@@ -123,12 +123,12 @@ netman: written tasks/newman_structs_gen.go
 netman: written netman_gen.go`}
 />
 
-newman agrega `NewAuthGuard` a `tasks/newman_structs_gen.go` y el guard al
+newman agrega `NewAuthGuard` a `internal/tasks/api/newman_structs_gen.go` y el guard al
 contenedor. Como no depende de nada de la petición, con `lifetime: auto` es
 singleton. En `netman_gen.go`, la función de cada ruta protegida pide el guard
 y llama a `Allow` antes que nada:
 
-<TutorialCode step="08-guards" file="netman_gen.go" mark="187-193" collapse={['1-184', '207-304']} />
+<TutorialCode step="08-guards" file="cmd/server/netman_gen.go" mark="{187-193}" collapse={["1-185", "208-310"]} />
 
 Fíjate en el orden: primero `Allow` (líneas 187 a 193), después
 `netman.DecodeJSON`, que lee el cuerpo, y después `in.Validate()`. Si `Allow`
@@ -163,7 +163,7 @@ devuelve un error, la función termina ahí.
 </Aside>
 
 <Checkpoint command="go test ./...">
-- `go generate ./...` termina sin errores y `tasks/newman_structs_gen.go` tiene `NewAuthGuard`.
+- `go generate ./...` termina sin errores y `internal/tasks/api/newman_structs_gen.go` tiene `NewAuthGuard`.
 - `curl localhost:8080/tasks` sigue respondiendo sin token.
 - Un `POST /tasks` sin token responde 401, con `luis-token` 403 y con `ana-token` 201.
 - `TestGuard` pasa.

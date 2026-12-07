@@ -76,7 +76,7 @@ reproducible en los PRs de implementación.
 ```text
 netman new feature [-dry-run] <feature>
 netman new usecase [-dry-run] <feature> <Nombre>
-netman new repository [-dry-run] --source postgres,http,cache <feature> <Nombre>
+netman new repository [-dry-run] --source postgres,http,cache,local <feature> <Nombre>
 netman new controller [-dry-run] <feature> <Nombre>
 ```
 
@@ -91,7 +91,7 @@ primera gramática requiere `HttpClient` para un nombre con siglas.
 Se rechazan separadores de ruta, nombres reservados del sistema de archivos
 y colisiones que difieran solo en mayúsculas. Para `--source` la lista es
 obligatoria, sin espacios, elementos vacíos ni repetidos, y acepta cualquier
-subconjunto ordenado de `postgres,http,cache`.
+subconjunto ordenado de `postgres,http,cache,local`.
 
 Basta ejecutar el comando desde cualquier directorio del módulo. Se
 reutilizan `runGo` y la consulta `go env GOMOD` de `readModule`.
@@ -311,6 +311,10 @@ selecciona caché se emiten `stock_cache.go`, `stock_cache_entry.go` y
 repetir los nombres privados del mapper dentro del paquete. Las fuentes
 arrancan sin drivers ni clientes. El autor añade el acceso real y, si hay
 escrituras HTTP, su `…Request`.
+
+La fuente `local` usa `stock_local.go`, `stock_local_row.go` y
+`stock_local_mapper.go`, con `StockLocalDataSource` y `stockLocalRow`
+para datos en el proceso.
 
 **`netman new controller orders Orders`** escribe
 `api/orders_controller.go`, `api/orders_dto.go` y `api/orders_mapper.go`.
@@ -647,7 +651,7 @@ que antes era único, como ya ocurre bajo el conteo de v0.7.0
 (`newman v0.7.0 internal/codegen/names.go:26`). Publicar newman
 **v0.8.0** antes de subir la dependencia en netman.
 
-## 6. README, guía y paso 14
+## 6. README, guía y tutorial
 
 - README. Actualizar «Empezar», «newman.yaml», «CLI» y «Diagnósticos».
   Mostrar que `new feature` crea el esqueleto y que las piezas activan
@@ -662,25 +666,21 @@ que antes era único, como ya ocurre bajo el conteo de v0.7.0
   uso, ejemplos de mappers y un cruce permitido entre features. Actualizar
   las referencias de CLI, agentes y diagnósticos. Regenerar el catálogo
   con `npm run diagnostics` (`site/package.json:14`).
-- Tutorial. Agregar `site/src/content/docs/tutorial/14-estructura.mdx`
-  y el módulo ejecutable `site/tutorial/14-estructura/`. Partir del
-  paso 13 y conservar sus rutas observables mientras se mueven tareas a
-  `internal/tasks`. Mostrar cómo acotar las reglas anteriores, agregar
-  otra feature con `netman new`, completar una pieza y ejecutar
-  `-check`. Mostrar un aviso de imports como ejercicio, con el código
-  de la app final limpio. El paso 14 mueve la composición a `cmd/server`.
-  La grabadora hoy compila `.` (`site/scripts/record.mjs:97`);
-  añadir a su especificación un paquete de arranque opcional con valor
-  `./cmd/server` en el paso 14 y valor predeterminado `.`. Registrar
-  el paso en el índice, `PASOS.md` y la lista que alimenta la barra
-  lateral (`site/astro.config.mjs:48`). Versionar sus generados y
-  grabaciones. Ejecutar la verificación de tutorial, que comprueba
-  grabaciones cuando hay Node (`site/scripts/verify-tutorial.sh:70`).
+- Tutorial. Las 13 apps usan la estructura por features desde el paso 1,
+  que reproduce `netman init`. El paso 2 reemplaza `internal/hello` por
+  `internal/tasks` con la capa HTTP. El paso 7 introduce dominio, casos
+  de uso, repositorio y fuente `local`. Los pasos 8 y 9 introducen
+  guards y middlewares en `internal/tasks/api`. La composición vive en
+  `cmd/server` en todos los pasos y la grabadora compila ese paquete.
+  Cada módulo conserva
+  sus peticiones y respuestas grabadas. `site/tutorial/PASOS.md`
+  describe qué archivos añade cada lección. La verificación ejecuta
+  los checks de Go y comprueba las grabaciones con Node.
 - Agentes. El archivo publicado en el template enseña cuándo usar cada
   subcomando, cómo terminar sus stubs y cómo probar casos de uso con
   repositorios falsos, fuentes por integración y controllers con el
-  cliente HTTP de netman. Los pasos anteriores del tutorial mantienen
-  las instrucciones que correspondan a su organización.
+  cliente HTTP de netman. Los 13 pasos del tutorial incluyen
+  el mismo `AGENTS.md` de `netman init`.
 
 ## 7. Plan de implementación y publicaciones
 
@@ -696,7 +696,7 @@ anotan en «Sin publicar». La estructura y `netman new` salen en
 | 3. netman, avisos | Generación, `dev` y `-check` emiten NT401 y NT402 con la señal acordada. Los avisos solos dejan código 0 | Fixtures, `TestEveryCodeHasFixture`, README, generación, `dev`, `-check` en texto y JSON, señal ausente, tags y patrones parciales | Sin tag, entra en netman v0.6.0 |
 | 4. netman, `new` | `new feature` solo crea los cinco paquetes. Las piezas activan las reglas que faltan y generan con `main` en raíz o en otro paquete | Ayuda, nombres, YAML con comentarios y solapamientos, plan sin escrituras, colisiones, dos entradas, esqueleto sin invocar generadores, reglas activas de las piezas sin NM603, limpieza y restauración exacta del YAML ante fallo de generación, error de E/S de `Apply` y fixture integrado por comando | Sin tag, entra en netman v0.6.0 |
 | 5. netman, `init` | Una aplicación nueva trae el saludo por capas, conserva la respuesta y genera sin avisos | `TestInit`, `TestAgentsExamples`, pruebas del README, `TestRun`, `go generate ./...` y `go tool netman -check ./...` desde un módulo recién creado | Sin tag, entra en netman v0.6.0 |
-| 6. netman, guía y tutorial | La página «Estructura» y el paso 14 reproducen los comandos y los archivos de la versión | `npm run diagnostics`, `npm run verify`, build del sitio y revisión de las grabaciones y enlaces | Sin tag, entra en netman v0.6.0 |
+| 6. netman, guía y tutorial | La página «Estructura» y las 13 apps del tutorial reproducen los comandos y los archivos de la versión | `npm run diagnostics`, `npm run verify`, build del sitio y revisión de las grabaciones y enlaces | Sin tag, entra en netman v0.6.0 |
 | 7. netman, release | CHANGELOG con fecha, notas de actualización y tag sobre `main` con los tramos fusionados | `gofmt -l .`, `go vet ./...`, `go test ./...`, verificación del tutorial y smoke test de `init` y `new` con los módulos etiquetados | netman v0.6.0 |
 
 Para validar el tramo 2 antes del tag se puede usar un `replace`
