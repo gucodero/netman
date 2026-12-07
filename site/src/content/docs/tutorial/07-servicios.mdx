@@ -1,8 +1,8 @@
 ---
-title: 'Services, repositories e inyección'
-description: 'Separa el controller, las reglas y los datos en TasksService y TasksRepository, y deja que newman los conecte.'
+title: 'Capas, repositorios y casos de uso'
+description: 'Separa el controller, los casos de uso y la persistencia de las tareas con newman.'
 sidebar:
-  label: '7. Services, repositories e inyección'
+  label: '7. Capas, repositorios y casos de uso'
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
@@ -18,30 +18,29 @@ import Checkpoint from '../../../components/Checkpoint.astro';
 
 Tu `TasksController` hace de todo: lee la petición, decide las reglas (la
 prioridad por defecto, el título único, qué se puede borrar) y guarda las
-tareas en un mapa. En este paso lo separas en tres piezas, cada una con un
-trabajo, y dejas que newman las conecte. La API no cambia: responde
+tareas en un mapa. En este paso separas esas responsabilidades por capas y dejas que newman conecte las piezas. La API no cambia: responde
 exactamente igual.
 
 En este paso vas a:
 
-- Crear un repository, `TasksRepository`, que guarda los datos, y un
-  service, `TasksService`, con las reglas.
+- Crear un repositorio con una fuente local y un caso de uso por escritura.
 - Declarar las dependencias de cada pieza con campos, y excluir con
   `newman:"-"` los que no lo son.
-- Activar las reglas `*Service` y `*Repository` de `newman.yaml`.
+- Incorporar las reglas `*UseCase`, `*Repository` y `*DataSource` de `newman.yaml`.
 - Entender `lifetime: auto`: cuándo un módulo es singleton y cuándo hay uno
   por petición.
 
 ## Módulos e inyección
 
-En netman, controllers, services, repositories, guards y middlewares son
+Los controllers, casos de uso, repositorios, guards y middlewares pueden ser
 **módulos de newman**: structs normales que newman construye y conecta. Dos
 cosas hacen de un struct un módulo:
 
 - **El sufijo de su nombre y una regla de `newman.yaml`.** La regla
-  `structs: "*Service"` registra cada tipo cuyo nombre termina en `Service`.
-- **Sus campos son sus dependencias.** Un campo `repo *TasksRepository` dice
-  «este módulo necesita un `*TasksRepository`», y newman se lo pasa. Se
+  `structs: "*UseCase"` registra los tipos que terminan en `UseCase` en
+  los paquetes de esa capa.
+- **Sus campos son sus dependencias.** Un campo `tasks domain.TaskRepository`
+  pide el repositorio que newman conecta con `//newman:bind`. Se
   buscan por tipo, no por nombre. Un campo que no es una dependencia se
   marca con `newman:"-"`.
 
@@ -49,31 +48,27 @@ newman lo resuelve al generar: escribe un constructor por módulo y el
 contenedor que los llama en orden, sin reflection. Si falta una pieza o hay
 un ciclo, lo sabes al generar, no al servir la primera petición.
 
-Las tres piezas quedan así:
+Las escrituras recorren estas capas:
 
 ```text
-TasksController  →  TasksService  →  TasksRepository
-(HTTP: lee In)      (las reglas)      (los datos)
+TasksController → caso de uso → TaskRepository → TaskLocalDataSource
 ```
 
-### `lifetime: auto`: singleton o uno por petición
+### `lifetime: auto`: singleton o una instancia por petición
 
-Las reglas de `newman.yaml` que escribió `netman init` dicen
-`lifetime: auto`. Con ella, newman decide la vida de cada módulo:
+En este paso el controller, los casos de uso y el repositorio usan
+`lifetime: auto`. Newman decide su alcance por sus dependencias:
 
 | Vida | Cuándo | Qué significa |
 |---|---|---|
 | singleton | el módulo no depende de nada de la petición | una sola instancia para toda la app, compartida por todas las peticiones |
 | scoped | depende de algo por petición, como el `*http.Request` que trae cada petición a su scope | una instancia por petición, dentro de su scope |
 
-En este paso los tres módulos son singletons: ninguno depende de la petición.
-Por eso el repositorio puede guardar las tareas en un mapa y todas las
-peticiones lo ven: es el mismo repositorio. Y por eso necesita un mutex.
+En este paso los módulos son singletons. La fuente local comparte el mapa
+entre peticiones y lo protege con un mutex.
 
-La vida se contagia hacia arriba. Si `TasksService` tuviera un campo
-`req *http.Request`, newman lo haría scoped, y también a `TasksController`,
-que depende de él; `TasksRepository` seguiría siendo singleton. Más detalles
-en la guía [Módulos e inyección](/netman/guias/modulos/).
+El alcance se propaga a quienes dependen del módulo. Los límites de cada
+capa están en [Estructura](/netman/guias/estructura/).
 
 <StepFiles step="07-servicios" />
 
@@ -81,53 +76,88 @@ en la guía [Módulos e inyección](/netman/guias/modulos/).
 
 <Steps>
 
-1. **Activa las reglas.** En `newman.yaml`, descomenta las reglas `*Service` y
-   `*Repository`:
+1. **Prepara el repositorio y los casos de uso.** Corre los comandos desde
+   la raíz de la app:
+
+   <Terminal
+     commands={[
+       'go tool netman new repository --source local tasks Task',
+       'go tool netman new usecase tasks CreateTask',
+       'go tool netman new usecase tasks UpdateTask',
+       'go tool netman new usecase tasks DeleteTask',
+     ]}
+     output={`netman: created internal/tasks/data/datasource/task_local.go
+netman: created internal/tasks/data/datasource/task_local_mapper.go
+netman: created internal/tasks/data/datasource/task_local_row.go
+netman: created internal/tasks/data/task_repository.go
+netman: created internal/tasks/domain/errors.go
+netman: created internal/tasks/domain/task.go
+netman: created internal/tasks/domain/task_repository.go
+netman: updated newman.yaml
+netman: generated the code (3 files changed)
+netman: created internal/tasks/usecase/create_task.go
+netman: updated newman.yaml
+netman: generated the code (2 files changed)
+netman: created internal/tasks/usecase/update_task.go
+netman: generated the code (2 files changed)
+netman: created internal/tasks/usecase/delete_task.go
+netman: generated the code (2 files changed)`}
+   />
+
+   El repositorio activa las reglas `*Repository` y `*DataSource`. El
+   primer caso de uso activa `*UseCase`.
 
    <TutorialDiff step="07-servicios" file="newman.yaml" />
 
-   `netman init` las dejó comentadas porque una regla que no coincide con
-   ningún tipo es un aviso (NM603). Ahora vas a tener un tipo de cada clase.
+2. **Define el dominio.** `Task` concentra la regla de borrado para que
+   se aplique al usar esa entidad desde cualquier entrada. El contrato
+   del repositorio expresa las operaciones en términos de tareas. Los
+   errores del dominio describen qué ocurrió y la API decide el status.
 
-2. **Crea el repository.** Crea `tasks/repository.go`. El mapa, el contador y
-   las tareas de ejemplo salen del controller y vienen aquí:
+   <TutorialCode step="07-servicios" file="internal/tasks/domain/task.go" />
 
-   <TutorialCode step="07-servicios" file="tasks/repository.go" mark={['14-18', '26-38']} />
+   <TutorialCode step="07-servicios" file="internal/tasks/domain/task_repository.go" />
 
-   - `TasksRepository` no tiene dependencias. Sus tres campos son su estado,
-     no módulos que newman deba buscar, y `newman:"-"` se lo dice.
-   - `Init()` corre una vez, justo después de que newman crea el
-     repositorio: es donde quedan las tareas de ejemplo.
-   - `List`, `Find`, `Insert`, `Save` y `Remove` toman el mutex: el
-     repositorio es singleton y lo usan peticiones a la vez.
-   - `errTitleTaken` y la comprobación del título se mudan aquí, como el
-     índice único de una base de datos. `Insert` asigna el id.
+   <TutorialCode step="07-servicios" file="internal/tasks/domain/errors.go" />
 
-3. **Crea el service.** Crea `tasks/service.go`, con las reglas que tenía el
-   controller:
+3. **Completa el repositorio y su fuente local.** El repositorio implementa
+   el contrato y `//newman:bind` conecta esa implementación con quienes
+   piden la interfaz. La fuente local singleton guarda las filas, protege
+   el mapa con un mutex y carga las tres tareas de ejemplo en `Init`.
+   Su mapper convierte las filas privadas a entidades y viceversa.
 
-   <TutorialCode step="07-servicios" file="tasks/service.go" mark={['15-17', '101-120']} />
+   <TutorialCode step="07-servicios" file="internal/tasks/data/task_repository.go" />
 
-   - `repo *TasksRepository` es la dependencia del service. El campo no es
-     exportado y no lleva tag: newman lo llena por su tipo.
-   - `Create` pone la prioridad por defecto, `Delete` solo borra una tarea
-     completada, y `Update` cambia los campos que vinieron.
-   - `saveError` y `taskNotDone`, del paso anterior, se mudan aquí sin
-     cambios: el service traduce los errores del repositorio a los de
-     netman.
+   <TutorialCode step="07-servicios" file="internal/tasks/data/datasource/task_local.go" mark="{13-27}" />
 
-4. **Adelgaza el controller.** En `tasks/tasks.go`, el controller deja el
-   mapa, el mutex e `Init`, y depende del service:
+   <TutorialCode step="07-servicios" file="internal/tasks/data/datasource/task_local_row.go" />
 
-   <TutorialDiff step="07-servicios" file="tasks/tasks.go" context={1} />
+   <TutorialCode step="07-servicios" file="internal/tasks/data/datasource/task_local_mapper.go" />
 
-   - `tasks *TasksService` es su única dependencia.
-   - Cada handler es una línea: pasa lo que leyó de `In` al service.
-   - Los tipos `In`, sus tags y las directivas no cambian: la API es la
-     misma.
+4. **Completa los casos de uso.** Cada uno recibe su propio input y pide el
+   repositorio del dominio. Crear asigna la prioridad por defecto.
+   Actualizar carga la tarea y aplica los campos presentes. Borrar carga la
+   tarea, comprueba `CheckDeletion` y llama a `Remove`.
 
-5. **Deja las pruebas como están.** `main_test.go` no cambia. Que siga
-   pasando sin tocarlo es la prueba de que la API responde igual.
+   <TutorialCode step="07-servicios" file="internal/tasks/usecase/create_task.go" />
+
+   <TutorialCode step="07-servicios" file="internal/tasks/usecase/update_task.go" />
+
+   <TutorialCode step="07-servicios" file="internal/tasks/usecase/delete_task.go" />
+
+5. **Conecta el controller.** Para las lecturas basta el contrato del
+   repositorio. Para las escrituras llama a los casos de uso. El mapper de
+   la API transforma los DTO en inputs y las entidades en respuestas.
+   La traducción a problemas HTTP también queda en `api`.
+
+   <TutorialCode step="07-servicios" file="internal/tasks/api/tasks_mapper.go" />
+
+   <TutorialDiff step="07-servicios" file="internal/tasks/api/problems.go" />
+
+   <TutorialDiff step="07-servicios" file="internal/tasks/api/tasks_controller.go" context={1} />
+
+6. **Comprueba el contrato HTTP.** Ejecuta las pruebas de
+   `cmd/server/main_test.go` para comprobar que la API responde igual.
 
 </Steps>
 
@@ -136,14 +166,17 @@ en la guía [Módulos e inyección](/netman/guias/modulos/).
 <Terminal
   commands="go generate ./..."
   output={`netman: written newman_gen.go
-netman: written tasks/newman_structs_gen.go
+netman: written ./internal/tasks/api/newman_structs_gen.go
+netman: written ./internal/tasks/data/datasource/newman_structs_gen.go
+netman: written ./internal/tasks/usecase/newman_structs_gen.go
 netman: written openapi.json`}
 />
 
-- **`tasks/newman_structs_gen.go`** tiene un constructor por módulo, con sus
-  dependencias como parámetros. El del repositorio llama a `Init`:
+- **`internal/tasks/api/newman_structs_gen.go`** tiene un constructor por módulo, con sus
+  dependencias como parámetros. El del controller recibe el repositorio
+  y los tres casos de uso:
 
-  <TutorialCode step="07-servicios" file="tasks/newman_structs_gen.go" mark={[7, 13, 15, 21]} />
+  <TutorialCode step="07-servicios" file="internal/tasks/api/newman_structs_gen.go" mark="{12-13}" />
 
 - **`newman_gen.go`** es el contenedor: sabe en qué orden llamar a esos
   constructores y guarda los singletons.
@@ -151,9 +184,9 @@ netman: written openapi.json`}
   repartido en otras líneas.
 
 `netman_gen.go` no cambia: las rutas siguen pidiendo un `TasksController` al
-contenedor, como antes. Cómo se construye es cosa de newman.
+contenedor. Cómo se construye es cosa de newman.
 
-<Terminal commands="go test ./..." />
+<Terminal commands="go test ./..." output="ok   example.com/tareas/cmd/server 0.344s" />
 
 ## Pruébalo
 
@@ -162,68 +195,38 @@ contenedor, como antes. Cómo se construye es cosa de newman.
 Las respuestas son las mismas que en el paso anterior. Lo que cambió es por
 dónde pasan:
 
-- **Listar:** controller → service (filtra) → repository (todas las tareas).
-- **Crear:** el service pone la prioridad `normal` y el repository asigna el
-  id 4.
-- **Crear otra con el mismo título:** el repository devuelve `errTitleTaken`
-  y el service lo traduce a un 409 con `saveError`.
-- **Borrar una tarea pendiente:** la regla vive ahora en el service.
-- **Una tarea:** la tarea 4 sigue ahí, porque el repositorio es singleton.
+- **Listar:** el controller lee del repositorio y aplica los filtros.
+- **Crear:** el caso de uso pone la prioridad `normal` y la fuente local
+  asigna el id 4.
+- **Crear otra con el mismo título:** la API traduce `TitleTakenError` a un 409.
+- **Borrar una tarea pendiente:** el dominio decide si se puede borrar y la API
+  traduce el error al problema con tipo propio.
+- **Una tarea:** la tarea 4 sigue disponible en la fuente local singleton.
 
 <Checkpoint command="go test ./...">
 - `go generate ./...` termina sin errores ni avisos.
-- `tasks/newman_structs_gen.go` tiene `NewTasksController`, `NewTasksService` y `NewTasksRepository`.
-- `curl localhost:8080/tasks` devuelve las tareas 2 y 3, como antes.
-- Las pruebas pasan sin haber cambiado `main_test.go`.
+- `NewTasksController` recibe el repositorio y los tres casos de uso.
+- `curl localhost:8080/tasks` devuelve las tareas 2 y 3.
+- Las pruebas pasan con el mismo `cmd/server/main_test.go`.
 </Checkpoint>
 
 ## Errores frecuentes
 
-### Un tipo sin su regla, o un campo que no es dependencia
+- Si falta la regla de un módulo que el controller necesita, newman informa
+  NM401. Si agregas una regla que todavía no cubre ningún tipo, informa NM603.
+- Si falta `newman:"-"` en un campo de estado como el mutex de la fuente,
+  newman intenta resolverlo como dependencia y también informa NM401.
+- Si el repositorio acaba dependiendo de un caso de uso que a su vez lo
+  necesita, newman muestra el ciclo completo con NM405.
+- Si `api` importa `data`, netman avisa con
+  [NT401](/netman/referencia/diagnosticos/#nt401). El controller usa
+  `domain.TaskRepository` y newman inyecta su implementación.
+- Los tags JSON van en los DTOs. Agregar `json:"id"` a `domain.Task.ID`
+  emite [NT402](/netman/referencia/diagnosticos/#nt402).
 
-Si `TasksService` no tiene su regla en `newman.yaml`, newman no lo conoce, y
-el controller que lo pide no lo encuentra:
-
-```text
-tasks/tasks.go:19:2: newman: no provider for *tasks.TasksService, required by parameter tasks of tasks.NewTasksController (NM401)
-	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns *tasks.TasksService, or make it a module with a rule of newman.yaml
-```
-
-Descomenta la regla `*Service`. El mismo error sale si a un campo de estado le
-falta `newman:"-"`: newman lo toma por una dependencia y la busca. Sin el tag
-en el `mu` del repositorio:
-
-```text
-tasks/repository.go:15:2: newman: no provider for sync.Mutex, required by parameter mu of tasks.NewTasksRepository (NM401)
-	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns sync.Mutex, or make it a module with a rule of newman.yaml
-```
-
-### Una regla sin tipos
-
-Si descomentas una regla antes de tener un tipo de su clase, newman lo avisa y
-genera igual. Con la regla `*Guard` descomentada en este paso:
-
-```text
-newman.yaml:12:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
-```
-
-Es un aviso, no un error: déjala comentada hasta el paso de
-[guards](/netman/tutorial/08-guards/).
-
-### Una dependencia circular
-
-Si el repositorio pidiera el service (un campo `svc *TasksService`), ninguno
-de los dos se podría construir primero:
-
-```text
-tasks/service.go:15:6: newman: circular dependency detected (NM405)
-	   *tasks.TasksService (tasks.NewTasksService, singleton)
-	-> *tasks.TasksRepository (tasks.NewTasksRepository, singleton)
-	-> *tasks.TasksService (tasks.NewTasksService, singleton)
-```
-
-El mensaje muestra el ciclo entero. Las dependencias van en una sola
-dirección: controller → service → repository.
+  ```text
+  internal/tasks/domain/task.go:5:17: netman: warning: domain field declares a json tag; move it to an api or datasource type (NT402)
+  ```
 
 <Aside type="note">
   Los códigos `NMxxx` son de newman. netman los muestra en la misma lista que
@@ -233,22 +236,22 @@ dirección: controller → service → repository.
 ## Repaso
 
 <Quiz
-  question="Con `lifetime: auto`, ¿qué vida tiene `TasksService` en este paso?"
+  question="Con `lifetime: auto`, ¿qué vida tiene `CreateTaskUseCase` en este paso?"
   options={[
-    'Uno por petición, como todos los services',
+    'Uno por petición, como todos los casos de uso',
     'Singleton, porque no depende de nada de la petición',
     'Uno nuevo cada vez que el controller lo usa',
   ]}
   answer={1}
-  explanation="Con `lifetime: auto`, un módulo es **singleton** salvo que dependa de algo por petición, como el `*http.Request` que trae cada petición. `TasksService` solo depende de `TasksRepository`, que tampoco: los tres son singletons."
+  explanation="Con `lifetime: auto`, un módulo es **singleton** salvo que dependa de algo por petición, como el `*http.Request` que trae cada petición. `CreateTaskUseCase` solo depende del repositorio, que tampoco depende de la petición."
 />
 
 <Quiz
-  question={'¿Para qué sirve `newman:"-"` en los campos de `TasksRepository`?'}
+  question={'¿Para qué sirve `newman:"-"` en los campos de `TaskLocalDataSource`?'}
   options={[
     'Para que el campo no salga en el JSON',
     'Para que newman no tome el campo por una dependencia',
-    'Para que el campo sea uno por petición',
+    'Para que el campo sea una instancia por petición',
   ]}
   answer={1}
   explanation={'Cada campo de un módulo es una dependencia que newman busca por su tipo. `newman:"-"` marca el estado propio del módulo (el mutex, el mapa): sin él, newman buscaría un `sync.Mutex` y fallaría con NM401.'}
@@ -256,14 +259,14 @@ dirección: controller → service → repository.
 
 ## Resumen
 
-- Controller (HTTP), service (reglas) y repository (datos) son módulos de
+- Controller, casos de uso, repositorio y fuente local son módulos de
   newman: el sufijo del nombre y su regla de `newman.yaml` los registran.
 - Cada campo de un módulo es una dependencia, por tipo; `newman:"-"` marca los
   que no lo son.
 - newman escribe los constructores (`newman_structs_gen.go`) y el contenedor
   (`newman_gen.go`) al generar; un `Init()` corre después de construir.
 - Con `lifetime: auto`, un módulo es singleton salvo que dependa de algo de la
-  petición; entonces hay uno por petición.
+  petición; entonces hay una instancia por petición.
 - Un módulo sin regla es NM401, una regla sin tipos es el aviso NM603, y un
   ciclo es NM405.
 

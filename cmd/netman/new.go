@@ -11,7 +11,7 @@ import (
 
 const newUsage = `usage: netman new feature [-dry-run] <feature>
        netman new usecase [-dry-run] <feature> <Name>
-       netman new repository [-dry-run] --source postgres,http,cache <feature> <Name>
+       netman new repository [-dry-run] --source postgres,http,cache,local <feature> <Name>
        netman new controller [-dry-run] <feature> <Name>
 
 Create a feature skeleton or add a piece and regenerate the application.
@@ -39,7 +39,7 @@ func runNew(cwd string, args []string, stdout, stderr io.Writer) int {
 	dryRun := fs.Bool("dry-run", false, "print the plan without writing files")
 	var source *string
 	if kind == "repository" {
-		source = fs.String("source", "", "ordered comma-separated list of postgres,http,cache")
+		source = fs.String("source", "", "ordered comma-separated list of postgres,http,cache,local")
 	}
 	if status, done := parse(fs, args[1:]); done {
 		return status

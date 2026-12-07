@@ -21,7 +21,7 @@ que sale de tu propio controller.
 
 **En este paso vas a:**
 
-- reemplazar el ejemplo `hello` por un paquete `tasks`;
+- crear la feature `tasks`;
 - escribir un controller con su primera ruta;
 - guardar las tareas en memoria, en un controller singleton;
 - probar la ruta con el cliente generado.
@@ -36,7 +36,7 @@ inyecta, salvo los que marcas con `newman:"-"`.
 
 Una **ruta** es un método del controller con una directiva en su comentario,
 como `//netman:get /tasks`. No hay un archivo de rutas ni un `@Module`: el
-paquete es el módulo, y la ruta va junto a su handler. Más en
+struct es el módulo y la ruta se declara junto a su handler. Más en
 [Módulos](/netman/guias/modulos/) y [Directivas](/netman/guias/directivas/).
 
 ## Escribe el controller
@@ -45,36 +45,52 @@ paquete es el módulo, y la ruta va junto a su handler. Más en
 
 <Steps>
 
-1. **Borra el paquete `hello`.** Era el ejemplo de `netman init`. Bórralo
-   entero, con sus archivos generados:
+1. **Crea la feature y su controller.** Desde la raíz de la app, ejecuta:
 
-   <Terminal commands="rm -r hello" />
+   <Terminal commands={['go tool netman new feature tasks', 'go tool netman new controller tasks Tasks']}
+     output={`netman: created internal/tasks/api/doc.go
+netman: created internal/tasks/data/datasource/doc.go
+netman: created internal/tasks/data/doc.go
+netman: created internal/tasks/domain/doc.go
+netman: created internal/tasks/usecase/doc.go
+netman: created internal/tasks/api/problems.go
+netman: created internal/tasks/api/tasks_controller.go
+netman: created internal/tasks/api/tasks_dto.go
+netman: created internal/tasks/api/tasks_mapper.go
+netman: created internal/tasks/domain/errors.go
+netman: generated the code (5 files changed)`}
+   />
 
-   `main_test.go` todavía importa `hello`: lo reescribes en el subpaso 3.
+   Conserva los cinco `doc.go` de la feature y traduce sus comentarios.
+   El controller devuelve DTOs directamente. Retira del esqueleto
+   `internal/tasks/api/tasks_mapper.go`, `internal/tasks/api/problems.go`
+   e `internal/tasks/domain/errors.go`.
 
-2. **Crea `tasks/tasks.go`.** Es un archivo nuevo, en un directorio nuevo,
-   `tasks/`:
+2. **Completa el DTO y el controller.** Escribe los campos de `Task` en
+   `internal/tasks/api/tasks_dto.go` y la ruta en el controller.
 
-   <TutorialCode step="02-controller" file="tasks/tasks.go" mark={[12, 23, 31, 47, 48]} ins={['newman:"-"']} />
+   <TutorialCode step="02-controller" file="internal/tasks/api/tasks_dto.go" />
+
+   <TutorialCode step="02-controller" file="internal/tasks/api/tasks_controller.go" ins={['newman:"-"']} />
 
    Recórrelo por partes:
 
-   - **`Task` (línea 12)** es el recurso de la API. Sus tags `json` dan los
+   - **`Task`** es el recurso de la API. Sus tags `json` dan los
      nombres de los campos en la respuesta; con `omitempty`, una tarea sin
      etiquetas no lleva `tags`.
-   - **`TasksController` (línea 23)** es un módulo por su sufijo. No tiene
-     dependencias todavía: sus tres campos llevan `newman:"-"`, que le dice a
+   - **`TasksController`** es un módulo por su sufijo. No tiene
+     dependencias todavía: sus dos campos llevan `newman:"-"`, que le dice a
      newman que no son dependencias y que no los toque.
    - **Es singleton.** Con `lifetime: auto` y sin nada que dependa de la
      petición, newman crea un solo `TasksController` para toda la app. Por eso
      el mapa `tasks` vive entre peticiones, y por eso lo protege un mutex:
      varias peticiones pueden llegar a la vez.
-   - **`Init` (línea 31)** corre una vez, después de que newman crea el
+   - **`Init`** corre una vez, después de que newman crea el
      controller. Aquí deja las tres tareas de ejemplo, con los ids 1, 2 y 3.
-   - **`//netman:get /tasks` (línea 47)** es la ruta: el verbo y un patrón de
+   - **`//netman:get /tasks`** es la ruta: el verbo y un patrón de
      `net/http`. Va en el comentario del método, en su propia línea, sin nada
      detrás.
-   - **`List` (línea 48)** es el handler. Todo handler es un método exportado
+   - **`List`** es el handler. Todo handler es un método exportado
      con receptor puntero y la firma `(ctx context.Context, in In) (Out, error)`.
    - **`in struct{}`**: `In` es lo que la ruta lee de la petición. Esta no lee
      nada, así que es `struct{}`.
@@ -86,11 +102,19 @@ paquete es el módulo, y la ruta va junto a su handler. Más en
 3. **Reescribe `main_test.go`.** La prueba de `hello` deja paso a una de las
    tareas:
 
-   <TutorialDiff step="02-controller" file="main_test.go" />
+   <TutorialDiff step="02-controller" file="cmd/server/main_test.go" />
 
    El cliente generado tiene un método por ruta, con el nombre del controller
    y el del método: `TasksControllerList`. Recibe el `In` de la ruta (aquí,
    `struct{}{}`) y devuelve su `Out`, un `[]Task`.
+
+4. **Retira el saludo de ejemplo.** Borra `internal/hello` y deja en
+   `newman.yaml` solo la regla `*Controller`. Las otras tres reglas cubrían
+   las capas del saludo.
+
+   <Terminal commands="rm -r internal/hello" />
+
+   <TutorialDiff step="02-controller" file="newman.yaml" />
 
 </Steps>
 
@@ -101,7 +125,7 @@ La ruta no existe hasta que generas. Desde la raíz del proyecto:
 <Terminal
   commands="go generate ./..."
   output={`netman: written newman_gen.go
-netman: written tasks/newman_structs_gen.go
+netman: written ./internal/tasks/api/newman_structs_gen.go
 netman: written netman_gen.go
 netman: written openapi.json
 netman: written netman_gen_test.go`}
@@ -111,13 +135,13 @@ Si tienes `netman dev` corriendo, no hace falta: genera y reinicia solo al
 ver el cambio.
 
 newman escribió el constructor del controller en
-`tasks/newman_structs_gen.go`. Fíjate en que llama a `Init`:
+`internal/tasks/api/newman_structs_gen.go`. Fíjate en que llama a `Init`:
 
-<TutorialCode step="02-controller" file="tasks/newman_structs_gen.go" mark={[9]} />
+<TutorialCode step="02-controller" file="internal/tasks/api/newman_structs_gen.go" mark={[9]} />
 
 Y netman registró la ruta en `netman_gen.go`, con su función:
 
-<TutorialCode step="02-controller" file="netman_gen.go" collapse="1-72" mark={[77, 94, 95, 99]} />
+<TutorialCode step="02-controller" file="cmd/server/netman_gen.go" collapse="1-72" mark={[77, 94, 95, 99]} />
 
 - **Línea 77**: `GET /tasks` en el router de `net/http`.
 - **Línea 94**: el `In` de la ruta, que aquí no se llena con nada.
@@ -129,8 +153,7 @@ Ordena `go.mod` y corre las pruebas:
 
 <Terminal
   commands={['go mod tidy', 'go test ./...']}
-  output={`ok  \texample.com/tareas\t0.252s
-?   \texample.com/tareas/tasks\t[no test files]`}
+  output={`ok  	example.com/tareas/cmd/server	0.314s`}
 />
 
 `go mod tidy` pasa tagman a `// indirect`: ya no hay tags `validate` en tu
@@ -149,7 +172,7 @@ código, así que solo lo usa netman. Vuelve a ser directo en el
   `GET /hello/world` es el 404 en texto plano del router.
 
 <Checkpoint command="go test ./...">
-- El directorio `hello/` ya no existe y tienes `tasks/tasks.go`.
+- El directorio `internal/hello/` ya no existe y tienes `internal/tasks/api/tasks_controller.go`.
 - `go generate ./...` termina sin errores.
 - `curl localhost:8080/tasks` responde las tres tareas de ejemplo.
 </Checkpoint>
@@ -163,12 +186,12 @@ Cada campo de un módulo es una dependencia, salvo los que llevan
 `sync.Mutex`, y no lo encuentra:
 
 ```txt
-tasks/tasks.go:24:2: newman: no provider for sync.Mutex, required by parameter mu of tasks.NewTasksController (NM401)
+internal/tasks/api/tasks_controller.go:14:2: newman: no provider for sync.Mutex, required by parameter mu of api.NewTasksController (NM401)
 	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns sync.Mutex, or make it a module with a rule of newman.yaml
 ```
 
 Ponle `newman:"-"` a los campos que el controller maneja él mismo. Las
-dependencias de verdad (un service, un repository) las verás en el
+dependencias de verdad (un caso de uso, un repositorio) las verás en el
 [paso 7](/netman/tutorial/07-servicios/).
 
 ### Un handler con otra firma
@@ -177,7 +200,7 @@ netman acepta una sola forma de handler. Con
 `List(ctx context.Context) ([]Task, error)`, sin `In`:
 
 ```txt
-tasks/tasks.go:48:27: netman: handler List must take (ctx context.Context, in In) (NT104)
+internal/tasks/api/tasks_controller.go:35:27: netman: handler List must take (ctx context.Context, in In) (NT104)
 	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
 ```
 

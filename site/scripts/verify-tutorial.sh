@@ -58,6 +58,7 @@ for step in "${steps[@]}"; do
 	echo "    netman -check ./..."
 	out="$(go run github.com/gucodero/netman/cmd/netman -check ./... 2>&1)" ||
 		fail "$step" "hay archivos generados desactualizados o errores del generador (corre go generate ./... en el paso)" "$out"
+	[[ "$out" != *": warning:"* ]] || fail "$step" "netman -check emitió avisos" "$out"
 
 	echo "    go vet ./..."
 	out="$(go vet ./... 2>&1)" || fail "$step" "go vet ./..." "$out"
@@ -74,7 +75,7 @@ fi
 if command -v node >/dev/null 2>&1; then
 	echo "==> grabaciones"
 	out="$("${check[@]}" 2>&1)" ||
-		fail "grabaciones" "alguna grabación no está al día (corre node site/scripts/record.mjs)" "$out"
+		fail "grabaciones" "falló la comprobación de grabaciones" "$out"
 else
 	echo "verify-tutorial: AVISO: no hay node; no reviso las grabaciones" >&2
 fi

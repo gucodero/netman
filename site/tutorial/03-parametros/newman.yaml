@@ -2,14 +2,5 @@
 version: 1
 rules:
   - structs: "*Controller"
+    packages: "example.com/tareas/internal/*/api"
     lifetime: auto
-  # The rules of the other kinds of module. Uncomment each one with the first
-  # type of its kind: a rule that matches no type is a warning (NM603).
-  # - structs: "*Service"
-  #   lifetime: auto
-  # - structs: "*Repository"
-  #   lifetime: auto
-  # - structs: "*Guard"
-  #   lifetime: auto
-  # - structs: "*Middleware"
-  #   lifetime: auto

@@ -56,6 +56,35 @@ actual o, con `-dir`, en otro, que puede no existir:
   los colapse en los pull requests.
 - `AGENTS.md`, con el árbol, los comandos y las reglas para un agente.
 
+```text
+app/
+├── .gitattributes
+├── AGENTS.md
+├── go.mod
+├── go.sum
+├── newman.yaml
+├── cmd/server/
+│   ├── main.go
+│   ├── main_test.go
+│   ├── netman_gen.go
+│   ├── netman_gen_test.go
+│   ├── netman_scope_gen.go
+│   ├── newman_gen.go
+│   └── openapi.json
+└── internal/hello/
+    ├── api/
+    ├── domain/
+    ├── usecase/
+    └── data/
+        └── datasource/
+```
+
+Cada capa contiene sus fuentes. Newman escribe los constructores en
+`newman_structs_gen.go` junto a los tipos que registra. Tagman escribe
+`tagman_gen.go` en `api`, donde están los DTO con tags `validate`.
+La guía [Estructura](https://gucodero.github.io/netman/guias/estructura/)
+explica qué va en cada paquete, sus límites y cómo añadir features.
+
 Desde la raíz, ejecuta `go generate ./...`, `go test ./...`,
 `go vet ./...` y `go tool netman -check ./...`. Para arrancar sin recarga,
 usa `go run ./cmd/server`. Si necesitas declarar `NetmanConfig`, ponlo en
@@ -89,6 +118,7 @@ además sube netman a la última versión, y hay que volver a generar con
 Sin esa línea, `go mod tidy` quita de `go.sum` las dependencias del generador,
 porque ningún paquete de la aplicación las importa, y
 `go run github.com/gucodero/netman/cmd/netman` falla con `missing go.sum entry`.
+
 Una aplicación creada con `netman init` de v0.3.0 o anterior se arregla con el
 mismo comando.
 
@@ -330,6 +360,11 @@ rules:
     packages: "example.com/app/internal/*/data/datasource"
     lifetime: singleton
 ```
+
+`packages` limita cada sufijo a su capa. Así, `*Repository` registra las
+implementaciones de `data` y `//newman:bind` las conecta con las interfaces
+de `domain`. [`netman new`](#crear-features-y-piezas-con-netman-new) activa
+las reglas que necesita cada pieza.
 
 Si agregas guards o middlewares como módulos, añade una regla cuando tengas
 el primer tipo correspondiente. Por ejemplo, para el `AdminGuard` del
@@ -690,6 +725,9 @@ netman [generate] [flags] [packages]
               muestra qué significa un código de netman y termina
 ```
 
+`netman init [-dir d] [module path]` crea la app y
+`netman dev [-addr a] [-tags t] [packages] [-- args]` la sirve con recarga.
+
 `-json` e `-inspect` cambian lo que netman imprime, no lo que hace: sin
 `-check` también escriben los archivos generados. Para consultar las rutas sin
 escribir nada, `netman -inspect -check ./...`. `-dry-run` no se combina con
@@ -712,7 +750,7 @@ desactualizado que ya no compila no impide regenerar.
 ```text
 netman new feature [-dry-run] <feature>
 netman new usecase [-dry-run] <feature> <Nombre>
-netman new repository [-dry-run] --source postgres,http,cache <feature> <Nombre>
+netman new repository [-dry-run] --source postgres,http,cache,local <feature> <Nombre>
 netman new controller [-dry-run] <feature> <Nombre>
 ```
 
@@ -729,7 +767,7 @@ netman añade `_usecase` o `_model` al nombre de archivo.
 `new feature` crea los cinco paquetes con `doc.go` bajo `internal/<feature>`
 (`domain`, `usecase`, `data`, `data/datasource` y `api`). Las piezas
 requieren los paquetes `domain` y `usecase` y una única entrada que llame a
-`netman.Run()`. Para cada capa de la pieza, añaden una regla por capa a
+`netman.Run()`. Para cada capa de la pieza, añaden una regla a
 `newman.yaml` de la raíz si ningún tipo nuevo está cubierto. Si todos están
 cubiertos por reglas activas, las conservan con sus tiempos de vida y
 comentarios. Si solo algunos están cubiertos, el comando sale con 1 antes
@@ -742,6 +780,8 @@ rechazan un `newman.yaml` en el directorio de la entrada o en cualquier
 directorio entre la entrada y la raíz. El esqueleto solo escribe sus cinco
 archivos.
 
+La fuente `local` prepara datos en el proceso, sin drivers, con
+`XxxLocalDataSource`, su representación privada `xxxLocalRow` y su mapper.
 El repositorio prueba las fuentes indicadas en orden y pasa a la
 siguiente al recibir `domain.ErrNotFound`. Usa el modelo que ya declare
 `domain` o crea uno mínimo. El controller publica `GET /<nombre>/{id}`
@@ -887,6 +927,9 @@ muestra el título, la severidad y la URL de la documentación.
 
 ### Avisos de arquitectura
 
+Consulta la [guía Estructura](https://gucodero.github.io/netman/guias/estructura/)
+para ejemplos de imports y mappers.
+
 Netman activa NT401 y NT402 si el módulo del paquete de salida contiene
 `internal/<feature>/usecase` con algún archivo Go regular de producción que
 declare `package usecase`. Descubre la señal incluso si los patrones o los
@@ -921,8 +964,9 @@ termina con código 0 aunque haya avisos.
 netman dev [-addr a] [-tags t] [packages] [-- argumentos de la aplicación]
 ```
 
-Corre desde el directorio de `main` o desde la raíz del módulo. Genera el
-código, compila el [paquete de salida](#lo-que-se-genera), el paquete `main`
+Desde la raíz del módulo, el patrón por defecto `./...` incluye todas las
+features. Desde `cmd/server`, usa `netman dev ../../...` para incluirlas.
+Genera el código, compila el [paquete de salida](#lo-que-se-genera), el paquete `main`
 que llama a `netman.Run`, y sirve la aplicación desde el directorio donde
 corre. En una aplicación de netman v0.4 cuyo paquete de salida es una
 librería, compila el paquete del directorio donde corre, que la llama. Con cada cambio la reinicia. Go no puede reemplazar código dentro de

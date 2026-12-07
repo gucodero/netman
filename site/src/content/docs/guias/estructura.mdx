@@ -1,0 +1,344 @@
+---
+title: 'Estructura'
+description: 'Organiza una aplicación por features, define los límites entre capas y crea sus piezas con netman new.'
+---
+
+Cada feature reúne sus rutas, casos de uso, modelos y acceso a datos bajo
+`internal/<feature>/`. El servidor compone todas las features desde
+`cmd/server`. Esta es la distribución de una app con pedidos y clientes:
+
+```text
+.
+├── go.mod
+├── newman.yaml
+├── cmd/server/
+│   ├── main.go                   # netman.Run y //go:generate
+│   ├── config.go                 # si declaras NetmanConfig
+│   ├── main_test.go              # pruebas HTTP en memoria
+│   └── …                        # generados del servidor y openapi.json
+└── internal/
+    ├── customers/domain/        # contratos compartidos de clientes
+    ├── orders/
+    │   ├── domain/               # modelos y contrato del repositorio
+    │   ├── usecase/              # operaciones de pedidos
+    │   ├── data/                 # implementación del repositorio
+    │   │   └── datasource/      # formatos y acceso a cada fuente
+    │   └── api/                  # controller, DTO, mappers y problemas HTTP
+    └── platform/                 # infraestructura compartida
+```
+
+| Paquete | Qué va ahí |
+|---|---|
+| `domain` | Entidades, objetos de valor, invariantes, errores e interfaces de repositorio. |
+| `usecase` | Un struct concreto `…UseCase` por archivo, con un método `Execute(ctx, in)`. Coordina repositorios y otros casos de uso. |
+| `data` | Un struct `…Repository` que implementa la interfaz con `//newman:bind` y coordina sus fuentes. |
+| `data/datasource` | Un struct `…DataSource` por integración. Convierte entre modelos del dominio y representaciones privadas, como filas de SQL o respuestas de otro servicio. |
+| `api` | Controllers, DTO de entrada y salida, mappers y conversión de errores a `netman.Problem`. Los guards y middlewares propios de la feature también van aquí. |
+| `cmd/server` | Arranque, configuración, pruebas HTTP y composición generada. |
+| `internal/platform` | Infraestructura compartida, como un reloj o un pool de conexiones. |
+
+## Imports permitidos
+
+| Origen | Imports permitidos |
+|---|---|
+| `domain` | Estándar con exclusiones, `internal/platform/clock` y el `domain` de cualquier feature. |
+| `usecase` | Estándar con exclusiones, el `domain` de cualquier feature y el `usecase` de otra feature. |
+| `data` | Estándar con exclusiones, su propio `domain` y `data/datasource`, e `internal/platform`. |
+| `data/datasource` | Biblioteca estándar, su propio `domain`, `internal/platform` y dependencias externas como drivers y SDK. |
+| `api` | Biblioteca estándar, `domain` y `usecase` de cualquier feature, y el runtime de netman. |
+
+«Estándar con exclusiones» deja fuera `net/http`, `database/sql` y sus
+subpaquetes. `cmd/server` e `internal/platform` pueden importar cualquier
+paquete.
+
+[NT401](/netman/referencia/diagnosticos/#nt401) comprueba los imports directos
+de los cinco paquetes de la tabla. Un subpaquete de una capa hereda sus
+límites como destino. [NT402](/netman/referencia/diagnosticos/#nt402) señala
+tags `json` y `db` en structs de `domain`.
+
+Los avisos se activan cuando el módulo del servidor tiene un archivo Go
+regular de producción con `package usecase` en `internal/<feature>/usecase`.
+La detección ignora enlaces, pruebas, generados y módulos anidados y es
+independiente de los patrones y tags de la invocación. La comprobación
+revisa los archivos de producción incluidos por esos patrones y tags y
+omite el código generado. Los avisos salen al generar, con `-check` y en
+`netman dev`. Por sí solos permiten terminar con código 0.
+
+## Lectura directa y escritura con un caso de uso
+
+Los archivos de este ejemplo se añaden a una app creada con
+`netman init example.com/app`. El `GET` consulta el repositorio a través
+de la interfaz del dominio. El `POST` llama a un caso de uso que comprueba
+que el ID del cliente esté presente y guarda el pedido. Ambos comparten el
+mismo repositorio.
+
+### Dominio y cruce entre features
+
+El caso de uso de pedidos importa `customers/domain` para validar un ID.
+El tipo del pedido conserva el ID como texto, de modo que su fuente de
+datos trabaja con el dominio de pedidos.
+
+```go title="internal/customers/domain/customer.go"
+package domain
+
+import "errors"
+
+type CustomerID string
+
+func (id CustomerID) Validate() error {
+	if id == "" {
+		return errors.New("customer ID is required")
+	}
+	return nil
+}
+```
+
+```go title="internal/orders/domain/order.go"
+package domain
+
+import (
+	"context"
+	"errors"
+)
+
+var ErrNotFound = errors.New("order not found")
+
+type Order struct {
+	ID         string
+	CustomerID string
+}
+
+type OrderRepository interface {
+	Find(ctx context.Context, id string) (Order, error)
+	Save(ctx context.Context, order Order) error
+}
+```
+
+```go title="internal/orders/usecase/create_order.go"
+package usecase
+
+import (
+	"context"
+
+	customers "example.com/app/internal/customers/domain"
+	"example.com/app/internal/orders/domain"
+)
+
+type CreateOrderInput struct {
+	ID         string
+	CustomerID customers.CustomerID
+}
+
+type CreateOrderUseCase struct {
+	orders domain.OrderRepository
+}
+
+func (u *CreateOrderUseCase) Execute(ctx context.Context, in CreateOrderInput) (domain.Order, error) {
+	if err := in.CustomerID.Validate(); err != nil {
+		return domain.Order{}, err
+	}
+	order := domain.Order{ID: in.ID, CustomerID: string(in.CustomerID)}
+	if err := u.orders.Save(ctx, order); err != nil {
+		return domain.Order{}, err
+	}
+	return order, nil
+}
+```
+
+### Borde de datos
+
+Newman conecta la interfaz al repositorio concreto por `//newman:bind`.
+Este delega en una fuente local. Una fuente SQL haría las mismas
+conversiones al leer y escribir una fila. Los tags `db` que necesite esa
+integración van en el tipo de fila de la fuente.
+
+```go title="internal/orders/data/order_repository.go"
+package data
+
+import (
+	"context"
+
+	"example.com/app/internal/orders/data/datasource"
+	"example.com/app/internal/orders/domain"
+)
+
+//newman:bind domain.OrderRepository
+type OrderRepository struct {
+	local *datasource.OrderLocalDataSource
+}
+
+func (r *OrderRepository) Find(ctx context.Context, id string) (domain.Order, error) {
+	return r.local.Find(ctx, id)
+}
+
+func (r *OrderRepository) Save(ctx context.Context, order domain.Order) error {
+	return r.local.Save(ctx, order)
+}
+```
+
+```go title="internal/orders/data/datasource/order_local.go"
+package datasource
+
+import (
+	"context"
+	"sync"
+
+	"example.com/app/internal/orders/domain"
+)
+
+type OrderLocalDataSource struct {
+	rows sync.Map `newman:"-"`
+}
+
+func (s *OrderLocalDataSource) Find(_ context.Context, id string) (domain.Order, error) {
+	row, ok := s.rows.Load(id)
+	if !ok {
+		return domain.Order{}, domain.ErrNotFound
+	}
+	return row.(orderRow).toDomain(), nil
+}
+
+func (s *OrderLocalDataSource) Save(_ context.Context, order domain.Order) error {
+	s.rows.Store(order.ID, fromDomain(order))
+	return nil
+}
+```
+
+```go title="internal/orders/data/datasource/order_local_mapper.go"
+package datasource
+
+import "example.com/app/internal/orders/domain"
+
+type orderRow struct {
+	key      string
+	customer string
+}
+
+func (r orderRow) toDomain() domain.Order {
+	return domain.Order{ID: r.key, CustomerID: r.customer}
+}
+
+func fromDomain(order domain.Order) orderRow {
+	return orderRow{key: order.ID, customer: order.CustomerID}
+}
+```
+
+### Borde HTTP
+
+`toInput` convierte el cuerpo HTTP al input del caso de uso y `toOut`
+da forma a la respuesta JSON. Los tags de transporte viven en los DTO.
+
+```go title="internal/orders/api/orders_dto.go"
+package api
+
+type GetOrderIn struct {
+	ID string `path:"id"`
+}
+
+type CreateOrderIn struct {
+	Body struct {
+		ID         string `json:"id" validate:"required"`
+		CustomerID string `json:"customerId" validate:"required"`
+	}
+}
+
+type OrderOut struct {
+	ID         string `json:"id"`
+	CustomerID string `json:"customerId"`
+}
+```
+
+```go title="internal/orders/api/orders_mapper.go"
+package api
+
+import (
+	customers "example.com/app/internal/customers/domain"
+	"example.com/app/internal/orders/domain"
+	"example.com/app/internal/orders/usecase"
+)
+
+func (in CreateOrderIn) toInput() usecase.CreateOrderInput {
+	return usecase.CreateOrderInput{
+		ID:         in.Body.ID,
+		CustomerID: customers.CustomerID(in.Body.CustomerID),
+	}
+}
+
+func toOut(order domain.Order) OrderOut {
+	return OrderOut{ID: order.ID, CustomerID: order.CustomerID}
+}
+```
+
+```go title="internal/orders/api/orders_controller.go"
+package api
+
+import (
+	"context"
+	"errors"
+
+	"example.com/app/internal/orders/domain"
+	"example.com/app/internal/orders/usecase"
+	"github.com/gucodero/netman"
+)
+
+//netman:prefix /orders
+type OrdersController struct {
+	orders domain.OrderRepository
+	create *usecase.CreateOrderUseCase
+}
+
+//netman:get /{id}
+func (c *OrdersController) Get(ctx context.Context, in GetOrderIn) (OrderOut, error) {
+	order, err := c.orders.Find(ctx, in.ID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return OrderOut{}, netman.NotFound("order not found")
+	}
+	if err != nil {
+		return OrderOut{}, err
+	}
+	return toOut(order), nil
+}
+
+//netman:post /
+//netman:status 201
+func (c *OrdersController) Create(ctx context.Context, in CreateOrderIn) (OrderOut, error) {
+	order, err := c.create.Execute(ctx, in.toInput())
+	if err != nil {
+		return OrderOut{}, err
+	}
+	return toOut(order), nil
+}
+```
+
+Desde la raíz, `go generate ./...` conecta las dependencias y genera el
+servidor. Prueba los casos de uso con repositorios falsos, las fuentes con
+pruebas de integración y los controllers con el
+[cliente HTTP generado](/netman/guias/pruebas/).
+
+## Crear piezas con netman new
+
+Desde el módulo, usa estos comandos para empezar una feature de inventario:
+
+```sh
+go tool netman new feature inventory
+go tool netman new usecase inventory RegisterItem
+go tool netman new repository --source postgres,http,cache,local inventory Item
+go tool netman new controller inventory Items
+```
+
+| Comando | Qué deja listo |
+|---|---|
+| `new feature` | Los cinco paquetes con `doc.go`. |
+| `new usecase` | El input y el struct `RegisterItemUseCase` con `Execute`. Completa la operación. |
+| `new repository` | El contrato en `domain`, el repositorio con bind en `data` y una fuente concreta por cada opción de `--source`. Completa las integraciones. |
+| `new controller` | El controller, los DTO, el mapper y la traducción de errores en `api`. Conecta la ruta inicial, que responde 501 mientras sea un stub. |
+
+Usa `--source local` para una fuente con datos en el proceso, como en el
+[paso 7 del tutorial](/netman/tutorial/07-servicios/).
+
+Cada comando de pieza reutiliza las reglas de newman que ya la cubren,
+agrega las reglas por capa necesarias y regenera desde la raíz. Escribe
+los modelos adicionales en `domain` y los archivos de configuración y
+pruebas HTTP en `cmd/server`. Consulta los requisitos, la opción
+`-dry-run` y el manejo de errores en la
+[referencia de netman new](/netman/referencia/cli/#netman-new).

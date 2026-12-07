@@ -4,10 +4,7 @@ description: 'Cómo arranca la app con netman.Run(), los defaults de netman.Conf
 ---
 
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
-import TutorialCode from '../../../components/TutorialCode.astro';
-import TutorialDiff from '../../../components/TutorialDiff.astro';
 import RequestPlayground from '../../../components/RequestPlayground.astro';
-import Terminal from '../../../components/Terminal.astro';
 
 Con esta guía vas a saber cómo arranca y termina una app de netman, qué hace
 el servidor sin que configures nada, y cómo cambiarlo desde tu app con
@@ -62,7 +59,16 @@ Después, haya ido bien o mal, `netman.Run()` cierra los singletons de newman
 
 El `main` de una app de netman es una línea:
 
-<TutorialCode step="01-instalacion" file="main.go" mark="{8}" />
+```go title="cmd/server/main.go"
+// Command server is an HTTP API built with netman.
+//
+//go:generate go run github.com/gucodero/netman/cmd/netman ../../...
+package main
+
+import "github.com/gucodero/netman"
+
+func main() { netman.Run() }
+```
 
 `netman_gen.go` registra la aplicación en un `init`, con `netman.Register`, y
 `netman.Run()` la corre. Hace, en orden:
@@ -168,24 +174,70 @@ un contexto que no viene de una petición.
 
 ## `NetmanConfig`
 
-Para cambiar los defaults, declara `NetmanConfig` en el **paquete de
-`main`**. netman la encuentra al generar y `netman.Run()` la llama una vez,
+Para cambiar los defaults, declara `NetmanConfig` en `cmd/server/config.go`,
+en el mismo paquete que `main`. netman la encuentra al generar y `netman.Run()` la llama una vez,
 antes de la primera petición.
 
-Este es el `config.go` del tutorial. Lee el límite del cuerpo del entorno y
-agrega un middleware global con cabeceras de seguridad:
+Este ejemplo lee el límite del cuerpo del entorno y agrega un middleware
+global con cabeceras de seguridad:
 
-<TutorialCode step="10-configuracion" file="config.go" mark="{36-41}" />
+```go title="cmd/server/config.go"
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"strconv"
+
+	"github.com/gucodero/netman"
+)
+
+// Settings holds application configuration from the environment.
+type Settings struct {
+	MaxBodyBytes int64 // TAREAS_MAX_BODY_BYTES, defaulting to 1 KiB.
+}
+
+// NewSettingsSingleton loads the settings and reports invalid values.
+func NewSettingsSingleton() (*Settings, error) {
+	s := &Settings{MaxBodyBytes: 1 << 10}
+	if v := os.Getenv("TAREAS_MAX_BODY_BYTES"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("TAREAS_MAX_BODY_BYTES: %w", err)
+		}
+		s.MaxBodyBytes = n
+	}
+	return s, nil
+}
+
+// NetmanConfig sets the body limit and global middleware.
+func NetmanConfig(s *Settings) netman.Config {
+	return netman.Config{
+		MaxBodyBytes: s.MaxBodyBytes,
+		Middlewares:  []netman.Middleware{securityHeaders},
+	}
+}
+
+// securityHeaders adds security headers to every route.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		next.ServeHTTP(w, r)
+	})
+}
+```
 
 Las reglas:
 
 - **Sus parámetros son módulos de newman**, como los de un constructor, y
   **tienen que ser singletons**: el servidor se configura una sola vez. En el
-  tutorial, `NewSettingsSingleton` es un constructor con el sufijo
+  ejemplo, `NewSettingsSingleton` es un constructor con el sufijo
   `Singleton`, que lo hace módulo sin una regla en `newman.yaml`.
 - **Devuelve `netman.Config`, o `(netman.Config, error)`.** Si devuelve un
   error (o si falla el constructor de uno de sus módulos), la app no arranca.
-- **Lo que no pones queda con su default.** El tutorial no pone `Addr`, así
+- **Lo que no pones queda con su default.** El ejemplo omite `Addr`, así
   que el puerto sigue saliendo de `$PORT`, o es `:8080`.
 - `netman.Run()` la llama **después de `newmanStart()`**, que construye los
   singletons eager.
@@ -213,10 +265,10 @@ Una `NetmanConfig` con otra forma es el error NT007. Lo es si:
 - devuelve otra cosa que `netman.Config` o `(netman.Config, error)`;
 - un parámetro no es un módulo de newman, o es scoped.
 
-Real, devolviendo `*netman.Config`:
+En el ejemplo de `cmd/server/config.go`, al devolver `*netman.Config`:
 
 ```
-config.go:36:6: netman: NetmanConfig returns (*netman.Config); declare func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman (NT007)
+cmd/server/config.go:31:6: netman: NetmanConfig returns (*netman.Config); declare func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman (NT007)
 ```
 
 ## Middlewares globales
@@ -245,16 +297,25 @@ El orden completo, con los guards, está en
 
 ## Logs en JSON
 
-`Logger` cambia el logger de las peticiones. En el último paso del tutorial,
-`TAREAS_LOG=json` pone un logger JSON:
+`Logger` cambia el logger de las peticiones. Esta variante de
+`cmd/server/config.go` usa JSON:
 
-<TutorialDiff step="13-produccion" file="config.go" context={3} />
+```go title="cmd/server/config.go"
+package main
 
-<Terminal
-  commands={['go build -o tareas .', 'TAREAS_LOG=json PORT=9090 ./tareas']}
-  output={`{"time":"2026-12-06T10:52:20.547403-05:00","level":"INFO","msg":"netman: listening","addr":"[::]:9090"}
-{"time":"2026-12-06T10:52:21.307903-05:00","level":"INFO","msg":"request","method":"GET","path":"/healthz","status":200,"duration":193625,"bytes":16,"id":"3d616101f9593465d8c27de01988d1c9"}`}
-/>
+import (
+	"log/slog"
+	"os"
+
+	"github.com/gucodero/netman"
+)
+
+func NetmanConfig() netman.Config {
+	return netman.Config{
+		Logger: slog.New(slog.NewJSONHandler(os.Stdout, nil)),
+	}
+}
+```
 
 ## Con `netman dev` y en las pruebas
 
@@ -282,8 +343,6 @@ El orden completo, con los guards, está en
     **salvo el logger**: las pruebas ven los middlewares globales y el
     límite del cuerpo, y no llenan la salida con una línea por petición.
 
-    <TutorialCode step="11-pruebas" file="main_test.go" mark="{145-152}" collapse={['1-144', '153-177']} />
-
     Para servir con `httptest` con la configuración de la app, usa
     `netmanConfig()`, la función generada que llama a tu `NetmanConfig`
     (o devuelve `netman.Config{}` si no la declaras). Más en
@@ -293,7 +352,7 @@ El orden completo, con los guards, está en
 
 <Aside type="tip" title="En producción, deja que la plataforma elija el puerto">
   Si fijas `Addr` en `NetmanConfig`, la plataforma ya no puede elegir el
-  puerto con `PORT`. Sin `Addr`, `PORT=9090 ./tareas` escucha en el 9090.
+  puerto con `PORT`. Sin `Addr`, `PORT=9090 go run ./cmd/server` escucha en el 9090.
 </Aside>
 
 ## Ver también

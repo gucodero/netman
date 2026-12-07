@@ -153,6 +153,7 @@ func TestNewPieces(t *testing.T) {
 		{"usecase", "CreateOrder", ".", "usecase/create_order.go", nil},
 		{"usecase", "RunTest", ".", "usecase/run_test_usecase.go", nil},
 		{"repository", "Stock", "cmd/server", "data/stock_repository.go", []string{"--source", "postgres,http,cache"}},
+		{"repository", "Greeting", "cmd/server", "data/greeting_repository.go", []string{"--source", "local"}},
 		{"controller", "Orders", "cmd/server", "api/orders_controller.go", nil},
 		{"repository", "ProductLinux", ".", "data/product_linux_repository.go", []string{"--source", "http"}},
 	} {
@@ -213,6 +214,14 @@ func TestNewPieces(t *testing.T) {
 				if !strings.Contains(model, "type ProductLinux struct{ ID string }") ||
 					strings.Contains(repo, `"errors"`) || !strings.Contains(mapper, "domain.ProductLinux{ID: r.ID}") {
 					t.Fatalf("single source repository: %s\n%s\n%s", model, repo, mapper)
+				}
+			}
+			if c.name == "Greeting" {
+				base := "internal/orders/data/datasource/greeting_local"
+				if !strings.Contains(after[base+".go"], "type GreetingLocalDataSource struct{}") ||
+					!strings.Contains(after[base+"_row.go"], "type greetingLocalRow struct") ||
+					!strings.Contains(after[base+"_mapper.go"], "func (r greetingLocalRow) toDomain() domain.Greeting") {
+					t.Fatal("missing local source, row or mapper")
 				}
 			}
 			if c.kind == "controller" {

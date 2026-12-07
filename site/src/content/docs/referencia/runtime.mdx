@@ -3,7 +3,7 @@ title: 'Runtime (paquete netman)'
 description: 'Lo que exporta el paquete netman: errores, Config, Guard, Middleware, el servidor, el arranque con netman.Run y la API del código generado.'
 ---
 
-import { Aside, Tabs, TabItem, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
 import TutorialCode from '../../../components/TutorialCode.astro';
 
 El paquete `github.com/gucodero/netman` es lo que usan tus handlers y el
@@ -48,7 +48,16 @@ func Run()
 
 `main` es una línea, que compila antes de generar:
 
-<TutorialCode step="01-instalacion" file="main.go" mark="{6,8}" />
+```go title="cmd/server/main.go"
+// Command server is an HTTP API built with netman.
+//
+//go:generate go run github.com/gucodero/netman/cmd/netman ../../...
+package main
+
+import "github.com/gucodero/netman"
+
+func main() { netman.Run() }
+```
 
 `Run` corre la aplicación que `netman_gen.go` registra en un `init` con
 [`Register`](#app-y-register), y sale del proceso: **no devuelve**. Llama a
@@ -205,7 +214,7 @@ devuelven un `*Problem`.
 El tutorial usa los dos estilos: `netman.Conflict(...)` con una causa, y un
 `*netman.Problem` propio con `Type` y `Title`:
 
-<TutorialCode step="07-servicios" file="tasks/service.go" collapse="1-100" mark="{106,113-120}" />
+<TutorialCode step="07-servicios" file="internal/tasks/api/problems.go" mark="{19-27}" />
 
 ### La causa y el log
 
@@ -265,10 +274,11 @@ defecto y un negativo es ninguno**.
 - Con `netman dev`, el servidor atiende en el socket heredado y `Addr` no se
   usa.
 
-La app pone su `Config` declarando `NetmanConfig` en el paquete de `main`. Lo
-que no pone queda con el valor por defecto:
+La app declara `NetmanConfig` en `cmd/server/config.go`. Los campos que
+omite conservan su valor por defecto.
 
-<TutorialCode step="10-configuracion" file="config.go" mark="{36-41}" />
+Consulta [el ejemplo de configuración](/netman/guias/configuracion/#netmanconfig)
+en `cmd/server/config.go`.
 
 Más en [Servidor y NetmanConfig](/netman/guias/configuracion/).
 
@@ -291,7 +301,8 @@ más interno:
 `netman.Handler(netman.Config{}, netmanHandler())`. El tutorial lo usa para
 ver las cabeceras de los middlewares:
 
-<TutorialCode step="11-pruebas" file="main_test.go" collapse={['1-153']} mark="{157-161}" />
+Consulta [la prueba de cabeceras](/netman/guias/pruebas/#cabeceras-netmanhandler-y-httptest)
+en `cmd/server`.
 
 Si el panic llega con la respuesta ya empezada, no puede ser un 500: el log lo
 registra como `ERROR` con el status que se mandó, y `Handler` hace panic con
@@ -360,7 +371,7 @@ dentro del scope de la petición, antes de leer `In`. `Allow` devuelve `nil`
 para dejar pasar, o el error con el que responder, normalmente
 `Unauthorized` o `Forbidden`.
 
-<TutorialCode step="08-guards" file="tasks/guard.go" mark="{26-36}" />
+Consulta los ejemplos en [Guards y middlewares](/netman/guias/guards-middlewares/).
 
 ### `Wrapper`
 
@@ -387,7 +398,7 @@ llegan, o las responde él. Una función o variable de este tipo va en
 `//netman:use`, como un `Wrapper`, y en `Config.Middlewares`. Así sirve
 cualquier middleware estándar de Go.
 
-<TutorialCode step="09-middlewares" file="tasks/middleware.go" />
+Consulta los ejemplos en [Guards y middlewares](/netman/guias/guards-middlewares/).
 
 ### `WriteError`
 
@@ -514,10 +525,8 @@ type App struct {
 func Register(app App)
 ```
 
-`netman_gen.go` registra la aplicación en un `init`, con las funciones que
-declaran los archivos generados:
-
-<TutorialCode step="01-instalacion" file="netman_gen.go" collapse={['1-12', '19-123']} mark="{14-17}" />
+`cmd/server/netman_gen.go` registra la aplicación en un `init` con las
+funciones de los archivos generados.
 
 - `Register` hace `panic` si se llama dos veces o si a la `App` le falta una
   función, como `database/sql.Register`.

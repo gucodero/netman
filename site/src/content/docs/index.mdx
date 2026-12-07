@@ -34,54 +34,60 @@ import Pipeline from '../../components/Pipeline.astro';
 
 <QuickStart />
 
+Consulta [Estructura](/netman/guias/estructura/) para ubicar cada pieza en
+la aplicación que escribe `init`.
+
 <Section eyebrow="Cómo se ve" title="Structs, directivas y tags">
   Un controller es un struct; cada handler, un método con su ruta en una directiva. De dónde viene cada dato y cómo se valida va en tags, y `main` solo llama a `netman.Run()`.
 </Section>
 
 <Tabs>
-  <TabItem label="users/users.go">
+  <TabItem label="Controller">
 
-```go title="users/users.go"
-package users
+```go title="internal/hello/api/hello_controller.go"
+package api
 
-// Módulos desde structs: el sufijo los registra (newman.yaml) y newman infiere
-// su vida: singleton, o uno por petición si dependen de algo por petición.
-type UsersController struct {
-	users *UsersService
-}
+import (
+	"context"
 
-type GetUserIn struct {
-	ID     int64 `path:"id" validate:"min=1"`
-	Expand bool  `query:"expand"`
-}
+	"example.com/app/internal/hello/usecase"
+)
 
-type CreateUserIn struct {
-	Body CreateUserBody // el campo Body siempre es el JSON del cuerpo
-}
-
-// Get devuelve un usuario. (Este comentario va a la descripción de OpenAPI.)
+// HelloController greets.
 //
-//netman:get /users/{id}
-func (c *UsersController) Get(ctx context.Context, in GetUserIn) (UserOut, error) { ... }
+//netman:prefix /hello
+type HelloController struct {
+	greet *usecase.GreetUseCase
+}
 
-//netman:post /users
-//netman:use AdminGuard
-func (c *UsersController) Create(ctx context.Context, in CreateUserIn) (UserOut, error) { ... }
+// Greet returns a greeting for name.
+//
+//netman:get /{name}
+func (c *HelloController) Greet(ctx context.Context, in GreetIn) (GreetingOut, error) {
+	greeting, err := c.greet.Execute(ctx, in.toInput())
+	if err != nil {
+		return GreetingOut{}, problem(err)
+	}
+	return c.toOut(greeting), nil
+}
 ```
 
   </TabItem>
-  <TabItem label="main.go">
+  <TabItem label="Servidor">
 
-```go title="main.go"
-//go:generate go run github.com/gucodero/netman/cmd/netman ./...
+```go title="cmd/server/main.go"
+// Command server is an HTTP API built with netman.
+//
+//go:generate go run github.com/gucodero/netman/cmd/netman ../../...
 package main
 
 import "github.com/gucodero/netman"
 
-func main() { netman.Run() } // corre lo que netman_gen.go registra
+func main() { netman.Run() }
 ```
 
   </TabItem>
+
   <TabItem label="Errores">
 
 ```json title="404 · application/problem+json"

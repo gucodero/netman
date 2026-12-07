@@ -3,8 +3,7 @@
 Cada directorio `NN-slug/` es una app completa e independiente: la API de
 tareas tal como queda al terminar ese paso. Las apps son la fuente de verdad
 del tutorial: la prosa cita su código, sus diffs y sus grabaciones, no
-inventa otro. Todo lo que aparece aquí (salidas de `netman`, respuestas,
-logs, diagnósticos) se obtuvo ejecutándolo.
+inventa otro.
 
 ## Cómo está armado
 
@@ -13,16 +12,19 @@ logs, diagnósticos) se obtuvo ejecutándolo.
   además, `replace github.com/gucodero/netman => ../../..`: la guía usa el
   netman de este repositorio, así que siempre muestra el actual. **En la
   prosa no aparece el `replace`**: la app del lector requiere el netman
-  publicado, como la deja `netman init`. Los pasos requieren netman v0.5.0,
-  la primera versión publicada con `netman.Run()`. La línea `go` es `1.26.0` (la
-  de netman); `netman init` escribe la versión del Go del lector (por ejemplo
-  `go 1.26.4`).
+  publicado. Los ejemplos de estructura requieren netman v0.6.0. El
+  tutorial fija Go en `1.26.0` (el mínimo de netman); al crear un módulo,
+  `netman init` usa la versión del Go del lector.
+- **Estructura por features desde el primer paso.** `cmd/server` contiene
+  la entrada, la configuración, las pruebas HTTP y los generados del
+  servidor. Las features viven en `internal/`. Cada lección incorpora
+  las piezas de su capa cuando las necesita.
 - **Archivos generados incluidos** y al día: `tagman_gen.go`, `newman_gen.go`,
   `newman_structs_gen.go`, `netman_gen.go`, `netman_gen_test.go`,
   `netman_scope_gen.go`, `openapi.json`. No se editan: se cambia el código y
   se corre `go generate ./...` desde el directorio del paso.
 - **`requests.json`** de cada paso: las peticiones que se graban, en orden.
-  `node site/scripts/record.mjs [paso...]` compila la app, la arranca con
+  `node site/scripts/record.mjs [paso...]` compila `./cmd/server`, lo arranca con
   `PORT` en un puerto libre, las ejecuta contra un servidor recién arrancado
   (un POST deja estado para las siguientes) y escribe
   `site/src/data/recordings/<paso>.json`, que lee `RequestPlayground`. Con
@@ -30,7 +32,7 @@ logs, diagnósticos) se obtuvo ejecutándolo.
   cabeceras de respuesta quita `date`, `x-request-id`, `content-length` y
   las de la conexión (`transfer-encoding`, `connection`, `keep-alive`).
 - **`bash site/scripts/verify-tutorial.sh [paso...]`**: por paso, `gofmt -l .`
-  vacío, `netman -check ./...`, `go vet ./...` y `go test ./...`; al final
+  vacío, `netman -check ./...` sin avisos, `go vet ./...` y `go test ./...`; al final
   `record.mjs --check` (si hay node). Es lo que corre CI.
 - Para ver la historia de un paso: `git diff --no-index site/tutorial/06-errores site/tutorial/07-servicios`
   (los `*_gen*.go` y `openapi.json` cambian en casi todos: en la prosa
@@ -38,7 +40,7 @@ logs, diagnósticos) se obtuvo ejecutándolo.
 
 ## La app y su modelo
 
-Una API de tareas que crece paso a paso. Desde el paso 2 el recurso es:
+Una API de tareas que crece paso a paso. Desde el paso 2 el DTO de respuesta es:
 
 ```go
 type Task struct {
@@ -51,7 +53,7 @@ type Task struct {
 ```
 
 Tres tareas de ejemplo, creadas en `Init` (primero del controller, desde el
-paso 7 del repositorio), siempre con los mismos ids:
+paso 7 de la fuente local), siempre con los mismos ids:
 
 | id | title | done | priority | tags |
 |---|---|---|---|---|
@@ -63,9 +65,15 @@ La primera tarea creada en una corrida tiene el id 4.
 
 Decisiones que la prosa debe explicar:
 
-- **El paquete `hello` de `netman init` desaparece en el paso 2.** Era el
-  ejemplo de init; lo reemplaza el paquete `tasks`, y `main_test.go` pasa a
-  probar las tareas. `AGENTS.md` de init se queda igual en todos los pasos.
+- **La feature `tasks` ocupa el lugar de `internal/hello` en el paso 2.**
+  El controller guarda las tareas en memoria hasta el paso 6. Los DTOs
+  de HTTP viven en `tasks_dto.go`. `AGENTS.md` de init es idéntico en todos
+  los pasos.
+- **El paso 7 separa dominio, escrituras y persistencia.** Las escrituras
+  pasan por casos de uso. Las lecturas van del controller a la interfaz
+  de repositorio del dominio. La fuente local singleton guarda los datos.
+- **Los guards y middlewares de tareas viven en `internal/tasks/api`.**
+  Las directivas usan nombres del mismo paquete.
 - **`GET /tasks` lista las pendientes** desde el paso 3: un parámetro de query
   `bool` no distingue "no vino" de `false`, así que `Done bool query:"done"`
   filtra siempre: sin `?done` son las pendientes, con `?done=true` las
@@ -79,26 +87,47 @@ Decisiones que la prosa debe explicar:
 - **Tokens de demo, fijos, desde el paso 8**: `Authorization: Bearer ana-token`
   (editor, puede escribir) y `Bearer luis-token` (lector).
 - Comentarios del código en español; mensajes de error (`detail`) en inglés,
-  como en el README de netman. Los comentarios de `main.go` que escribió
+  como en el README de netman. Los comentarios de `cmd/server/main.go` que escribió
   init quedan en inglés.
 
 ## Resumen de pasos
 
 | Paso | Rutas | Archivos escritos a mano |
 |---|---|---|
-| 01 | `GET /hello/{name}` | los de `netman init` |
-| 02 | `GET /tasks` | `tasks/tasks.go`, `main_test.go` (se borra `hello/`) |
-| 03 | + `GET /tasks/{id}` | `tasks/tasks.go`, `main_test.go` |
-| 04 | + `POST /tasks`, `PATCH /tasks/{id}`, `DELETE /tasks/{id}` | `tasks/tasks.go`, `main_test.go` |
-| 05 | igual | `tasks/tasks.go` (tags `validate`), `main_test.go` |
-| 06 | igual | `tasks/tasks.go`, `main_test.go` |
-| 07 | igual | `tasks/tasks.go`, `tasks/service.go`, `tasks/repository.go`, `newman.yaml` |
-| 08 | igual | `tasks/guard.go`, `tasks/tasks.go`, `newman.yaml`, `main_test.go` |
-| 09 | igual | `tasks/middleware.go`, `tasks/tasks.go`, `newman.yaml`, `main_test.go` |
-| 10 | igual | `config.go`, `tasks/tasks.go` (prefix), `main_test.go` |
-| 11 | igual | `main_test.go` (reescrito) |
-| 12 | + `GET /openapi.json` | `main.go`, `tasks/tasks.go` (comentarios), `main_test.go` |
-| 13 | + `GET /healthz` | `health/health.go`, `config.go`, `.github/workflows/ci.yml`, `main_test.go` |
+| 01 | `GET /hello/{name}` | `cmd/server/{main,main_test}.go`, `internal/hello/` por capas, `newman.yaml`, `AGENTS.md` y `.gitattributes` de init |
+| 02 | `GET /tasks` | `internal/tasks/` (cinco `doc.go` y los archivos de `new controller`), `cmd/server/main_test.go`, `newman.yaml`. Se quita `internal/hello` |
+| 03 | + `GET /tasks/{id}` | controller, DTOs y pruebas HTTP |
+| 04 | + `POST /tasks`, `PATCH /tasks/{id}`, `DELETE /tasks/{id}` | controller, DTOs y pruebas HTTP |
+| 05 | igual | DTOs (tags `validate`) y pruebas HTTP |
+| 06 | igual | controller, `internal/tasks/api/problems.go` y pruebas HTTP |
+| 07 | igual | controller, `api/tasks_mapper.go` y `api/problems.go`; `domain/{task,errors,task_repository}.go`; `usecase/{create_task,update_task,delete_task}.go`; `data/task_repository.go`, `data/datasource/task_local*.go` y `newman.yaml` |
+| 08 | igual | `internal/tasks/api/guard.go`, controller, `newman.yaml` y pruebas HTTP |
+| 09 | igual | `internal/tasks/api/middleware.go`, controller, `newman.yaml` y pruebas HTTP |
+| 10 | igual | `cmd/server/config.go`, controller (prefijo) y pruebas HTTP |
+| 11 | igual | `cmd/server/main_test.go` (aislamiento por repositorio) |
+| 12 | + `GET /openapi.json` | `cmd/server/main.go` (doc y directivas), controller (comentarios) y pruebas HTTP |
+| 13 | + `GET /healthz` | `internal/health/` (esqueleto y controller de salud), `cmd/server/config.go`, `cmd/server/main_test.go` y `.github/workflows/ci.yml` |
+
+Los pasos 2, 7 y 13 empiezan con los comandos `go tool netman new` que se
+reproducen en su sección. Los pasos 3–6 y 8–12 parten del anterior con
+ediciones a mano. Después de editar cada app, se formateó el código con `gofmt` y se corrieron estos comandos
+desde su raíz.
+
+| Paso | Comandos después de editar |
+|---|---|
+| 01 | `go generate ./...` |
+| 02 | `go generate ./...`, `go mod tidy` |
+| 03 | `go generate ./...` |
+| 04 | `go generate ./...` |
+| 05 | `go generate ./...`, `go mod tidy` |
+| 06 | `go generate ./...` |
+| 07 | `go generate ./...` |
+| 08 | `go generate ./...` |
+| 09 | `go generate ./...` |
+| 10 | `go generate ./...` |
+| 11 | `go generate ./...` |
+| 12 | `go generate ./...` |
+| 13 | `go generate ./...` |
 
 ---
 
@@ -107,13 +136,12 @@ Decisiones que la prosa debe explicar:
 **Objetivo:** crear la app con `netman init`, entender qué escribe, servirla
 con `netman dev` y hacer la primera petición.
 
-**Cómo se obtuvo:** con el netman de este repositorio (`go build -o netman
-./cmd/netman` desde la raíz), en un directorio temporal con un `go.mod` que ya
-tenía `module example.com/tareas`, `go 1.26.0` y el `replace` al repositorio,
-`netman init example.com/tareas`; los archivos se copiaron al paso, con el
-`go.mod` del paso (`require github.com/gucodero/netman v0.5.0` y el `replace`
-a `../../..`), y se corrió `go generate ./...`. `go.sum` es el mismo que
-escribe init.
+**Cómo se obtuvo:** se compiló el netman de este repositorio con
+`go build -o netman ./cmd/netman`. En un directorio temporal con el
+`go.mod` del tutorial y un `replace` absoluto a este repositorio, se corrió
+`netman init example.com/tareas`. Se copiaron los archivos al paso tal como los escribe init y se dejó
+`replace github.com/gucodero/netman => ../../..` en `go.mod`. Luego se corrió
+`go generate ./...` desde la raíz del paso.
 
 **Comandos del lector:**
 
@@ -124,16 +152,32 @@ go run github.com/gucodero/netman/cmd/netman dev
 curl localhost:8080/hello/world
 ```
 
-**Salida real de `netman init` con v0.5.0** en un directorio vacío:
+**Salida real de `netman init`** con el módulo, las dependencias y el
+`replace` ya preparados.
 
 ```
-netman: written go.mod of example.com/tareas
-netman: required github.com/gucodero/netman@v0.5.0 github.com/gucodero/newman@v0.7.0 github.com/gucodero/tagman@v0.3.0
 netman: declared the tool github.com/gucodero/netman/cmd/netman
+netman: written .gitattributes
 netman: written AGENTS.md
-netman: written hello/hello.go
-netman: written main.go
-netman: written main_test.go
+netman: written cmd/server/main.go
+netman: written cmd/server/main_test.go
+netman: written internal/hello/api/doc.go
+netman: written internal/hello/api/hello_controller.go
+netman: written internal/hello/api/hello_dto.go
+netman: written internal/hello/api/hello_mapper.go
+netman: written internal/hello/api/problems.go
+netman: written internal/hello/data/datasource/doc.go
+netman: written internal/hello/data/datasource/greeting_local.go
+netman: written internal/hello/data/datasource/greeting_local_mapper.go
+netman: written internal/hello/data/datasource/greeting_local_row.go
+netman: written internal/hello/data/doc.go
+netman: written internal/hello/data/greeting_repository.go
+netman: written internal/hello/domain/doc.go
+netman: written internal/hello/domain/errors.go
+netman: written internal/hello/domain/greeting.go
+netman: written internal/hello/domain/greeting_repository.go
+netman: written internal/hello/usecase/doc.go
+netman: written internal/hello/usecase/greet.go
 netman: written newman.yaml
 netman: generated the code
 netman: tidied go.mod
@@ -149,29 +193,36 @@ and try curl localhost:8080/hello/world
 
 ```
 tareas/
-├── AGENTS.md               instrucciones para agentes (comandos y reglas)
-├── go.mod                  con la línea tool del generador
+├── .gitattributes          identifica los generados para GitHub
+├── AGENTS.md
+├── go.mod                  con la línea tool
 ├── go.sum
-├── main.go                 el //go:generate y main → netman.Run()
-├── main_test.go            prueba la ruta con el cliente generado
-├── newman.yaml             regla *Controller activa; las demás comentadas
-├── hello/
-│   ├── hello.go            HelloController con GET /hello/{name}
-│   ├── newman_structs_gen.go   generado: NewHelloController
-│   └── tagman_gen.go           generado: Validate() de GreetIn
-├── newman_gen.go           generado: el contenedor de newman
-├── netman_gen.go           generado: el init que registra la app, el router y una función por ruta
-├── netman_gen_test.go      generado: netmanClient para las pruebas
-├── netman_scope_gen.go     generado: NewmanScope, lo que trae cada petición
-└── openapi.json            generado: OpenAPI 3.1
+├── newman.yaml             cuatro reglas activas, por capa
+├── cmd/server/
+│   ├── main.go             go:generate y netman.Run()
+│   ├── main_test.go        prueba del saludo con el cliente generado
+│   ├── newman_gen.go       contenedor de newman
+│   ├── netman_gen.go       registro y router
+│   ├── netman_gen_test.go  cliente de pruebas
+│   ├── netman_scope_gen.go scope por petición
+│   └── openapi.json
+└── internal/hello/
+    ├── api/                controller, DTOs, mapper y problemas HTTP
+    ├── domain/             Greeting, errores y contrato del repositorio
+    ├── usecase/            GreetUseCase
+    └── data/               implementación del repositorio
+        └── datasource/     fuente local, representación y mapper
 ```
 
-`main.go` entero:
+El generador también escribe los constructores de newman junto a sus
+tipos y el validador de `GreetIn` en `internal/hello/api/tagman_gen.go`.
+
+`cmd/server/main.go` entero:
 
 ```go
-// Command tareas is an HTTP API built with netman.
+// Command server is an HTTP API built with netman.
 //
-//go:generate go run github.com/gucodero/netman/cmd/netman ./...
+//go:generate go run github.com/gucodero/netman/cmd/netman ../../...
 package main
 
 import "github.com/gucodero/netman"
@@ -236,8 +287,8 @@ netman dev: started in 1.343s
 
 (Las tres primeras líneas tras cambiar `"Hello, "` por `"Hola, "` en `Greet`;
 las otras, tras cambiar `validate:"max=40"` por `validate:"max=20"`, que
-reescribe `hello/tagman_gen.go` y `openapi.json`.) Lo de los cuerpos vale
-fuera del paquete `main`: en `main.go` netman lee también los cuerpos (la
+reescribe `internal/hello/api/tagman_gen.go` y `cmd/server/openapi.json`.) Lo de los cuerpos vale
+fuera del paquete `main`: en `cmd/server/main.go` netman lee también los cuerpos (la
 llamada a `netman.Run`), y cualquier cambio genera.
 
 **Conceptos:** `netman init`; la línea `tool` de `go.mod`; `//go:generate`
@@ -262,8 +313,8 @@ abierto, recarga, genera solo si hace falta); la primera ruta con `path`,
 **Errores frecuentes:**
 
 - Correr `netman` (o `go generate`) donde `./...` no llega a `main`, por
-  ejemplo desde `hello/`: netman no sabe dónde generar. Real, con
-  `go run github.com/gucodero/netman/cmd/netman ./...` en `hello/` (exit 1):
+  ejemplo desde `internal/hello/api/`: netman no sabe dónde generar. Real, con
+  `go run github.com/gucodero/netman/cmd/netman ./...` en `internal/hello/api/` (exit 1):
 
   ```
   netman: no package main among the analyzed packages calls netman.Run; netman generates the application in the one that does (NT012)
@@ -272,48 +323,11 @@ abierto, recarga, genera solo si hace falta); la primera ruta con `path`,
     netman ./... analyzes the packages below the current directory: run it from the directory of main or from the root of the module
   ```
 
-- Escribir `main` como en netman v0.4.1. Con
-  `func main() { os.Exit(serve()) }` y sin `NewmanScope`, sale el NT012
-  de arriba. En una app v0.4.1 con su `main.go` y los generados originales,
-  `netman -check ./...` da NT010 y NT011, informa que `netman_gen.go` y
-  `netman_gen_test.go` están desactualizados y que falta
-  `netman_scope_gen.go` (exit 1). `go generate ./...` termina con 0:
-
-  ```
-  main.go:14:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
-    each request brings its context.Context and *http.Request; netman begins the scope of newman with them
-    if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
-    a later version of netman rejects it
-  main.go:16:23: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
-    write main as: func main() { netman.Run() }
-    if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
-  netman: written netman_gen.go
-  netman: written netman_gen_test.go
-  netman: written netman_scope_gen.go
-  ```
-
-  Tras generar, `netman -check ./...` termina con 0 y mantiene los dos
-  avisos. Si solo se añade `NewmanScope` a la app del paso 1, manteniendo
-  `netman.Run()`, `go generate ./...` termina con 0:
-
-  ```
-  main.go:15:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
-    each request brings its context.Context and *http.Request; netman begins the scope of newman with them
-    if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
-    a later version of netman rejects it
-  netman: written netman_scope_gen.go
-  ```
-
-  En ambos casos, netman usa el `NewmanScope` de la aplicación y escribe
-  `netman_scope_gen.go` con la cabecera, la cláusula `package` y un
-  comentario. Si el `NewmanScope` propio tiene otros parámetros, al NT010
-  (en `main.go:12:6`) le sigue el error NT003 (real, con
-  `func NewmanScope(ctx context.Context) {}` y `netman.Run()`):
-
-  ```
-  main.go:12:6: netman: NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context) (NT003)
-    netman begins a scope per request with newmanBeginScope(r.Context(), r)
-  ```
+- Declarar `NewmanScope` en `cmd/server/main.go` emite NT010. La app
+  recibe el contexto y la petición mediante `netman_scope_gen.go`.
+- Dejar `./...` en la directiva `go:generate` de `cmd/server/main.go`
+  excluye `internal/`. La directiva usa `../../...` porque Go la ejecuta
+  desde `cmd/server`.
 
 - `netman dev` en Windows termina con un error (funciona en macOS, Linux y WSL).
 
@@ -323,17 +337,37 @@ abierto, recarga, genera solo si hace falta); la primera ruta con `path`,
 
 **Objetivo:** escribir un controller propio con una ruta que lista tareas.
 
+**Comandos para preparar la feature**, desde la raíz de la app del paso 1:
+
+```sh
+go tool netman new feature tasks
+go tool netman new controller tasks Tasks
+```
+
+Después de completar el controller y pasar al cliente de tareas en las
+pruebas, se retira el saludo de ejemplo.
+
+```sh
+rm -r internal/hello
+```
+
 **Archivos que cambian:**
 
-- Se borra `hello/` (el ejemplo de init).
-- `tasks/tasks.go` (nuevo): `Task`; `TasksController` con tres campos
-  `newman:"-"` (`mu sync.Mutex`, `tasks map[int64]Task`, `next int64`);
-  `Init()` que deja las tres tareas; `List` con `//netman:get /tasks`,
+- Se conservan y se traducen los cinco `doc.go`
+  y se retiran a mano `api/problems.go`, `api/tasks_mapper.go` y
+  `domain/errors.go`. El controller lista DTOs directamente y todavía
+  no traduce errores de dominio. En `newman.yaml` se quitan a mano las
+  reglas `*UseCase`, `*Repository` y `*DataSource` al retirar el saludo.
+  Solo queda la regla `*Controller`.
+- `internal/tasks/api/tasks_dto.go`: `Task` con los tags de la respuesta.
+- `internal/tasks/api/tasks_controller.go` (nuevo): `TasksController` con dos campos
+  `newman:"-"` (`mu sync.Mutex` y `tasks map[int64]Task`);
+  `Init()` que asigna los ids de las tres tareas según su posición; `List` con `//netman:get /tasks`,
   `in struct{}` y `Out []Task`, ordenado por id.
-- `main_test.go`: `TestList` con `c.TasksControllerList(struct{}{})`.
+- `cmd/server/main_test.go`: `TestList` con `c.TasksControllerList(struct{}{})`.
 - `go.mod`: tagman pasa a `// indirect` (ningún paquete tiene tags
   `validate`; vuelve a ser directo en el paso 5). Lo hace `go mod tidy`.
-- Generados: `tasks/newman_structs_gen.go` (`NewTasksController`, que llama
+- Generados: `internal/tasks/api/newman_structs_gen.go` (`NewTasksController`, que llama
   a `Init`), y `netman_gen.go`, `netman_gen_test.go`, `newman_gen.go`,
   `openapi.json`.
 
@@ -361,14 +395,14 @@ llama `TasksControllerList`.
   en `mu`:
 
   ```
-  tasks/tasks.go:24:2: newman: no provider for sync.Mutex, required by parameter mu of tasks.NewTasksController (NM401)
+  newman: no provider for sync.Mutex, required by parameter mu of api.NewTasksController (NM401)
   	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns sync.Mutex, or make it a module with a rule of newman.yaml
   ```
 
 - Un handler con otra firma. Real, con `List(ctx context.Context) ([]Task, error)`:
 
   ```
-  tasks/tasks.go:48:27: netman: handler List must take (ctx context.Context, in In) (NT104)
+  netman: handler List must take (ctx context.Context, in In) (NT104)
   	a handler is func (c *Controller) Name(ctx context.Context, in In) (Out, error), with In a struct, struct{} if it reads nothing
   ```
 
@@ -383,12 +417,13 @@ llama `TasksControllerList`.
 
 **Archivos que cambian:**
 
-- `tasks/tasks.go`: `ListTasksIn` con `Done bool query:"done"`,
-  `Tags []string query:"tag"` y `Limit int header:"X-Limit"`; `List` filtra
-  por estado y etiquetas (`hasAll`) y corta en `Limit`; `GetTaskIn` con
-  `ID int64 path:"id"` y `Get` con `//netman:get /tasks/{id}` que devuelve
+- `internal/tasks/api/tasks_dto.go`: `ListTasksIn` con `Done bool query:"done"`,
+  `Tags []string query:"tag"` y `Limit int header:"X-Limit"`, y `GetTaskIn`
+  con `ID int64 path:"id"`.
+- `internal/tasks/api/tasks_controller.go`: `List` filtra por estado y
+  etiquetas (`hasAll`) y corta en `Limit`. `Get` con `//netman:get /tasks/{id}` que devuelve
   `netman.NotFound("task %d does not exist", id)`. Importa netman.
-- `main_test.go`: `TestList` con filtros y `TestGet` con el 404 como
+- `cmd/server/main_test.go`: `TestList` con filtros y `TestGet` con el 404 como
   `*netman.Problem`.
 
 **Conceptos:** `path`, `query`, `header` (y `cookie`, sin usar); cada
@@ -417,13 +452,13 @@ cero no se mandan).
 - Un campo de `In` sin origen. Real, con `Search string` sin tag:
 
   ```
-  tasks/tasks.go:52:2: netman: field Search has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
+  netman: field Search has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
   ```
 
 - Una ruta con `{id}` sin su campo `path:"id"`. Real, con `ID int64 query:"id"`:
 
   ```
-  tasks/tasks.go:93:27: netman: route GET /tasks/{id} has {id}, and no field of tasks.GetTaskIn has path:"id" (NT202)
+  netman: route GET /tasks/{id} has {id}, and no field of api.GetTaskIn has path:"id" (NT202)
   ```
 
 - Esperar que `?done` ausente sea "todas": un bool ausente es `false`.
@@ -437,13 +472,16 @@ correcto.
 
 **Archivos que cambian:**
 
-- `tasks/tasks.go`: `CreateTaskIn{Body CreateTaskBody}` y `Create` con
+- `internal/tasks/api/tasks_dto.go`: agrega los inputs y los cuerpos de
+  las tres escrituras.
+- `internal/tasks/api/tasks_controller.go`: incorpora `next` al empezar a
+  asignar ids a tareas nuevas. `Create` lee `CreateTaskIn` y lleva
   `//netman:post /tasks` y `//netman:status 201` (prioridad `"normal"` si no
   viene); `UpdateTaskIn{ID path, Body UpdateTaskBody}` con punteros
   (`*string`, `*bool`) para un PATCH parcial, `//netman:patch /tasks/{id}`;
   `DeleteTaskIn{ID path}` y `Delete` con `//netman:delete /tasks/{id}`,
   `//netman:status 204` y `Out struct{}`.
-- `main_test.go`: `TestCreateUpdateDelete`.
+- `cmd/server/main_test.go`: `TestCreateUpdateDelete`.
 
 **Conceptos:** el campo `Body` es siempre el JSON del cuerpo (no va en GET ni
 DELETE); `//netman:status` de 200 a 299; con 204 el handler devuelve
@@ -471,19 +509,19 @@ PUT es igual con `//netman:put` (la app no lo usa).
 - `Body` en un DELETE (o GET). Real:
 
   ```
-  tasks/tasks.go:172:2: netman: DELETE requests have no body; read the field from path, query or header (NT204)
+  netman: DELETE requests have no body; read the field from path, query or header (NT204)
   ```
 
 - Un 204 que devuelve algo. Real, con `Delete` que devuelve `(Task, error)`:
 
   ```
-  tasks/tasks.go:179:27: netman: a 204 response has no body: Delete must return (struct{}, error) (NT106)
+  netman: a 204 response has no body: Delete must return (struct{}, error) (NT106)
   ```
 
 - Usar `//netman:status` para un error. Real, con `//netman:status 404`:
 
   ```
-  tasks/tasks.go:178:1: netman: //netman:status takes one status of success, from 200 to 299, as in //netman:status 201 (NT106)
+  netman: //netman:status takes one status of success, from 200 to 299, as in //netman:status 201 (NT106)
   	errors set their status with a problem: return netman.NotFound(...)
   ```
 
@@ -496,16 +534,16 @@ el 422.
 
 **Archivos que cambian:**
 
-- `tasks/tasks.go`, solo tags:
+- `internal/tasks/api/tasks_dto.go`, solo tags:
   - `ListTasksIn.Limit`: `validate:"min=0,max=50"` (una cabecera).
   - `GetTaskIn.ID`, `UpdateTaskIn.ID`, `DeleteTaskIn.ID`: `validate:"min=1"`.
   - `CreateTaskBody`: `Title` `required,max=100`; `Priority`
     `omitempty,oneof=low normal high`; `Tags` `max=5,dive,required,max=20`.
   - `UpdateTaskBody` (punteros): `Title` `min=1,max=100`; `Priority`
     `oneof=low normal high`: valen para lo que apuntan, si viene.
-- `main_test.go`: `TestValidation` (3 errores, el tercero en `#/tags/1`).
+- `cmd/server/main_test.go`: `TestValidation` (3 errores, el tercero en `#/tags/1`).
 - `go.mod`: tagman vuelve a ser dependencia directa (`go mod tidy`).
-- Generado nuevo: `tasks/tagman_gen.go` (los `Validate()`).
+- Generado nuevo: `internal/tasks/api/tagman_gen.go` (los `Validate()`).
 
 **Conceptos:** tagman convierte los tags en `Validate()` al generar (sin
 reflection); netman lo llama antes del handler; **422** con un error por
@@ -531,7 +569,7 @@ la vez; `dive`; `omitempty`; reglas en punteros; 400 (no se puede leer) vs
 - Una regla mal escrita. Real, con `validate:"requird,max=100"`:
 
   ```
-  tasks/tasks.go:112:2: tagman: field Title of CreateTaskBody: unknown rule requird (TM201)
+  tagman: field Title of CreateTaskBody: unknown rule requird (TM201)
   	did you mean required?
   ```
 
@@ -539,7 +577,7 @@ la vez; `dive`; `omitempty`; reglas en punteros; 400 (no se puede leer) vs
   `validate:"max=5,required,max=20,dive"`:
 
   ```
-  tasks/tasks.go:114:2: tagman: field Tags of CreateTaskBody: invalid tag validate:"max=5,required,max=20,dive": dive must be followed by the rules of the elements (TM205)
+  tagman: field Tags of CreateTaskBody: invalid tag validate:"max=5,required,max=20,dive": dive must be followed by the rules of the elements (TM205)
   ```
 
 - Poner `required` en un `bool` o en un número esperando "que venga": para
@@ -554,18 +592,19 @@ esconder los inesperados.
 
 **Archivos que cambian:**
 
-- `tasks/tasks.go`:
+- `internal/tasks/api/tasks_controller.go`:
   - `save(t)`: guarda si ninguna otra tarea tiene el mismo título; si no,
     `fmt.Errorf("task %d has title %q: %w", other.ID, t.Title, errTitleTaken)`.
     Lo usan `Create` y `Update`.
   - `saveError(err, title)`: `errTitleTaken` →
     `netman.Conflict("a task titled %q already exists", title).WithCause(err)`;
     cualquier otro error se devuelve tal cual (500 sin detalles).
-  - `taskNotDone(id)`: un `*netman.Problem` propio con `Status: 409`,
-    `Type: "https://example.com/problems/task-not-done"`,
-    `Title: "Task not done"` y `Detail`. `Delete` lo devuelve si la tarea
-    no está completada.
-- `main_test.go`: `TestConflicts` (409 y el `Type` propio).
+  - `Delete` llama a `taskNotDone(id)` si la tarea sigue pendiente.
+- `internal/tasks/api/problems.go`: declara `taskNotDone(id)`, un
+  `*netman.Problem` con `Status: 409`,
+  `Type: "https://example.com/problems/task-not-done"`,
+  `Title: "Task not done"` y `Detail`.
+- `cmd/server/main_test.go`: `TestConflicts` (409 y el `Type` propio).
 
 **Conceptos:** `application/problem+json` (RFC 9457) con `type`, `title`,
 `status`, `detail`; `netman.NotFound`, `BadRequest`, `Unauthorized`,
@@ -619,71 +658,58 @@ X-Request-Id: 261d7fbf9e23a3bafd1f95b75740b14e
 
 ---
 
-## 07-servicios — Services, repositories e inyección
+## 07-servicios — Capas, repositorios y casos de uso
 
-**Objetivo:** separar el controller (HTTP), el service (reglas) y el
-repository (datos), y dejar que newman los conecte.
+**Objetivo:** conectar las escrituras a casos de uso y las lecturas a un
+repositorio de dominio. La regla de borrado pertenece a `domain.Task`.
 
-**Archivos que cambian:**
+**Cómo se obtuvo:** se prepararon las piezas dentro de la feature con
+estos comandos y se completaron sus modelos, operaciones y mappers:
 
-- `newman.yaml`: se descomentan las reglas `*Service` y `*Repository`.
-- `tasks/repository.go` (nuevo): `TasksRepository` con `mu`, `tasks` y
-  `next` `newman:"-"`; `Init()` con las tareas de ejemplo; `List`, `Find`,
-  `Insert` (asigna el id), `Save`, `Remove`; `errTitleTaken` como un índice
-  único de una base de datos.
-- `tasks/service.go` (nuevo): `TasksService{repo *TasksRepository}` con
-  `List` (filtros), `Get`, `Create` (prioridad por defecto), `Update`,
-  `Delete` (solo completadas); `saveError` y `taskNotDone` se mudan aquí.
-- `tasks/tasks.go`: `TasksController{tasks *TasksService}`; cada handler es
-  una línea que llama al service. Los tipos `In` y los tags no cambian.
-- Generado: `tasks/newman_structs_gen.go` con
-  `NewTasksController(tasks *TasksService)`,
-  `NewTasksService(repo *TasksRepository)` y `NewTasksRepository()` (que
-  llama a `Init`).
+```sh
+go tool netman new repository --source local tasks Task
+go tool netman new usecase tasks CreateTask
+go tool netman new usecase tasks UpdateTask
+go tool netman new usecase tasks DeleteTask
+```
 
-**Conceptos:** módulos desde structs: el sufijo y la regla de `newman.yaml`
-los registran; cada campo es una dependencia (por tipo) salvo `newman:"-"`;
-newman escribe los constructores y el contenedor al generar (sin
-reflection); `lifetime: auto`: los tres son singletons porque ninguno
-depende de algo por petición (con un módulo `Scoped`, como uno que lee
-`*http.Request`, serían uno por petición); el estado vive ahora en el
-repositorio; la API no cambia (mismas respuestas).
+- `domain/task.go` declara la entidad sin tags y `CheckDeletion`.
+  `task_repository.go` define lo que necesitan el controller y los casos
+  de uso. `errors.go` indica tarea inexistente, tarea pendiente o título
+  duplicado sin depender de HTTP.
+- `usecase/` contiene un `Execute` por escritura. Cada caso de uso recibe
+  `domain.TaskRepository` y un input propio.
+- `data/task_repository.go` enlaza la interfaz con `//newman:bind` y
+  delega en `TaskLocalDataSource`. La fuente local singleton inicializa
+  las tres tareas de ejemplo y convierte sus filas en entidades del dominio.
+  Para borrar, el caso de uso llama a `Find`, comprueba `task.CheckDeletion()`
+  y llama a `Remove`. Para actualizar, llama a `Find`, cambia los campos
+  presentes en el input y guarda con `Update`.
+- `api/tasks_controller.go` lee a través de `domain.TaskRepository` e
+  invoca los casos de uso para escribir. `tasks_mapper.go` convierte los
+  inputs y las respuestas. `problems.go` traduce los errores a Problem.
+- El comando del repositorio añade `*Repository` y `*DataSource`. El
+  primer caso de uso añade `*UseCase`. Los comandos dejan las reglas
+  en el orden `*UseCase`, `*Repository`, `*DataSource`, `*Controller`.
+  Newman crea los constructores e inyecta las dependencias.
 
 **Peticiones grabadas:**
 
 | id | petición | status | qué muestra |
 |---|---|---|---|
-| `listar` | `GET /tasks` | 200 | la misma respuesta que antes |
-| `crear` | `POST /tasks` `{"title":"Separar en capas",...}` | 201 | controller → service → repository |
-| `duplicada` | `POST /tasks` `{"title":"Separar en capas"}` | 409 | el error del repositorio, traducido por el service |
-| `borrar-pendiente` | `DELETE /tasks/4` | 409 | la regla vive en el service |
-| `una-tarea` | `GET /tasks/4` | 200 | |
+| `listar` | `GET /tasks` | 200 | lectura directa a través del repositorio |
+| `crear` | `POST /tasks` | 201 | escritura a través de un caso de uso |
+| `duplicada` | `POST /tasks` con el mismo título | 409 | traducción del error en la API |
+| `borrar-pendiente` | `DELETE /tasks/4` | 409 | el dominio pide completar la tarea |
+| `una-tarea` | `GET /tasks/4` | 200 | lectura directa a través del repositorio |
 
 **Errores frecuentes:**
 
-- Un tipo sin su regla en `newman.yaml`. Real, sin la regla `*Service`:
-
-  ```
-  tasks/tasks.go:19:2: newman: no provider for *tasks.TasksService, required by parameter tasks of tasks.NewTasksController (NM401)
-  	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns *tasks.TasksService, or make it a module with a rule of newman.yaml
-  ```
-
-- Descomentar una regla antes de tener un tipo de su clase (aviso; genera
-  igual). Real, con la regla `*Guard` descomentada en este paso:
-
-  ```
-  newman.yaml:12:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
-  ```
-
-- Una dependencia circular. Real, con un campo `svc *TasksService` en el
-  repositorio:
-
-  ```
-  tasks/service.go:15:6: newman: circular dependency detected (NM405)
-  	   *tasks.TasksService (tasks.NewTasksService, singleton)
-  	-> *tasks.TasksRepository (tasks.NewTasksRepository, singleton)
-  	-> *tasks.TasksService (tasks.NewTasksService, singleton)
-  ```
+- Si falta la regla de newman de una pieza, aparece NM401 por la
+  dependencia que el contenedor no puede proveer.
+- Un import de `api` a `data` emite NT401. El controller recibe la
+  interfaz de `domain`; `//newman:bind` elige su implementación.
+- Un tag `json` en `domain.Task` emite NT402. El contrato HTTP es el DTO.
 
 ---
 
@@ -693,16 +719,16 @@ repositorio; la API no cambia (mismas respuestas).
 
 **Archivos que cambian:**
 
-- `newman.yaml`: se descomenta la regla `*Guard`.
-- `tasks/guard.go` (nuevo): `AuthGuard struct{}` con
+- `newman.yaml`: se añade la regla `*Guard` con `packages: "example.com/tareas/internal/*/api"`.
+- `internal/tasks/api/guard.go` (nuevo): `AuthGuard struct{}` con
   `Allow(ctx context.Context, r *http.Request) error`: lee
   `Authorization: Bearer <token>`; token ausente o desconocido →
   `netman.Unauthorized("send a valid token in the Authorization header")`;
   token de lector → `netman.Forbidden("a %s cannot change tasks", role)`.
   Tokens fijos en `roles`: `ana-token` (editor), `luis-token` (reader).
-- `tasks/tasks.go`: `//netman:use AuthGuard` en `Create`, `Update` y
+- `internal/tasks/api/tasks_controller.go`: `//netman:use AuthGuard` en `Create`, `Update` y
   `Delete` (no en `List` ni `Get`).
-- `main_test.go`: `c.Header.Set("Authorization", "Bearer ana-token")` en las
+- `cmd/server/main_test.go`: `c.Header.Set("Authorization", "Bearer ana-token")` en las
   pruebas que escriben; `TestGuard` (401 y 403).
 
 **Conceptos:** un guard es un módulo de newman (struct con sufijo `Guard`)
@@ -729,20 +755,20 @@ vs 403 (no puedes); `c.Header` del cliente va en cada petición.
 - El guard sin su regla en `newman.yaml`. Real (una línea por ruta que lo usa):
 
   ```
-  tasks/tasks.go:67:1: netman: AuthGuard is not a module of newman (NT302)
+  netman: AuthGuard is not a module of newman (NT302)
   	add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto (or "*Middleware")
   ```
 
 - `Allow` con otra firma. Real, con `Allow(r *http.Request) error`:
 
   ```
-  tasks/tasks.go:67:1: netman: AuthGuard has no method Allow(ctx context.Context, r *http.Request) error, of a guard, nor Wrap(next http.Handler) http.Handler, of a middleware (NT302)
+  netman: AuthGuard has no method Allow(ctx context.Context, r *http.Request) error, of a guard, nor Wrap(next http.Handler) http.Handler, of a middleware (NT302)
   ```
 
 - Un nombre mal escrito en `//netman:use`. Real, con `//netman:use AuthGaurd`:
 
   ```
-  tasks/tasks.go:67:1: netman: //netman:use AuthGaurd: nothing named AuthGaurd in package tasks or in a package that this file imports (NT301)
+  netman: //netman:use AuthGaurd: nothing named AuthGaurd in package api or in a package that this file imports (NT301)
   ```
 
 ---
@@ -754,17 +780,17 @@ formas, y entender el orden.
 
 **Archivos que cambian:**
 
-- `newman.yaml`: se descomenta la regla `*Middleware`.
-- `tasks/middleware.go` (nuevo): `NoStoreMiddleware struct{}` con
+- `newman.yaml`: se añade la regla `*Middleware` singleton con `packages: "example.com/tareas/internal/*/api"`.
+- `internal/tasks/api/middleware.go` (nuevo): `NoStoreMiddleware struct{}` con
   `Wrap(next http.Handler) http.Handler` (pone `Cache-Control: no-store`), un
   módulo (`netman.Wrapper`); y `AllowAnyOrigin`, una función
   `func(http.Handler) http.Handler` (`netman.Middleware`) que pone
   `Access-Control-Allow-Origin: *`.
-- `tasks/tasks.go`: `//netman:use NoStoreMiddleware` en el comentario del
+- `internal/tasks/api/tasks_controller.go`: `//netman:use NoStoreMiddleware` en el comentario del
   tipo `TasksController` (todas sus rutas); `//netman:use AllowAnyOrigin` en
   `List` y `Get`.
-- `main_test.go`: `TestMiddlewares` con `httptest.NewServer(netman.Handler(netman.Config{}, netmanHandler()))`,
-  porque el cliente no devuelve las cabeceras.
+- `cmd/server/main_test.go`: `TestMiddlewares` envía peticiones al handler
+  con `httptest.NewRecorder` para comprobar las cabeceras.
 
 **Conceptos:** dos formas de middleware: módulo con `Wrap` o función (así
 sirve cualquier middleware estándar de Go); un middleware envuelve la
@@ -787,11 +813,12 @@ otras rutas ni el 404 del router.
 
 **Errores frecuentes:**
 
-- Un middleware que depende de algo por petición. Real, con un campo
-  `r *http.Request` en `NoStoreMiddleware`:
+- Un middleware con `lifetime: auto` que depende de algo por petición.
+  Por ejemplo, agregar un campo `r *http.Request` en `NoStoreMiddleware`
+  y usar `auto` en la regla produce NT303:
 
   ```
-  tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
+  netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
   	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
   	with lifetime auto, it is scoped when it depends on a scoped module or on a value of the request (context.Context or *http.Request); newman -inspect shows why
   ```
@@ -800,7 +827,7 @@ otras rutas ni el 404 del router.
   `main`, no puede nombrarla. Real, con `allowAnyOrigin`:
 
   ```
-  tasks/tasks.go:36:1: netman: the generated code cannot name allowAnyOrigin, which is not exported (NT205)
+  netman: the generated code cannot name allowAnyOrigin, which is not exported (NT205)
   ```
 
 - Olvidar el orden: middlewares (los del controller por fuera, los de la
@@ -816,16 +843,16 @@ el servidor desde el entorno.
 
 **Archivos que cambian:**
 
-- `tasks/tasks.go`: `//netman:prefix /tasks` sobre `TasksController`; las
+- `internal/tasks/api/tasks_controller.go`: `//netman:prefix /tasks` sobre `TasksController`; las
   rutas pasan a `/` y `/{id}` (`//netman:get /` es `GET /tasks`). La API no
   cambia: `openapi.json` queda igual.
-- `config.go` (nuevo, paquete `main`): `Settings{MaxBodyBytes int64}`;
+- `cmd/server/config.go` (nuevo, paquete `main`): `Settings{MaxBodyBytes int64}`;
   `NewSettingsSingleton() (*Settings, error)` lee `TAREAS_MAX_BODY_BYTES`
   (1 KiB si no está; un valor que no es número es un error y la app no
   arranca); `NetmanConfig(s *Settings) netman.Config` con `MaxBodyBytes` y
   `Middlewares: []netman.Middleware{securityHeaders}`; `securityHeaders` pone
   `X-Content-Type-Options: nosniff` y `X-Frame-Options: DENY`.
-- `main_test.go`: `TestConfig`: el cliente usa la misma configuración (413
+- `cmd/server/main_test.go`: `TestConfig`: el cliente usa la misma configuración (413
   con un cuerpo de 2 KiB) y `netmanConfig()` para servir con `httptest`.
 
 **Conceptos:** `//netman:prefix` (sobre el tipo; puede tener wildcards);
@@ -861,20 +888,20 @@ configuración salvo el logger.
 - Un prefijo sin `/` inicial (o con `/` final). Real, con `//netman:prefix tasks`:
 
   ```
-  tasks/tasks.go:20:1: netman: //netman:prefix takes one path that starts with / and does not end with /, as in //netman:prefix /users (NT101)
+  netman: //netman:prefix takes one path that starts with / and does not end with /, as in //netman:prefix /users (NT101)
   ```
 
 - Al hacer relativas las rutas, perder un wildcard. Real, con `Get` en
   `//netman:get /` en lugar de `//netman:get /{id}`:
 
   ```
-  tasks/tasks.go:45:2: netman: field ID has path:"id", and route GET /tasks has no {id} (NT202)
+  netman: field ID has path:"id", and route GET /tasks has no {id} (NT202)
   ```
 
 - `NetmanConfig` con otra forma. Real, devolviendo `*netman.Config`:
 
   ```
-  config.go:36:6: netman: NetmanConfig returns (*netman.Config); declare func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman (NT007)
+  netman: NetmanConfig returns (*netman.Config); declare func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman (NT007)
   ```
 
 ---
@@ -884,16 +911,17 @@ configuración salvo el logger.
 **Objetivo:** probar la API entera en memoria con el cliente generado, y
 aislar cada prueba con su propio repositorio.
 
-**Archivos que cambian:** solo `main_test.go`, reescrito:
+**Archivos que cambian:** las pruebas de `cmd/server/main_test.go` usan
+el cliente generado con un repositorio aislado por prueba.
 
 - `newEditor()`: un cliente con `c.Header.Set("Authorization", "Bearer ana-token")`.
 - `problem(t, err, status)`: `errors.As(err, &p)` a `*netman.Problem` y
   compara el status.
-- `newRepository(t)`: `repo := tasks.NewTasksRepository()` (el constructor
-  generado, que llama a `Init`) y `newmanReplace(t).TasksRepository(repo)`:
-  mientras dura la prueba, el service y el controller usan ese repositorio;
-  lo que una prueba cambia no se ve en las demás, y la prueba puede mirar
-  dentro (`repo.Find`).
+- `newRepository(t)` crea una fuente local inicializada con
+  `datasource.NewTaskLocalDataSource()` y la conecta con
+  `data.NewTaskRepository(source)`. `newmanReplace(t).TaskRepositoryAsTaskRepository(repo)`
+  reemplaza la interfaz que reciben el controller y los casos de uso
+  durante la prueba.
 - `TestList` (filtros, `Tags` en la query y `Limit` en la cabecera, 422 de
   `X-Limit`), `TestGet`, `TestCreate` (201 con id 4, 409, 422 con los tres
   pointers), `TestUpdateDelete` (409 con el `Type` propio, PATCH, 204, 404),
@@ -903,12 +931,12 @@ aislar cada prueba con su propio repositorio.
 
 **Conceptos:** `netman_gen_test.go` (generado, `_test.go`: `httptest` no llega
 al binario); `newNetmanClient()` con un método por ruta
-(`TasksControllerCreate(tasks.CreateTaskIn) (tasks.Task, error)`), que arma la
+(`TasksControllerCreate(api.CreateTaskIn) (api.Task, error)`), que arma la
 petición como un cliente HTTP (valores cero no se mandan) y la sirve en
 memoria con el router que sirve `netman.Run()`; un status de error vuelve como
 `*netman.Problem` con `Status`, `Type`, `Detail` y `Errors`; `c.Header`;
 `newmanReplace(t)` (de `newman_gen.go`) con un método por módulo; para ver
-cabeceras, `httptest.NewServer(netman.Handler(cfg, netmanHandler()))`.
+cabeceras, `httptest.NewRecorder()` con `netman.Handler(cfg, netmanHandler())`.
 
 **Peticiones grabadas** (lo que mandan las pruebas):
 
@@ -921,27 +949,27 @@ cabeceras, `httptest.NewServer(netman.Handler(cfg, netmanHandler()))`.
 **Errores frecuentes:**
 
 - Nombrar una función de prueba con un nombre reservado. Real, con
-  `func netmanEditor()` en `main_test.go`:
+  `func netmanEditor()` en `cmd/server/main_test.go`:
 
   ```
-  main_test.go:17:6: netman: netmanEditor is reserved for code generated by netman; rename it (NT005)
+  netman: netmanEditor is reserved for code generated by netman; rename it (NT005)
   ```
 
 - Usar `netman.Register` o `netman.App`, del código generado (NT014). Real,
   con `main` de 01-instalacion cambiado a `func main() {`,
-  `netman.Register(netman.App{})` (línea 9) y `netman.Run()`, y
+  `netman.Register(netman.App{})` y `netman.Run()`, y
   `go run github.com/gucodero/netman/cmd/netman ./...` (exit 1):
 
   ```
-  main.go:9:2: netman: netman.Register is for code generated by netman; delete this use (NT014)
+  netman: netman.Register is for code generated by netman; delete this use (NT014)
   	netman_gen.go registers the application; main calls netman.Run()
-  main.go:9:18: netman: netman.App is for code generated by netman; delete this use (NT014)
+  netman: netman.App is for code generated by netman; delete this use (NT014)
   	netman_gen.go registers the application; main calls netman.Run()
   ```
 
-- Llamar a `serve()` en una prueba, como en una versión anterior: compila,
-  con un aviso. Real, con esta prueba al final de `main_test.go` (líneas
-  179-184) y `netman -check ./...` (exit 0: es un aviso):
+- Llamar a `serve()` en una prueba emite NT011. La siguiente prueba
+  al final de `cmd/server/main_test.go` produce el aviso con
+  `netman -check ./...` (exit 0):
 
   ```go
   func TestServe(t *testing.T) {
@@ -953,7 +981,7 @@ cabeceras, `httptest.NewServer(netman.Handler(cfg, netmanHandler()))`.
   ```
 
   ```
-  main_test.go:181:13: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
+  netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
   	to test routes, use newNetmanClient() or netmanHandler(); to test how the application starts, run the test binary as a subprocess that calls main(), as the README of netman shows in Pruebas: netmanClient
   	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
   ```
@@ -961,9 +989,9 @@ cabeceras, `httptest.NewServer(netman.Handler(cfg, netmanHandler()))`.
 - Probar el arranque llamando a `main()`: `netman.Run()` no devuelve. La
   página muestra `TestMain` y `TestStart`, que corren `main()` en un proceso
   hijo con `TAREAS_RUN_MAIN=1`, `PORT=0` y `TAREAS_MAX_BODY_BYTES=mucho`; no
-  son parte de `main_test.go`. Real, agregados al final de `main_test.go` de
+  son parte de `cmd/server/main_test.go`. Real, agregados al final de `cmd/server/main_test.go` de
   este paso con los imports `bytes`, `context`, `os`, `os/exec` y `time`:
-  `go test -run TestStart -v .` da `--- PASS: TestStart` y `ok`, y
+  `go test -run TestStart -v ./cmd/server` da `--- PASS: TestStart` y `ok`, y
   `netman -check ./...` sigue en 0.
 - Compartir estado entre pruebas: sin `newmanReplace`, todas usan el mismo
   repositorio singleton, y el orden de las pruebas cambia los resultados.
@@ -979,15 +1007,15 @@ día.
 
 **Archivos que cambian:**
 
-- `main.go`: el comentario del paquete pasa a ser la descripción de la API
+- `cmd/server/main.go`: el comentario del paquete pasa a ser la descripción de la API
   (en español) y agrega `//netman:title Tareas API`,
   `//netman:version 1.0.0` y `//netman:openapi /openapi.json`.
-- `tasks/tasks.go`: los comentarios de los handlers se reescriben para la
+- `internal/tasks/api/tasks_controller.go`: los comentarios de los handlers se reescriben para la
   documentación: la primera oración es el `summary` y el comentario entero
   la `description` (por ejemplo `List devuelve las tareas pendientes,
   ordenadas por id.` y un párrafo sobre `?done`, `?tag` y `X-Limit`). netman
   no quita el nombre del método del comentario.
-- `main_test.go`: `TestOpenAPI` compara `GET /openapi.json` con el archivo.
+- `cmd/server/main_test.go`: `TestOpenAPI` compara `GET /openapi.json` con el archivo.
 - Generados: `openapi.json` (info nueva, descripciones) y `netman_gen.go`
   (sirve el archivo como constante).
 
@@ -1017,7 +1045,7 @@ usan `Problem`; el archivo servido pasa por los middlewares de
   `//netman:openapi /tasks`:
 
   ```
-  main.go:7:1: netman: //netman:openapi /tasks conflicts with a route: GET /tasks matches the same requests as GET /tasks (NT103)
+  netman: //netman:openapi /tasks conflicts with a route: GET /tasks matches the same requests as GET /tasks (NT103)
   	openapi.json is served at GET /tasks; choose another path
   ```
 
@@ -1032,22 +1060,35 @@ usan `Problem`; el archivo servido pasa por los middlewares de
 **Objetivo:** compilar el binario, configurarlo con variables de entorno,
 verificar en CI y saber actualizar netman.
 
+**Comandos para preparar la feature**, desde la raíz de la app del paso 12:
+
+```sh
+go tool netman new feature health
+go tool netman new controller health Health
+```
+
+Se completan el controller y el DTO con el endpoint de salud. Se traducen
+los cinco `doc.go` y se retiran a mano `api/health_mapper.go`,
+`api/problems.go` y `domain/errors.go`. El handler devuelve su DTO sin
+transformaciones ni errores de dominio. La regla `*Controller` del paso
+anterior ya cubre la feature.
+
 **Archivos que cambian:**
 
-- `health/health.go` (nuevo paquete): `HealthController` con
+- `internal/health/api/health_controller.go` y `health_dto.go` (nueva feature): `HealthController` con
   `//netman:get /healthz` que responde `{"status":"ok"}`, para un balanceador
   o Kubernetes. Muestra un segundo controller en otro paquete: la regla
   `*Controller` lo registra sin tocar nada más.
-- `config.go`: `Settings.LogJSON`, de `TAREAS_LOG` (`text` por defecto,
+- `cmd/server/config.go`: `Settings.LogJSON`, de `TAREAS_LOG` (`text` por defecto,
   `json`, otro valor es un error); con JSON, `NetmanConfig` pone
   `Logger: slog.New(slog.NewJSONHandler(os.Stderr, nil))`.
 - `.github/workflows/ci.yml` (nuevo): el CI de la app, para su repositorio
   (`gofmt -l .`, `netman -check ./...`, `go vet ./...`, `go test ./...`).
   En este repositorio no corre: GitHub solo lee `.github/workflows` de la
   raíz.
-- `main_test.go`: `TestHealth`.
+- `cmd/server/main_test.go`: `TestHealth`.
 
-**Conceptos:** `go build -o tareas .` (los archivos generados están en el
+**Conceptos:** `go build -o tareas ./cmd/server` (los archivos generados están en el
 repo: compilar no necesita generar); `PORT` (o `Addr` en `NetmanConfig`);
 apagado ordenado con SIGTERM (10 s por defecto, `ShutdownTimeout`); logs
 JSON con `slog`; `netman -check ./...` en CI; actualizar:
@@ -1059,7 +1100,7 @@ para CI y agentes; `-explain`.
 **Salidas reales:**
 
 ```sh
-go build -o tareas .
+go build -o tareas ./cmd/server
 TAREAS_LOG=json PORT=9090 ./tareas
 ```
 
@@ -1075,136 +1116,44 @@ Sin `TAREAS_LOG`:
 2026/12/06 10:52:24 INFO request method=GET path=/healthz status=200 duration=96.458µs bytes=16 id=e1d421961e59cf98bba6390d08369302
 ```
 
-`netman -check ./...` con un handler cambiado sin generar (real: la ruta de
-`Check` cambiada a `/health`), exit 1:
+`netman -check ./...` informa los generados desactualizados y sale con
+código 1. Al cambiar la ruta de `Check` a `/health` sin regenerar, la
+salida es la siguiente.
 
 ```
-netman: netman_gen.go is out-of-date; run go generate
-netman: openapi.json is out-of-date; run go generate
-netman: netman_gen_test.go is out-of-date; run go generate
+netman: cmd/server/netman_gen.go is out-of-date; run go generate
+netman: cmd/server/openapi.json is out-of-date; run go generate
+netman: cmd/server/netman_gen_test.go is out-of-date; run go generate
 ```
 
-Sin los generados del paquete de `main` (real: borrados `newman_gen.go`,
-`netman_gen.go`, `netman_gen_test.go`, `openapi.json` y
-`netman_scope_gen.go`), `go build -o tareas .` compila y `PORT=0 ./tareas`
-sale con 1:
+Si faltan los cinco generados de `cmd/server`,
+`go build -o tareas ./cmd/server` compila y `PORT=0 ./tareas` sale con
+código 1.
 
 ```
-2026/12/06 14:57:35 ERROR netman: no application is registered: netman_gen.go is missing or was generated by another version of netman; run go generate ./... in the package of main
+2026/12/07 00:29:41 ERROR netman: no application is registered: netman_gen.go is missing or was generated by another version of netman; run go generate ./... in the package of main
 ```
 
-Y `netman -check ./...`, exit 1:
+En el mismo caso, `netman -check ./...` sale con código 1.
 
 ```
-netman: newman_gen.go is missing; run go generate
-netman: netman_gen.go is missing; run go generate
-netman: openapi.json is missing; run go generate
-netman: netman_gen_test.go is missing; run go generate
-netman: netman_scope_gen.go is missing; run go generate
+netman: cmd/server/newman_gen.go is missing; run go generate
+netman: cmd/server/netman_gen.go is missing; run go generate
+netman: cmd/server/openapi.json is missing; run go generate
+netman: cmd/server/netman_gen_test.go is missing; run go generate
+netman: cmd/server/netman_scope_gen.go is missing; run go generate
 ```
 
-En 01-instalacion, al mover `main.go` y `main_test.go` a `cmd/tareas`,
-`netman -check ./...` desde la raíz marca el `newman_gen.go` anterior como
-`stale`. `go run github.com/gucodero/netman/cmd/netman ./...` desde la raíz
-termina con 0:
+Desde la raíz, `go tool netman -json -check ./...` lista el estado de cada
+generado. Una app al día da `"ok": true`, `"diagnostics": []` y todos los
+archivos con `"status": "up-to-date"`. Sus rutas de archivo son absolutas.
 
-```
-netman: written cmd/tareas/newman_gen.go
-netman: removed newman_gen.go
-netman: written cmd/tareas/netman_gen.go
-netman: written cmd/tareas/openapi.json
-netman: written cmd/tareas/netman_gen_test.go
-netman: written cmd/tareas/netman_scope_gen.go
-netman: removed netman_gen.go
-netman: removed netman_gen_test.go
-netman: removed openapi.json
-netman: removed netman_scope_gen.go
-```
-
-En otra copia del paso 1, `go generate ./...` con la directiva
-`//go:generate go run github.com/gucodero/netman/cmd/netman ../../...` en
-`cmd/tareas/main.go` hizo los mismos cambios. Después,
-`go build ./...` y `netman -check ./...` desde la raíz terminaron con 0
-sin imprimir nada.
-
-En 13-produccion, al mover además `config.go`, el `newman_gen.go` anterior
-nombra `Settings`, que ya no está en la raíz: netman lo carga reducido a su
-cláusula `package` y lo borra. `go generate ./...` con la misma directiva
-escribe los cinco generados en `cmd/tareas` y borra los de la raíz, también
-`newman_gen.go` (salida en la página del paso 13). `go build ./...` y
-`netman -check ./...` terminan con 0.
-
-Si la directiva conserva `./...`, Go la corre desde `cmd/tareas` y deja
-fuera `health` y `tasks`: NT008 para esos paquetes y NT006 por falta de
-rutas. Esa generación deja la app respondiendo 404 a todo.
-
-`netman -json -check ./...` con todo al día (rutas abreviadas a `./`):
-
-```json
-{
-  "version": 1,
-  "ok": true,
-  "diagnostics": [],
-  "files": [
-    { "file": "./tasks/tagman_gen.go", "status": "up-to-date" },
-    { "file": "./newman_gen.go", "status": "up-to-date" },
-    { "file": "./health/newman_structs_gen.go", "status": "up-to-date" },
-    { "file": "./tasks/newman_structs_gen.go", "status": "up-to-date" },
-    { "file": "./netman_gen.go", "status": "up-to-date" },
-    { "file": "./openapi.json", "status": "up-to-date" },
-    { "file": "./netman_gen_test.go", "status": "up-to-date" },
-    { "file": "./netman_scope_gen.go", "status": "up-to-date" }
-  ]
-}
-```
-
-(`file` es una ruta absoluta en la salida real.) Con un error (el NT201 del
-paso 3), `-json` da:
-
-```json
-{
-  "version": 1,
-  "ok": false,
-  "diagnostics": [
-    {
-      "file": "./tasks/tasks.go",
-      "line": 52,
-      "column": 2,
-      "severity": "error",
-      "code": "NT201",
-      "message": "field Search has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body",
-      "doc": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos"
-    }
-  ]
-}
-```
-
-`netman -inspect -check ./...` trae `program` con `package`, `routes`, `api`,
-`server`, `newman` y `tagman`. Una ruta (real):
-
-```json
-{
-  "method": "GET",
-  "pattern": "/healthz",
-  "handler": "(*example.com/tareas/health.HealthController).Check",
-  "file": "./health/health.go",
-  "line": 18,
-  "column": 28,
-  "doc": "Check responde 200 mientras la app atiende peticiones.",
-  "in": "struct{}",
-  "out": "example.com/tareas/health.Health",
-  "status": 200,
-  "client": "netmanClient.HealthControllerCheck"
-}
-```
-
-Las rutas de `-inspect` en este paso: `GET /healthz`; `GET /tasks` y
-`GET /tasks/{id}` con middlewares `NoStoreMiddleware`, `AllowAnyOrigin`;
-`POST /tasks` (201), `PATCH /tasks/{id}` y `DELETE /tasks/{id}` (204) con
-guard y `NoStoreMiddleware`. `api` es
-`{"title":"Tareas API","version":"1.0.0","description":"...","openapi":"/openapi.json"}`
-y `server` apunta a `NetmanConfig` en `config.go` con params
-`["*example.com/tareas.Settings"]`.
+`go tool netman -inspect -check ./...` añade `program` con `package`,
+`routes`, `api`, `server`, `newman` y `tagman`. En este paso, las rutas son
+`GET /healthz`, `GET /tasks`, `GET /tasks/{id}`, `POST /tasks` (201),
+`PATCH /tasks/{id}` y `DELETE /tasks/{id}` (204). La configuración apunta
+a `NetmanConfig` en `cmd/server/config.go`. `api` describe «Tareas API»,
+versión `1.0.0`, con el documento servido en `/openapi.json`.
 
 `netman -explain NT201`:
 

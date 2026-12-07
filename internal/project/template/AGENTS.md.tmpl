@@ -105,7 +105,8 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
 - `go tool netman new feature orders` creates the five packages.
 - `go tool netman new usecase orders CreateOrder` adds an operation.
 - `go tool netman new repository --source postgres,http orders Stock`
-  adds a domain interface, its implementation and data sources.
+  adds a domain interface, its implementation and data sources. Use
+  `--source local` for data in the process without drivers.
 - `go tool netman new controller orders Orders` adds the HTTP files.
 - The pieces reuse the layer rules in the root `newman.yaml` and add a rule
   for any layer with no coverage. Partial coverage of a layer's new types

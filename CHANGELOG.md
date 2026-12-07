@@ -11,6 +11,9 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ### Agregado
 
+- `netman new repository --source local` prepara una fuente de datos en el
+  proceso, sin drivers, con su representación privada y su mapper.
+
 - `netman new` crea el esqueleto de una feature o añade casos de uso,
   repositorios y controllers con reglas por capa y regeneración. El flag
   `-dry-run` muestra el plan sin escribir. Las piezas reutilizan una regla

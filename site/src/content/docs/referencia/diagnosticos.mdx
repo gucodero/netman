@@ -14,12 +14,12 @@ diagnóstico y qué hacer con los de tagman y newman.
 ## Cómo se lee
 
 ```
-users/users.go:12:2: netman: field Name has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
+internal/hello/api/hello_dto.go:5:2: netman: field Name has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
 ```
 
 | Parte | Qué es |
 |---|---|
-| `users/users.go:12:2` | archivo, línea y columna, relativos al directorio actual; no va si el problema no tiene posición |
+| `internal/hello/api/hello_dto.go:5:2` | archivo, línea y columna, relativos al directorio actual; no va si el problema no tiene posición |
 | `netman` | la herramienta que lo informa: `netman`, `tagman` o `newman` |
 | `warning:` | solo en un aviso |
 | el mensaje | qué pasa y, muchas veces, cómo arreglarlo |
@@ -50,12 +50,11 @@ Con `-json`, cada diagnóstico es un objeto con `file`, `line`, `column`,
 netman: warning: no method has a //netman:get, post, put, patch or delete directive; the application answers 404 to every request (NT006)
 ```
 
-Un aviso es algo que funciona pero probablemente no es lo que quieres: rutas
-que no se sirven (NT008), una operación que `openapi.json` deja fuera (NT107),
-un parámetro que el cliente de pruebas no sabe escribir (NT206). NT010 y
-NT011 marcan lo que una aplicación de netman v0.4 tiene que cambiar para
-pasar a `netman.Run()`: una versión posterior los convierte en errores (ver
-[abajo](#netmanrun-y-newmanscope-nt010-a-nt014)).
+Un aviso informa, por ejemplo, rutas omitidas (NT008), una operación
+que queda fuera de `openapi.json` (NT107) o un parámetro que el cliente de
+pruebas no sabe escribir (NT206). NT010 y NT011 marcan lo que una aplicación de netman v0.4
+tiene que cambiar para pasar a `netman.Run()`. Una versión posterior los
+convierte en errores (ver [abajo](#netmanrun-y-newmanscope-nt010-a-nt014)).
 
 NT401 y NT402 comprueban los límites de las capas cuando el módulo tiene un
 paquete de producción `internal/<feature>/usecase`. Aparecen al
@@ -78,6 +77,7 @@ la misma forma. Los de netman se agrupan por centenas:
 | `NT1xx` | rutas y handlers: directivas, rutas, firmas, status |
 | `NT2xx` | la petición: los campos de `In` |
 | `NT3xx` | guards y middlewares: `//netman:use` |
+| `NT4xx` | arquitectura: imports de las capas y tags de dominio |
 | `NT9xx` | errores internos de netman |
 
 <Aside type="caution" title="NT901">
@@ -184,7 +184,16 @@ una prueba, NT011 dice cómo probar las rutas y el arranque; en una librería
 aplicación pasa al paquete `main`. Cómo migrar está en
 [De `serve()` a `netman.Run()`](/netman/referencia/versiones/#de-serve-a-netmanrun).
 
+Si ejecutas el generador desde `internal/hello/api`, el patrón `./...`
+queda dentro de esa capa y netman emite NT012. Corre
+`go tool netman ./...` desde la raíz para analizar `cmd/server` y las
+features.
+
 ## Avisos de arquitectura
+
+La [guía Estructura](/netman/guias/estructura/#imports-permitidos) detalla
+la señal que activa los avisos, la tabla de imports y las conversiones entre
+capas.
 
 ### NT401
 

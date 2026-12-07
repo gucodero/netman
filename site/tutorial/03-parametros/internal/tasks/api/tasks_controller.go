@@ -1,0 +1,76 @@
+package api
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"sync"
+
+	"github.com/gucodero/netman"
+)
+
+// TasksController atiende las rutas de las tareas. Por ahora las guarda él
+// mismo, en memoria: newman lo crea una sola vez (es singleton), así que
+// todas las peticiones ven el mismo mapa, y el mutex lo protege.
+type TasksController struct {
+	mu    sync.Mutex     `newman:"-"`
+	tasks map[int64]Task `newman:"-"`
+}
+
+// Init corre una vez, después de que newman crea el controller: deja unas
+// tareas de ejemplo.
+func (c *TasksController) Init() {
+	c.tasks = map[int64]Task{}
+	for i, t := range []Task{
+		{Title: "Instalar netman", Done: true, Priority: "high", Tags: []string{"netman"}},
+		{Title: "Escribir el primer controller", Priority: "normal", Tags: []string{"netman", "go"}},
+		{Title: "Comprar café", Priority: "low", Tags: []string{"casa"}},
+	} {
+		t.ID = int64(i + 1)
+		c.tasks[t.ID] = t
+	}
+}
+
+// List devuelve las tareas pendientes, o las completadas con ?done=true,
+// ordenadas por id.
+//
+//netman:get /tasks
+func (c *TasksController) List(ctx context.Context, in ListTasksIn) ([]Task, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := []Task{}
+	for _, id := range slices.Sorted(maps.Keys(c.tasks)) {
+		t := c.tasks[id]
+		if t.Done != in.Done || !hasAll(t.Tags, in.Tags) {
+			continue
+		}
+		if in.Limit > 0 && len(out) == in.Limit {
+			break
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// hasAll dice si have tiene todas las etiquetas de want.
+func hasAll(have, want []string) bool {
+	for _, tag := range want {
+		if !slices.Contains(have, tag) {
+			return false
+		}
+	}
+	return true
+}
+
+// Get devuelve una tarea.
+//
+//netman:get /tasks/{id}
+func (c *TasksController) Get(ctx context.Context, in GetTaskIn) (Task, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t, ok := c.tasks[in.ID]
+	if !ok {
+		return Task{}, netman.NotFound("task %d does not exist", in.ID)
+	}
+	return t, nil
+}

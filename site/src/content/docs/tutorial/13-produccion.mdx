@@ -35,12 +35,33 @@ En este paso vas a:
 
 <Steps>
 
-1. **Crea un controller de salud en `health/health.go`.**
+1. **Crea un controller de salud en `internal/health/api/health_controller.go`.**
 
    Un balanceador de carga o Kubernetes pregunta cada tanto si la app está en
-   pie. Crea el paquete `health` con su controller:
+   pie. Desde la raíz del módulo, crea la feature y su controller:
 
-   <TutorialCode step="13-produccion" file="health/health.go" mark={['8', '17-20']} />
+   <Terminal commands={['go tool netman new feature health', 'go tool netman new controller health Health']}
+     output={`netman: created internal/health/api/doc.go
+netman: created internal/health/data/datasource/doc.go
+netman: created internal/health/data/doc.go
+netman: created internal/health/domain/doc.go
+netman: created internal/health/usecase/doc.go
+netman: created internal/health/api/health_controller.go
+netman: created internal/health/api/health_dto.go
+netman: created internal/health/api/health_mapper.go
+netman: created internal/health/api/problems.go
+netman: created internal/health/domain/errors.go
+netman: generated the code (5 files changed)`}
+   />
+
+   Traduce los cinco `doc.go`. El handler devuelve su DTO directamente.
+   Retira del esqueleto `internal/health/api/health_mapper.go`,
+   `internal/health/api/problems.go` e `internal/health/domain/errors.go`.
+   Escribe la ruta y el DTO:
+
+   <TutorialCode step="13-produccion" file="internal/health/api/health_dto.go" />
+
+   <TutorialCode step="13-produccion" file="internal/health/api/health_controller.go" mark="{6,10-12}" />
 
    - Es un segundo controller, en **otro paquete**. La regla `*Controller` de
      `newman.yaml` lo registra, y `go generate ./...` lo encuentra: no tocas
@@ -49,21 +70,21 @@ En este paso vas a:
      `GET /healthz`.
    - No lee nada de la petición: su `In` es `struct{}`.
 
-2. **Agrega los logs en JSON a `config.go`.**
+2. **Agrega los logs en JSON a `cmd/server/config.go`.**
 
    En producción, los logs suelen ir a un sistema que lee JSON. La app lo
    elige con la variable `TAREAS_LOG`:
 
-   <TutorialDiff step="13-produccion" file="config.go" context={2} />
+   <TutorialDiff step="13-produccion" file="cmd/server/config.go" context={2} />
 
    - `TAREAS_LOG` es `text` (o no está) o `json`. Cualquier otro valor es un
      error, y la app no arranca.
    - Con `json`, `NetmanConfig` pone en `Logger` un `slog` con
      `slog.NewJSONHandler`: la línea de log de cada petición sale en JSON.
 
-3. **Prueba la ruta nueva en `main_test.go`.**
+3. **Prueba la ruta nueva en `cmd/server/main_test.go`.**
 
-   <TutorialDiff step="13-produccion" file="main_test.go" context={1} />
+   <TutorialDiff step="13-produccion" file="cmd/server/main_test.go" context={1} />
 
    El cliente tiene un método nuevo, `HealthControllerCheck`, como cualquier
    otra ruta.
@@ -73,42 +94,7 @@ En este paso vas a:
    En el repositorio de tu app, este archivo va en la raíz, en
    `.github/workflows/ci.yml`:
 
-   ```yaml title=".github/workflows/ci.yml" {20-30}
-   # CI de la app: en su repositorio va en .github/workflows/ci.yml.
-   name: CI
-
-   on:
-     push:
-       branches: [main]
-     pull_request:
-
-   permissions:
-     contents: read
-
-   jobs:
-     check:
-       runs-on: ubuntu-latest
-       steps:
-         - uses: actions/checkout@v5
-         - uses: actions/setup-go@v6
-           with:
-             go-version-file: go.mod
-         - name: gofmt -l .
-           run: test -z "$(gofmt -l . | tee /dev/stderr)"
-         # Falla si un archivo generado (netman_gen.go, openapi.json...) no es
-         # el que genera el código: alguien cambió una ruta y no corrió
-         # go generate ./...
-         - name: netman -check
-           run: go run github.com/gucodero/netman/cmd/netman -check ./...
-         - name: go vet ./...
-           run: go vet ./...
-         - name: go test ./...
-           run: go test ./...
-   ```
-
-   Es el archivo
-   [`site/tutorial/13-produccion/.github/workflows/ci.yml`](https://github.com/gucodero/netman/blob/main/site/tutorial/13-produccion/.github/workflows/ci.yml)
-   del repositorio de netman.
+   <TutorialCode step="13-produccion" file=".github/workflows/ci.yml" />
 
    Corre en cada push a `main` y en cada pull request:
 
@@ -135,15 +121,16 @@ En este paso vas a:
 Genera, prueba y compila:
 
 <Terminal
-  commands={['go generate ./...', 'go test ./...', 'go build -o tareas .']}
-  output={`ok  	example.com/tareas	0.258s
-?   	example.com/tareas/health	[no test files]
-?   	example.com/tareas/tasks	[no test files]`}
+  commands={['go generate ./...', 'go test ./...', 'go build -o tareas ./cmd/server']}
+  output={`netman: written netman_gen.go
+netman: written openapi.json
+netman: written netman_gen_test.go
+ok  	example.com/tareas/cmd/server	0.575s`}
 />
 
 Los archivos generados están en el repositorio, así que **compilar no
 necesita generar**: en tu servidor de builds o en un `Dockerfile` basta con
-`go build`.
+`go build -o tareas ./cmd/server`.
 
 Corre el binario con la configuración del entorno:
 
@@ -176,7 +163,7 @@ Y con un valor que no es `text` ni `json`, la app no arranca:
 
 <Terminal
   commands="TAREAS_LOG=xml ./tareas"
-  output={`2026/12/06 11:10:24 ERROR netman: configuring the server err="newman: main.NewSettingsSingleton: TAREAS_LOG: \\"xml\\" is not text or json"`}
+  output={`2026/12/07 01:03:12 ERROR netman: configuring the server err="newman: main.NewSettingsSingleton: TAREAS_LOG: \\"xml\\" is not text or json"`}
 />
 
 ## Comprueba en CI
@@ -188,76 +175,36 @@ al día y termina con 1. Por ejemplo, con la ruta de `Check` cambiada a
 
 <Terminal
   commands="go run github.com/gucodero/netman/cmd/netman -check ./..."
-  output={`netman: netman_gen.go is out-of-date; run go generate
-netman: openapi.json is out-of-date; run go generate
-netman: netman_gen_test.go is out-of-date; run go generate
+  output={`netman: cmd/server/netman_gen.go is out-of-date; run go generate
+netman: cmd/server/openapi.json is out-of-date; run go generate
+netman: cmd/server/netman_gen_test.go is out-of-date; run go generate
 exit status 1`}
 />
 
 En el pull request, el paso `netman -check` del CI falla, y quien lo abrió
 corre `go generate ./...` y sube los archivos generados.
 
-`-check` es lo único que lo detecta antes de desplegar, porque `main`
+`-check` también detecta si faltan los generados del servidor. `main`
 compila sin los archivos generados: solo llama a `netman.Run()`. Un build
 sin ellos da un binario que sale con 1 al arrancar. Por ejemplo, sin los
 generados del paquete de `main`:
 
 <Terminal
-  commands={['go build -o tareas .', 'PORT=0 ./tareas']}
-  output={`2026/12/06 14:57:35 ERROR netman: no application is registered: netman_gen.go is missing or was generated by another version of netman; run go generate ./... in the package of main`}
+  commands={['go build -o tareas ./cmd/server', 'PORT=0 ./tareas']}
+  output={`2026/12/07 01:02:14 ERROR netman: no application is registered: netman_gen.go is missing or was generated by another version of netman; run go generate ./... in the package of main`}
 />
 
 Y `-check` dice cuáles faltan:
 
 <Terminal
   commands="go run github.com/gucodero/netman/cmd/netman -check ./..."
-  output={`netman: newman_gen.go is missing; run go generate
-netman: netman_gen.go is missing; run go generate
-netman: openapi.json is missing; run go generate
-netman: netman_gen_test.go is missing; run go generate
-netman: netman_scope_gen.go is missing; run go generate
+  output={`netman: cmd/server/newman_gen.go is missing; run go generate
+netman: cmd/server/netman_gen.go is missing; run go generate
+netman: cmd/server/openapi.json is missing; run go generate
+netman: cmd/server/netman_gen_test.go is missing; run go generate
+netman: cmd/server/netman_scope_gen.go is missing; run go generate
 exit status 1`}
 />
-
-### Con `main` en `cmd/tareas`
-
-En el tutorial, `main` está en la raíz del módulo. Si en tu repositorio va en
-`cmd/tareas`, con `tasks/` y `health/` en la raíz, netman genera en ese
-directorio, y borra los generados del paquete anterior, incluido el
-`newman_gen.go` de newman.
-
-Para trasladar la app de este paso, mueve `main.go`, `config.go` y
-`main_test.go` a `cmd/tareas`, ajusta la directiva como se indica abajo y
-genera desde la raíz. Esta es la salida, con las rutas absolutas abreviadas:
-
-<Terminal
-  commands="go generate ./..."
-  output={`netman: written newman_gen.go
-netman: removed …/tareas/newman_gen.go
-netman: written netman_gen.go
-netman: written openapi.json
-netman: written netman_gen_test.go
-netman: written netman_scope_gen.go
-netman: removed …/tareas/netman_gen.go
-netman: removed …/tareas/netman_gen_test.go
-netman: removed …/tareas/openapi.json
-netman: removed …/tareas/netman_scope_gen.go`}
-/>
-
-- **La línea `//go:generate`** de `cmd/tareas/main.go` tiene que nombrar el
-  módulo desde ahí:
-  `//go:generate go run github.com/gucodero/netman/cmd/netman ../../...`.
-  `go generate` la corre siempre en el directorio de su archivo, también si
-  lo lanzas desde la raíz, y su `./...` no llegaría a `tasks` ni a `health`:
-  netman avisa que sus rutas no se sirven (NT008) y que ningún método tiene
-  ruta (NT006), y **reescribe la app sin rutas**, que responde 404 a todo.
-- **CI** corre `netman -check ./...` desde la raíz, como en el `ci.yml` de
-  arriba, y `netman dev` también se corre desde la raíz.
-- **El binario** se compila con `go build -o tareas ./cmd/tareas`: en la raíz
-  ya no hay paquete `main`.
-- Si el módulo tiene dos aplicaciones, cada una con su `netman.Run()`,
-  `./...` desde la raíz ve las dos, y netman no sabe dónde generar (NT012):
-  nombra los paquetes de cada una (`netman -check ./cmd/api ./internal/...`).
 
 ## Para CI y agentes: -json, -inspect y -explain
 
@@ -278,20 +225,57 @@ netman también habla con programas. Todo esto está en la
      "ok": true,
      "diagnostics": [],
      "files": [
-       { "file": "./tasks/tagman_gen.go", "status": "up-to-date" },
-       { "file": "./newman_gen.go", "status": "up-to-date" },
-       { "file": "./health/newman_structs_gen.go", "status": "up-to-date" },
-       { "file": "./tasks/newman_structs_gen.go", "status": "up-to-date" },
-       { "file": "./netman_gen.go", "status": "up-to-date" },
-       { "file": "./openapi.json", "status": "up-to-date" },
-       { "file": "./netman_gen_test.go", "status": "up-to-date" },
-       { "file": "./netman_scope_gen.go", "status": "up-to-date" }
+       {
+         "file": "./internal/tasks/api/tagman_gen.go",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./cmd/server/newman_gen.go",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./internal/health/api/newman_structs_gen.go",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./internal/tasks/api/newman_structs_gen.go",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./internal/tasks/data/datasource/newman_structs_gen.go",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./internal/tasks/data/newman_structs_gen.go",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./internal/tasks/usecase/newman_structs_gen.go",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./cmd/server/netman_gen.go",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./cmd/server/openapi.json",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./cmd/server/netman_gen_test.go",
+         "status": "up-to-date"
+       },
+       {
+         "file": "./cmd/server/netman_scope_gen.go",
+         "status": "up-to-date"
+       }
      ]
    }
    ```
 
-   Con un error, como el NT201 del paso 3, `ok` es `false` y el diagnóstico
-   trae archivo, línea, columna, severidad y código:
+   Si agregas `Search string` sin tag como primer campo de `ListTasksIn` en
+   la app de este paso, obtienes el NT201 del paso 3. `ok` es `false` y
+   el diagnóstico trae archivo, línea, columna, severidad y código.
 
    ```json
    {
@@ -299,8 +283,8 @@ netman también habla con programas. Todo esto está en la
      "ok": false,
      "diagnostics": [
        {
-         "file": "./tasks/tasks.go",
-         "line": 52,
+         "file": "./internal/tasks/api/tasks_dto.go",
+         "line": 15,
          "column": 2,
          "severity": "error",
          "code": "NT201",
@@ -324,13 +308,13 @@ netman también habla con programas. Todo esto está en la
    {
      "method": "GET",
      "pattern": "/healthz",
-     "handler": "(*example.com/tareas/health.HealthController).Check",
-     "file": "./health/health.go",
-     "line": 18,
+     "handler": "(*example.com/tareas/internal/health/api.HealthController).Check",
+     "file": "./internal/health/api/health_controller.go",
+     "line": 11,
      "column": 28,
      "doc": "Check responde 200 mientras la app atiende peticiones.",
      "in": "struct{}",
-     "out": "example.com/tareas/health.Health",
+     "out": "example.com/tareas/internal/health/api.Health",
      "status": 200,
      "client": "netmanClient.HealthControllerCheck"
    }
@@ -381,43 +365,8 @@ después se genera:
   Si quedó alguno sin regenerar, `netman -check ./...` en CI falla.
 - Antes de actualizar, lee en el
   [CHANGELOG](https://github.com/gucodero/netman/blob/main/CHANGELOG.md) lo
-  que cambió desde tu versión. Mientras netman sea 0.x, una versión menor (de
-  0.3 a 0.4) puede traer cambios incompatibles. Más en
+  que cambió desde tu versión. Más en
   [Versiones](/netman/referencia/versiones/).
-
-### Desde netman v0.4: de `serve()` a `netman.Run()`
-
-Una app de netman v0.4 declara `NewmanScope` en `main.go` y llama a
-`os.Exit(serve())`. Con netman v0.5.0 sigue generando,
-con dos avisos (NT010 y NT011, como en
-[el paso 1](/netman/tutorial/01-instalacion/#escribir-main-como-en-netman-v04)),
-y `netman -check ./...` falla hasta que generas, porque cambian
-`netman_gen.go` (el `init` que registra la app) y `netman_gen_test.go`.
-Mientras la app declare su `NewmanScope`, netman escribe
-`netman_scope_gen.go` con la cabecera, la cláusula `package` y un
-comentario. Para pasarla a `netman.Run()` después de `go get`:
-
-1. En `main.go`, borra `NewmanScope` y su comentario, y escribe `main` como
-   `func main() { netman.Run() }`, con el import de
-   `github.com/gucodero/netman` (`goimports` ajusta los imports). Al
-   generar, netman declara `NewmanScope` en `netman_scope_gen.go`.
-2. En `AGENTS.md`, cambia la regla de `NewmanScope` («do not remove it») y la
-   de «`serve()` is the entry point» por las del `AGENTS.md` nuevo, como el
-   de este paso. Si no, un agente los vuelve a poner.
-3. Las pruebas que llaman a `serve()` pasan a `newNetmanClient()` o
-   `netmanHandler()`, y las del arranque, al proceso hijo de
-   [Probar el arranque](/netman/tutorial/11-pruebas/#probar-el-arranque).
-4. Lo que corría después de `serve()` (`code := serve(); flush();
-   os.Exit(code)`) no tiene lugar: `netman.Run()` sale del proceso, y los
-   `defer` de `main` no corren. Lo que hay que cerrar va en un módulo de
-   newman, que `netman.Run()` cierra al apagarse.
-5. `go generate ./...` y `go test ./...`, y un commit con `go.mod` y los
-   archivos generados, `netman_scope_gen.go` incluido.
-
-Los pasos completos, también para una app con `NewmanScope` en una librería
-que `main` llama, están en
-[De `serve()` a `netman.Run()`](https://github.com/gucodero/netman#de-serve-a-netmanrun),
-en el README.
 
 ## Pruébalo
 
@@ -433,25 +382,12 @@ Las respuestas del binario de este paso:
 
 <Checkpoint command="go run github.com/gucodero/netman/cmd/netman -check ./...">
 - `curl localhost:8080/healthz` devuelve `{"status":"ok"}`.
-- `go build -o tareas .` compila sin generar.
+- `go build -o tareas ./cmd/server` compila sin generar.
 - `TAREAS_LOG=json PORT=9090 ./tareas` sirve en el 9090 con logs en JSON.
 - `netman -check ./...` no imprime nada y termina con 0.
 </Checkpoint>
 
 ## Errores frecuentes
-
-### No versionar los archivos generados, o no regenerarlos
-
-Los archivos generados van en el repositorio. Si falta uno, o quedó viejo,
-`-check` lo dice en CI:
-
-```text
-netman: netman_gen.go is out-of-date; run go generate
-netman: openapi.json is out-of-date; run go generate
-netman: netman_gen_test.go is out-of-date; run go generate
-```
-
-**Cómo se arregla:** `go generate ./...` y sube los archivos que cambiaron.
 
 ### Subir newman o tagman por su cuenta
 
@@ -464,7 +400,7 @@ netman se prueba con las versiones de newman y tagman de su `go.mod`.
 arrancar: el binario sale con 1 y
 `netman: no application is registered`. **Cómo se arregla:** sube los
 generados al repositorio, con `netman -check ./...` en CI, o corre
-`go generate ./...` antes de `go build`.
+`go generate ./...` antes de `go build -o tareas ./cmd/server`.
 
 ### Fijar `Addr` en `NetmanConfig`
 
@@ -507,14 +443,13 @@ Con `Addr` fijo, la plataforma no puede elegir el puerto con `PORT`.
 - `netman -check ./...` en CI falla si un archivo generado no está al día.
 - `-json`, `-inspect` y `-explain` son para CI y agentes.
 - Para actualizar: `go get github.com/gucodero/netman@latest`,
-  `go generate ./...` y `go test ./...`. Desde v0.4, además, `main` pasa a
-  `func main() { netman.Run() }`.
+  `go generate ./...` y `go test ./...`.
 
 ## ¡Terminaste!
 
 Felicitaciones: construiste una API REST completa con netman. Empezaste con
 `netman init` y ahora tienes controllers, parámetros, validación, errores en
-RFC 9457, services y repositories inyectados, un guard, middlewares,
+RFC 9457, casos de uso y repositorios inyectados, un guard, middlewares,
 configuración del entorno, pruebas aisladas, OpenAPI y un CI que vigila el
 código generado. Todo sin reflection: lo generó netman al compilar.
 

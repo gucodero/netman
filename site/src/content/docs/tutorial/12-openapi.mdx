@@ -53,9 +53,9 @@ reglas.
 
 <Steps>
 
-1. **Describe la API en el comentario del paquete, en `main.go`.**
+1. **Describe la API en el comentario del paquete, en `cmd/server/main.go`.**
 
-   <TutorialDiff step="12-openapi" file="main.go" />
+   <TutorialDiff step="12-openapi" file="cmd/server/main.go" />
 
    - El texto del comentario del paquete es la descripción de la API
      (`info.description`). El de `netman init` estaba en inglés; aquí lo
@@ -67,9 +67,9 @@ reglas.
      `GET /openapi.json`. Es opcional.
    - La línea `//go:generate` no cambia.
 
-2. **Reescribe los comentarios de los handlers en `tasks/tasks.go`.**
+2. **Reescribe los comentarios de los handlers en `internal/tasks/api/tasks_controller.go`.**
 
-   <TutorialDiff step="12-openapi" file="tasks/tasks.go" context={2} />
+   <TutorialDiff step="12-openapi" file="internal/tasks/api/tasks_controller.go" context={2} />
 
    - La **primera oración** de cada comentario es el `summary` de la
      operación: corta, para una lista de rutas.
@@ -80,9 +80,9 @@ reglas.
      Escribe la oración para que se lea bien así.
    - Las directivas no entran en la descripción.
 
-3. **Comprueba en `main_test.go` que la app sirve el archivo.**
+3. **Comprueba en `cmd/server/main_test.go` que la app sirve el archivo.**
 
-   <TutorialDiff step="12-openapi" file="main_test.go" context={1} />
+   <TutorialDiff step="12-openapi" file="cmd/server/main_test.go" context={1} />
 
    `TestOpenAPI` pide `GET /openapi.json` y lo compara con el archivo del
    repositorio: son el mismo.
@@ -91,7 +91,12 @@ reglas.
 
 ## Genera y mira el resultado
 
-<Terminal commands={['go generate ./...', 'go test ./...']} />
+<Terminal
+  commands={['go generate ./...', 'go test ./...']}
+  output={`netman: written netman_gen.go
+netman: written openapi.json
+ok   example.com/tareas/cmd/server 0.713s`}
+/>
 
 Cambian dos archivos generados:
 
@@ -103,14 +108,14 @@ Así queda `openapi.json`. Despliega las partes plegadas para ver el resto:
 
 <TutorialCode
   step="12-openapi"
-  file="openapi.json"
+  file="cmd/server/openapi.json"
   collapse={['45-185', '226-270', '276-568']}
   mark={['9-20', '27-28', 31, '35-36', '40-42', '186-190', '195-196', '219-220', '271-274']}
 />
 
 Lo que tienes que ver en él:
 
-- **`info`** (líneas 186 a 190) sale de `main.go`.
+- **`info`** (líneas 186 a 190) sale de `cmd/server/main.go`.
 - **`CreateTaskBody`** es un componente, como cada struct con nombre (`Task`,
   `UpdateTaskBody` y `Problem` también). Sus reglas de tagman pasan a JSON
   Schema:
@@ -137,12 +142,12 @@ Lo que tienes que ver en él:
 Como `openapi.json` está en el repositorio, puede quedar desactualizado: basta
 cambiar un handler y no generar. `netman -check` no escribe nada, y termina
 con 1 si un archivo generado no es el que genera el código. Por ejemplo, con
-el comentario de `Get` cambiado y sin generar:
+`//netman:title API de tareas` en `cmd/server/main.go` y sin generar:
 
 <Terminal
   commands="go run github.com/gucodero/netman/cmd/netman -check ./..."
-  output={`netman: netman_gen.go is out-of-date; run go generate
-netman: openapi.json is out-of-date; run go generate
+  output={`netman: cmd/server/netman_gen.go is out-of-date; run go generate
+netman: cmd/server/openapi.json is out-of-date; run go generate
 exit status 1`}
 />
 
@@ -177,7 +182,7 @@ La ruta de `//netman:openapi` no puede coincidir con otra. Con
 `//netman:openapi /tasks`:
 
 ```text
-main.go:7:1: netman: //netman:openapi /tasks conflicts with a route: GET /tasks matches the same requests as GET /tasks (NT103)
+cmd/server/main.go:7:1: netman: //netman:openapi /tasks conflicts with a route: GET /tasks matches the same requests as GET /tasks (NT103)
 	openapi.json is served at GET /tasks; choose another path
 ```
 
