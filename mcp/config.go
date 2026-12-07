@@ -120,14 +120,21 @@ type Config struct {
 	Instructions string
 	// Authenticate verifies incoming credentials and returns the principal and
 	// the verified Authorization value to send to route guards, or an empty
-	// string to omit it. Leave the request body unread.
+	// string to omit it. Leave the request body unread. With OAuth, the hook
+	// runs after bearer verification and must return the same principal,
+	// available through PrincipalFromContext. Any returned bearer credential
+	// must be a separate token issued for the API. Returning the incoming
+	// OAuth bearer token fails the request.
+	// OAuth alone leaves the synthetic Authorization header empty.
 	Authenticate func(*http.Request) (Principal, string, error)
+	// OAuth optionally enables OAuth discovery and bearer verification.
+	OAuth *OAuthConfig
 	// ReservedHeaders lists application security headers that cannot be bound
 	// as tool arguments, such as API keys and tenant or identity headers.
 	// Names are matched case-insensitively in addition to the built-in list.
 	ReservedHeaders []string
 	Authorize       Authorizer
-	Challenge       string // defaults to Bearer
+	Challenge       string // defaults to Bearer without OAuth
 	Limits          Limits
 	MapProblem      ProblemMapper
 	Telemetry       func(Event)

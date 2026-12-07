@@ -47,6 +47,91 @@ go run ./cmd/server
 Conecta el cliente MCP a `/mcp` mediante Streamable HTTP con
 `Authorization: Bearer demo`.
 
+## OAuth
+
+En `NetmanMCP`, asigna `m.OAuth` con la URL HTTPS pública de MCP, los
+emisores autorizados, los scopes requeridos y un verificador de la
+aplicación. Mantén `m.Authorize` para decidir el acceso a cada operación.
+Netman sirve los metadatos públicos en `/.well-known/oauth-protected-resource`
+y en la variante que añade el path público, por ejemplo
+`/.well-known/oauth-protected-resource/mcp`. Si el proxy cambia el path del
+montaje, publica también esas dos rutas hacia netman conservando sus paths.
+Ambos paths quedan reservados para todos los métodos HTTP. La composición
+falla al arrancar si un patrón de la API los alcanza, incluidos los prefijos
+y comodines. Si compones un `http.Handler` propio, mantén libres los dos paths.
+Si tienes su tabla de rutas, usa `ComposeWithRoutes` con todos los patrones
+de path de `http.ServeMux`, sin sus métodos ni hosts.
+
+Una petición sin token válido recibe 401 con `WWW-Authenticate: Bearer`
+y la URL de metadatos. Un token válido al que le falta un scope requerido
+recibe 403 con `insufficient_scope`.
+Una cabecera Bearer malformada o una cabecera `Authorization` repetida
+recibe 400 con `invalid_request` en `WWW-Authenticate`.
+
+Este ejemplo usa `github.com/golang-jwt/jwt/v5` y la clave pública Ed25519 de
+un emisor de pruebas. Conecta la función desde `NetmanMCP` con esa clave.
+El emisor firma tokens de acceso con tipo `at+jwt` y claims `sub`, `tenant`,
+`aud`, `exp` y `scope`.
+
+```go
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"errors"
+	"strings"
+
+	"github.com/golang-jwt/jwt/v5"
+	netmanmcp "github.com/gucodero/netman/mcp"
+)
+
+func configureOAuth(m *netmanmcp.Config, testKey ed25519.PublicKey) {
+	const issuer = "https://auth.example.test"
+	type accessClaims struct {
+		jwt.RegisteredClaims
+		Tenant string `json:"tenant"`
+		Scope  string `json:"scope"`
+	}
+	m.OAuth = &netmanmcp.OAuthConfig{
+		Resource:             "https://app.example.test/mcp",
+		AuthorizationServers: []string{issuer},
+		Scopes:               []string{"orders:read"},
+		VerifyToken: func(_ context.Context, raw, resource string) (netmanmcp.VerifiedToken, error) {
+			claims := new(accessClaims)
+			token, err := jwt.ParseWithClaims(raw, claims, func(t *jwt.Token) (any, error) {
+				if t.Header["typ"] != "at+jwt" {
+					return nil, errors.New("expected an access token")
+				}
+				return testKey, nil
+			}, jwt.WithValidMethods([]string{"EdDSA"}), jwt.WithIssuer(issuer),
+				jwt.WithAudience(resource), jwt.WithExpirationRequired())
+			if err != nil || !token.Valid || claims.Subject == "" || claims.Tenant == "" {
+				return netmanmcp.VerifiedToken{}, errors.New("invalid access token")
+			}
+			return netmanmcp.VerifiedToken{
+				Principal:  netmanmcp.Principal{Actor: claims.Subject, Tenant: claims.Tenant},
+				Audiences:  claims.Audience,
+				Scopes:     strings.Fields(claims.Scope),
+				Expiration: claims.ExpiresAt.Time,
+			}, nil
+		},
+	}
+}
+```
+
+Devuelve las audiencias verificadas del token. Netman exige que una coincida
+exactamente con la URL pública y comprueba la expiración y todos los scopes
+configurados. Con solo OAuth, los guards leen al actor y tenant con
+`PrincipalFromContext` y reciben la petición sin `Authorization`. Si también
+configuras `Authenticate`, este se ejecuta después de verificar el token,
+debe devolver el mismo principal disponible en `PrincipalFromContext`
+y puede devolver una credencial emitida para la API, por ejemplo un token
+obtenido de su proveedor. Si el hook devuelve el mismo bearer que recibió
+MCP, la llamada falla con un 500 genérico y el log registra el motivo y el
+ID de petición sin incluir el token. Un error o una identidad distinta en
+el hook devuelve 403. Consulta la [especificación de autorización de MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization#access-token-privilege-restriction).
+
 ## Ejemplo orders
 
 Puedes marcar un controller entero con `//netman:mcp` y excluir

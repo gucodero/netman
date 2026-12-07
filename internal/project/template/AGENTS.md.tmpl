@@ -136,8 +136,14 @@ transport. The mount path is reserved for all HTTP methods, including
 against wildcard and prefix routes that match it. Create `mcp.go` with
 `func NetmanMCP(m *mcp.Config, deps...) error` using
 `github.com/gucodero/netman/mcp` and singleton dependencies. Configure
-authentication and authorization for each actor and tenant. Reserve
-identity headers and declare tenant selectors before exposing a route.
+`Authorize` for each actor and tenant. Set `Authenticate` for application
+credentials or `OAuth` for OAuth bearer tokens scoped to the public MCP URL.
+With both, `Authenticate` runs after OAuth verification and must confirm the
+same actor and tenant. Any credential it returns must be issued for the API.
+Returning the incoming OAuth bearer token fails the request. OAuth reserves
+`/.well-known/oauth-protected-resource` and the variant with the public MCP
+path appended, for all HTTP methods. Reserve identity headers and declare
+tenant selectors before exposing a route.
 Keep authorization in the HTTP guards too. Edit the directives and hook
 to change exposure. Regenerate and check `mcp_gen.go` and `mcp.json` with
 the same commands as the other generated files. Run `go mod tidy` from

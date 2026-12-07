@@ -27,7 +27,7 @@ func validateRoute(r Route, mount string, reserved map[string]bool) error {
 		r.Status < 200 || r.Status >= 300 {
 		return errors.New("invalid method, pattern or success status")
 	}
-	if err := checkPattern(r.Method + " " + r.Pattern); err != nil {
+	if _, err := patternMux(r.Method + " " + r.Pattern); err != nil {
 		return err
 	}
 	if r.Bindings.Body != "" && r.Bindings.Body != "json" {
@@ -92,14 +92,15 @@ func validateRoute(r Route, mount string, reserved map[string]bool) error {
 	return nil
 }
 
-func checkPattern(pattern string) (err error) {
+func patternMux(pattern string) (_ *http.ServeMux, err error) {
 	defer func() {
 		if reason := recover(); reason != nil {
 			err = fmt.Errorf("invalid route pattern: %v", reason)
 		}
 	}()
-	http.NewServeMux().Handle(pattern, http.NotFoundHandler())
-	return nil
+	mux := http.NewServeMux()
+	mux.Handle(pattern, http.NotFoundHandler())
+	return mux, nil
 }
 
 // tenantMatches runs before dispatch. Every

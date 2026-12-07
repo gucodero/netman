@@ -26,5 +26,5 @@ func composeNetmanMCP(api netmanHTTP.Handler) (netmanHTTP.Handler, error) {
 	if err := NetmanMCP(cfg, p0); err != nil {
 		return nil, err
 	}
-	return cfg.Compose(api)
+	return cfg.ComposeWithRoutes(api, "/orders/{tenant}")
 }
