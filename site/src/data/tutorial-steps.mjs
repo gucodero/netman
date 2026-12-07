@@ -45,9 +45,9 @@ export const tutorialSteps = [
 	},
 	{
 		slug: '07-servicios',
-		title: 'Services, repositories e inyección',
-		short: 'Servicios',
-		summary: 'TasksService y TasksRepository como módulos de newman.',
+		title: 'Capas, repositorios y casos de uso',
+		short: 'Capas',
+		summary: 'Casos de uso y repositorios conectados por newman.',
 	},
 	{
 		slug: '08-guards',

@@ -65,7 +65,8 @@ Más en [La petición](/netman/guias/peticion/).
 
 <StepFiles step="03-parametros" />
 
-Todo el cambio está en `internal/tasks/api/tasks_controller.go` y en `main_test.go`.
+Edita el controller y los DTOs en `internal/tasks/api` y las pruebas en
+`cmd/server/main_test.go`.
 
 <Steps>
 
@@ -77,9 +78,7 @@ Todo el cambio está en `internal/tasks/api/tasks_controller.go` y en `main_test
 
    <TutorialDiff step="03-parametros" file="internal/tasks/api/tasks_dto.go" context={2} />
 
-   <TutorialDiff step="03-parametros" file="internal/tasks/api/tasks_dto.go" context={2} />
-
-   Primero, **los filtros de `List`**. `ListTasksIn` va antes de `List`, y
+   Primero, **los filtros de `List`**. `ListTasksIn` vive en `internal/tasks/api/tasks_dto.go`, y
    `List` lo recibe como su `In`:
 
    - **`Done bool query:"done"`**: `?done=true` da las completadas. Un `bool`
@@ -110,7 +109,7 @@ Todo el cambio está en `internal/tasks/api/tasks_controller.go` y en `main_test
      `github.com/gucodero/netman`. Los errores tienen su propio
      [paso 6](/netman/tutorial/06-errores/).
 
-2. **Prueba los filtros y la ruta nueva** en `main_test.go`:
+2. **Prueba los filtros y la ruta nueva** en `cmd/server/main_test.go`:
 
    <TutorialDiff step="03-parametros" file="cmd/server/main_test.go" context={2} />
 
@@ -128,8 +127,7 @@ Todo el cambio está en `internal/tasks/api/tasks_controller.go` y en `main_test
   output={`netman: written netman_gen.go
 netman: written openapi.json
 netman: written netman_gen_test.go
-ok  \texample.com/tareas\t0.284s
-?   \texample.com/tareas/tasks\t[no test files]`}
+ok  	example.com/tareas/cmd/server	0.291s`}
 />
 
 Mira cómo lee netman los parámetros en `netman_gen.go`:
@@ -205,7 +203,7 @@ Todo campo de `In` dice de dónde sale, salvo `Body` (el cuerpo, en el
 [paso 4](/netman/tutorial/04-cuerpo/)). Con un `Search string` sin tag:
 
 ```txt
-tasks/tasks.go:52:2: netman: field Search has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
+internal/tasks/api/tasks_dto.go:14:2: netman: field Search has no source; tag it with path, query, header or cookie, or name it Body for the JSON of the body (NT201)
 ```
 
 Agrégale su tag, por ejemplo `query:"search"`. Ver
@@ -217,7 +215,7 @@ Si la ruta tiene `{id}` y el campo lo lee de otro lado, como
 `ID int64 query:"id"`:
 
 ```txt
-tasks/tasks.go:93:27: netman: route GET /tasks/{id} has {id}, and no field of tasks.GetTaskIn has path:"id" (NT202)
+internal/tasks/api/tasks_controller.go:68:27: netman: route GET /tasks/{id} has {id}, and no field of api.GetTaskIn has path:"id" (NT202)
 ```
 
 Cada `{nombre}` de la ruta necesita su campo `path:"nombre"`, y cada campo

@@ -61,7 +61,7 @@ netman separa lo que describe las rutas de lo que configura el servidor:
    - El prefijo empieza con `/` y no termina con `/`. Puede tener wildcards,
      como `/orgs/{org}`, que los `In` de sus rutas leen con `path:"org"`.
 
-2. **Crea `config.go` en el paquete de `main`, junto a `main.go`.**
+2. **Crea `cmd/server/config.go` en el paquete de `main`, junto a `cmd/server/main.go`.**
 
    <TutorialCode step="10-configuracion" file="cmd/server/config.go" mark={['20-30', '36-41']} />
 
@@ -83,7 +83,7 @@ netman separa lo que describe las rutas de lo que configura el servidor:
      `AllowAnyOrigin`. Un módulo con `Wrap` también entra aquí, como su
      método: `m.Wrap`.
 
-3. **Prueba la configuración en `main_test.go`.**
+3. **Prueba la configuración en `cmd/server/main_test.go`.**
 
    <TutorialDiff step="10-configuracion" file="cmd/server/main_test.go" context={1} />
 
@@ -116,8 +116,9 @@ de un controller, en cambio, solo envuelven sus rutas.
 
 <Terminal
   commands={['go generate ./...', 'go test ./...']}
-  output={`ok  	example.com/tareas	0.237s
-?   	example.com/tareas/tasks	[no test files]`}
+  output={`netman: written newman_gen.go
+netman: written netman_gen.go
+ok  	example.com/tareas/cmd/server	0.359s`}
 />
 
 Qué cambia en los archivos generados:
@@ -134,17 +135,13 @@ Si el entorno trae un valor que no es un número, `NewSettingsSingleton`
 devuelve un error y la app no arranca:
 
 <Terminal
-  commands="TAREAS_MAX_BODY_BYTES=mucho go run ."
-  output={`2026/12/06 11:07:05 ERROR netman: configuring the server err="newman: main.NewSettingsSingleton: TAREAS_MAX_BODY_BYTES: strconv.ParseInt: parsing \\"mucho\\": invalid syntax"
+  commands="TAREAS_MAX_BODY_BYTES=mucho go run ./cmd/server"
+  output={`2026/12/07 01:00:14 ERROR netman: configuring the server err="newman: main.NewSettingsSingleton: TAREAS_MAX_BODY_BYTES: strconv.ParseInt: parsing \\"mucho\\": invalid syntax"
 exit status 1`}
 />
 
 `netman.Run()` no arranca el servidor, cierra los singletons y sale con 1,
-con el motivo en el log: `netman: configuring the server` y el error. Para
-comprobarlo en una prueba no basta con llamar a `main()`, porque
-`netman.Run()` sale del proceso: el
-[paso 11](/netman/tutorial/11-pruebas/#probar-el-arranque) lo prueba en un
-proceso hijo.
+con el motivo en el log: `netman: configuring the server` y el error. El README muestra cómo [probar el arranque](https://github.com/gucodero/netman/blob/main/README.md#pruebas-netmanclient).
 
 <Aside type="note" title="Con netman dev">
   `netman dev` abre el socket él mismo (con `-addr`, o `:$PORT`, o `:8080`) y
@@ -180,7 +177,7 @@ proceso hijo.
 El prefijo empieza con `/` y no termina con `/`. Con `//netman:prefix tasks`:
 
 ```text
-tasks/tasks.go:20:1: netman: //netman:prefix takes one path that starts with / and does not end with /, as in //netman:prefix /users (NT101)
+internal/tasks/api/tasks_controller.go:14:1: netman: //netman:prefix takes one path that starts with / and does not end with /, as in //netman:prefix /users (NT101)
 ```
 
 **Cómo se arregla:** `//netman:prefix /tasks`. Más en
@@ -192,7 +189,7 @@ Si `Get` queda en `//netman:get /` en lugar de `//netman:get /{id}`, su ruta
 es `GET /tasks`, sin `{id}`, y su campo `path:"id"` no tiene de dónde salir:
 
 ```text
-tasks/tasks.go:45:2: netman: field ID has path:"id", and route GET /tasks has no {id} (NT202)
+internal/tasks/api/tasks_dto.go:22:2: netman: field ID has path:"id", and route GET /tasks has no {id} (NT202)
 ```
 
 **Cómo se arregla:** cada `{nombre}` de la ruta completa tiene su campo
@@ -205,7 +202,7 @@ tasks/tasks.go:45:2: netman: field ID has path:"id", and route GET /tasks has no
 `*netman.Config`:
 
 ```text
-config.go:36:6: netman: NetmanConfig returns (*netman.Config); declare func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman (NT007)
+cmd/server/config.go:36:6: netman: NetmanConfig returns (*netman.Config); declare func NetmanConfig(modules...) netman.Config, or (netman.Config, error), whose parameters are singletons of newman (NT007)
 ```
 
 **Cómo se arregla:** devuelve `netman.Config` o `(netman.Config, error)`.

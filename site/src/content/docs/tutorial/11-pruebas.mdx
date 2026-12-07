@@ -16,14 +16,14 @@ import Checkpoint from '../../../components/Checkpoint.astro';
 import NextStep from '../../../components/NextStep.astro';
 
 Desde el paso 2 escribes pruebas con `newNetmanClient()`, una por pieza
-nueva. Ahora que la API está completa, vas a reescribir `main_test.go` para
-probarla entera, y para que cada prueba trabaje con sus propias tareas.
+nueva. Ahora que la API está completa, vas a reescribir `cmd/server/main_test.go` para
+probarla entera, y para que las pruebas con el cliente generado trabajen con sus propias tareas.
 
 En este paso vas a:
 
 - entender qué hace el **cliente que genera netman**, en `netman_gen_test.go`;
 - probar cada ruta y sus errores, leídos como `*netman.Problem`;
-- **aislar cada prueba** con su propio repositorio, con `newmanReplace(t)`;
+- **aislar las pruebas con el cliente generado** con su propio repositorio, con `newmanReplace(t)`;
 - dejar las cabeceras para un servidor de prueba con `httptest`.
 
 ## Por qué hace falta aislar las pruebas
@@ -35,13 +35,13 @@ que falle.
 
 newman lo resuelve con `newmanReplace(t)`: mientras dura la prueba, un módulo
 se reemplaza por otro valor, y lo reciben todos los módulos que dependen de
-él. Así, cada prueba tiene su repositorio, con las tres tareas de ejemplo, y
-lo que cambia no sale de ella. La guía de [pruebas](/netman/guias/pruebas/)
+él. Las pruebas con el cliente generado usan un repositorio nuevo con las
+tres tareas de ejemplo y sus cambios quedan dentro de cada prueba. La guía de [pruebas](/netman/guias/pruebas/)
 lo explica con más detalle.
 
 <StepFiles step="11-pruebas" />
 
-En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
+En este paso solo cambia `cmd/server/main_test.go`. Ninguna ruta cambia, así que
 `go generate ./...` no tiene nada que escribir.
 
 ## Escribe las pruebas
@@ -50,7 +50,7 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
 
 1. **Mira el cliente que genera netman.**
 
-   No lo escribes tú: está en `netman_gen_test.go`, junto a `main.go`, y se
+   No lo escribes tú: está en `netman_gen_test.go`, junto a `cmd/server/main.go`, y se
    vuelve a generar cada vez que cambian las rutas. Esta es la parte que
    importa:
 
@@ -68,7 +68,7 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
      `Authorization`.
    - Hay **un método por ruta**, con el nombre `ControllerMétodo`. Recibe el
      `In` de la ruta y devuelve su `Out`:
-     `TasksControllerList(in tasks.ListTasksIn) ([]tasks.Task, error)`.
+     `TasksControllerList(in api.ListTasksIn) ([]api.Task, error)`.
    - El método arma la petición como la mandaría un cliente HTTP: `Done` va
      en la query como `?done=true`, `Tags` como `?tag=…`, y `Limit` en la
      cabecera `X-Limit`. Los valores cero no se mandan.
@@ -77,9 +77,9 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
 
    Como es un archivo `_test.go`, `httptest` no llega a tu binario.
 
-2. **Escribe los ayudantes al principio de `main_test.go`.**
+2. **Escribe los ayudantes al principio de `cmd/server/main_test.go`.**
 
-   Reemplaza el contenido de `main_test.go`. Empieza por tres funciones que
+   Reemplaza el contenido de `cmd/server/main_test.go`. Empieza por tres funciones que
    usan todas las pruebas:
 
    <TutorialCode step="11-pruebas" file="cmd/server/main_test.go" collapse="47-178" mark="{21-25,29-36,41-45}" />
@@ -89,18 +89,18 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
    - `problem(t, err, status)` comprueba que `err` es un `*netman.Problem` con
      ese status, con `errors.As`, y lo devuelve para mirar el resto: `Type`,
      `Detail` y `Errors`.
-   - `newRepository(t)` es la clave del paso. `tasks.NewTasksRepository()` es
-     el constructor que genera newman, que llama a `Init` y deja las tres
-     tareas de ejemplo. `newmanReplace(t).TasksRepository(repo)` lo pone en
-     lugar del repositorio de la app hasta que termina la prueba: el service
-     y el controller, que dependen de él, reciben ese.
+   - `newRepository(t)` construye una fuente con
+     `datasource.NewTaskLocalDataSource()` y la conecta a
+     `data.NewTaskRepository(source)`.
+     `newmanReplace(t).TaskRepositoryAsTaskRepository(repo)` reemplaza el
+     repositorio que reciben el controller y los casos de uso durante la prueba.
 
 3. **Escribe una prueba por ruta.**
 
-   <TutorialCode step="11-pruebas" file="cmd/server/main_test.go" collapse="1-47" mark="{49,74,88,114}" />
+   <TutorialCode step="11-pruebas" file="cmd/server/main_test.go" collapse="1-47" mark="{48,73,87,113}" />
 
-   - Cada prueba empieza con `newRepository(t)`: trabaja con sus tres tareas,
-     y la primera que crea tiene siempre el id 4.
+   - Cada prueba que usa el cliente generado empieza con `newRepository(t)`.
+     Tiene sus propias tres tareas y, si crea una, recibe primero el id 4.
    - `TestList` pasa `Tags` y `Limit` en el `In`, y el cliente los manda en la
      query y en la cabecera. Un `Limit` de 500 es un 422, con el error en
      `In: "header"` y `Name: "X-Limit"`.
@@ -114,13 +114,14 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
 4. **Prueba las cabeceras con `httptest`.**
 
    El cliente devuelve el `Out` o el problema, no las cabeceras. Para ver las
-   de los tres niveles de middlewares, `TestHeaders` sirve la app en un
-   servidor de prueba:
+   de los tres niveles de middlewares, `TestHeaders` llama al mismo handler con
+   `httptest.NewRecorder()`:
 
    <TutorialCode step="11-pruebas" file="cmd/server/main_test.go" collapse="1-159" mark="{162-172}" />
 
    `netman.Handler(cfg, netmanHandler())`, con `cfg` de `netmanConfig()`, es
-   lo mismo que sirve `netman.Run()`.
+   lo mismo que sirve `netman.Run()`. `TestHeaders` usa el repositorio de la
+   app.
 
 </Steps>
 
@@ -133,8 +134,7 @@ En este paso solo cambia `main_test.go`. Ninguna ruta cambia, así que
 
 <Terminal
   commands={['go test ./...']}
-  output={`ok  	example.com/tareas	0.269s
-?   	example.com/tareas/tasks	[no test files]`}
+  output={`ok  	example.com/tareas/cmd/server	0.264s`}
 />
 
 Para comprobar que ninguna prueba depende de otra, córrelas varias veces y en
@@ -142,59 +142,11 @@ otro orden:
 
 <Terminal
   commands={['go test -count=3 -shuffle=on ./...']}
-  output={`ok  	example.com/tareas	0.282s
-?   	example.com/tareas/tasks	[no test files]`}
+  output={`ok  	example.com/tareas/cmd/server	0.279s`}
 />
 
-## Probar el arranque
-
-Las pruebas de este paso llaman a las rutas. Lo que no prueban es cómo
-arranca la app, por ejemplo que no arranque con un `TAREAS_MAX_BODY_BYTES`
-inválido, como viste en el [paso 10](/netman/tutorial/10-configuracion/).
-Para eso no sirve llamar a `main()` desde una prueba: `netman.Run()` no
-devuelve. Si la app arranca, se queda sirviendo hasta el `-timeout` de
-`go test`; si no arranca, sale del proceso de pruebas con 1, y los `defer`
-no corren.
-
-La prueba corre el binario de pruebas en un **proceso hijo** que llama a
-`main()`, y mira cómo termina. No es parte de `main_test.go` en este paso; si
-la agregas, necesita además los imports `bytes`, `context`, `os`, `os/exec` y
-`time`:
-
-```go title="main_test.go"
-func TestMain(m *testing.M) {
-	if os.Getenv("TAREAS_RUN_MAIN") == "1" {
-		main() // no devuelve: netman.Run() sale del proceso
-	}
-	os.Exit(m.Run())
-}
-
-// TestStart corre main() en un proceso hijo: el binario de pruebas, con
-// TAREAS_RUN_MAIN=1, y un entorno que NetmanConfig rechaza.
-func TestStart(t *testing.T) {
-	// Si la app arranca, sirve hasta que el plazo la mata.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^$")
-	cmd.Env = append(os.Environ(), "TAREAS_RUN_MAIN=1", "PORT=0", "TAREAS_MAX_BODY_BYTES=mucho")
-	out, err := cmd.CombinedOutput()
-	if ctx.Err() != nil {
-		t.Fatalf("main no salió: %v\n%s", err, out)
-	}
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !bytes.Contains(out, []byte("netman: configuring the server")) {
-		t.Errorf("%v\n%s", err, out)
-	}
-}
-```
-
-- `TestMain` corre antes que las pruebas. En el proceso hijo, con
-  `TAREAS_RUN_MAIN=1`, llama a `main()` en lugar de correrlas.
-- `os.Args[0]` es el binario de pruebas, y `-test.run=^$` no elige ninguna
-  prueba. `PORT=0` toma un puerto libre, por si la app llega a arrancar.
-- `netman.Run()` sale con 1 si falla `NetmanConfig`, y el log dice por qué:
-  `netman: configuring the server`. Los demás motivos y sus mensajes están en
-  el [runtime](/netman/referencia/runtime/).
+El README incluye una [prueba de arranque](https://github.com/gucodero/netman/blob/main/README.md#pruebas-netmanclient)
+para comprobar cómo responde la app ante una configuración inválida.
 
 ## Pruébalo
 
@@ -204,7 +156,7 @@ reciben:
 <RequestPlayground step="11-pruebas" />
 
 - **Lo que manda el cliente para List** es la petición de
-  `TasksControllerList(tasks.ListTasksIn{Tags: []string{"netman", "go"}, Limit: 1})`:
+  `TasksControllerList(api.ListTasksIn{Tags: []string{"netman", "go"}, Limit: 1})`:
   `?tag=netman&tag=go` en la query y `X-Limit: 1` en la cabecera.
 - **Lo que TestCreate espera de una tarea inválida** es un 422. El cliente lo
   devuelve como un `*netman.Problem`, y sus `errors` son `p.Errors`, con los
@@ -213,7 +165,7 @@ reciben:
   `type` del cuerpo llega a `p.Type`.
 
 <Checkpoint command="go test -count=3 -shuffle=on ./...">
-- Cada prueba empieza con `newRepository(t)`.
+- Las pruebas con el cliente generado empiezan con `newRepository(t)`.
 - Los errores se leen con `errors.As` como `*netman.Problem`.
 - Las pruebas pasan en cualquier orden y varias veces seguidas.
 </Checkpoint>
@@ -224,10 +176,10 @@ reciben:
 
 Los identificadores que empiezan con `netman`, además de `serve` y
 `newNetmanClient`, están reservados en el paquete de `main`, también en sus
-pruebas. Con `func netmanEditor()` en `main_test.go`:
+pruebas. Con `func netmanEditor()` en `cmd/server/main_test.go`:
 
 ```text
-main_test.go:17:6: netman: netmanEditor is reserved for code generated by netman; rename it (NT005)
+cmd/server/main_test.go:21:6: netman: netmanEditor is reserved for code generated by netman; rename it (NT005)
 ```
 
 **Cómo se arregla:** cámbiale el nombre, por ejemplo `newEditor`. Más en
@@ -238,30 +190,12 @@ generado. Usarlos en el paquete de `main` o en sus pruebas es un error
 ([NT014](/netman/referencia/diagnosticos/#nt014)), porque `netman_gen.go` ya
 registra la app y un segundo registro hace `panic`.
 
-### Llamar a `serve()` o a `main()` en una prueba
-
-Una prueba escrita para una versión anterior de netman llamaba a `serve()`
-para ver con qué código salía la app. netman lo sigue generando, así que
-compila, pero lo avisa. Con una prueba que llama a `serve()` y espera 1:
-
-```text
-main_test.go:181:13: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
-	to test routes, use newNetmanClient() or netmanHandler(); to test how the application starts, run the test binary as a subprocess that calls main(), as the README of netman shows in Pruebas: netmanClient
-	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
-```
-
-Y cambiar `serve()` por `main()` no lo arregla: `netman.Run()` no devuelve.
-**Cómo se arregla:** las rutas se prueban con `newNetmanClient()` o
-`netmanHandler()`, y el arranque, en un proceso hijo, como en
-[Probar el arranque](#probar-el-arranque). Más en
-[NT011](/netman/referencia/diagnosticos/#nt011).
-
 ### Pruebas que comparten estado
 
 Sin `newmanReplace`, todas las pruebas usan el mismo repositorio singleton.
 Una prueba que crea una tarea cambia lo que ve la siguiente, y el resultado
 depende del orden. No hay diagnóstico para esto: `-shuffle=on` lo destapa.
-**Cómo se arregla:** dale a cada prueba su repositorio con `newRepository(t)`.
+**Cómo se arregla:** usa `newRepository(t)` en las pruebas que necesitan su propio repositorio.
 
 ### Buscar las cabeceras en lo que devuelve el cliente
 
@@ -272,7 +206,7 @@ nada más. **Cómo se arregla:** para las cabeceras, sirve
 ## Comprueba lo que aprendiste
 
 <Quiz
-  question="`c.TasksControllerDelete(tasks.DeleteTaskIn{ID: 3})` recibe un 409. ¿Qué devuelve?"
+  question="`c.TasksControllerDelete(api.DeleteTaskIn{ID: 3})` recibe un 409. ¿Qué devuelve?"
   options={[
     'Un `struct{}` vacío y `nil`',
     'Un error de tipo `*netman.Problem`, con `Status` 409 y el `Type` del problema',
@@ -284,10 +218,10 @@ nada más. **Cómo se arregla:** para las cabeceras, sirve
 />
 
 <Quiz
-  question="¿Qué hace `newmanReplace(t).TasksRepository(repo)`?"
+  question="¿Qué hace `newmanReplace(t).TaskRepositoryAsTaskRepository(repo)`?"
   options={[
     'Cambia el repositorio de la app para siempre',
-    'Hasta que termina la prueba, `repo` reemplaza al módulo, y lo reciben el service y el controller, que dependen de él',
+    'Hasta que termina la prueba, `repo` reemplaza al módulo, y lo reciben los casos de uso y el controller, que dependen de él',
     'Crea un repositorio falso vacío',
     'Solo funciona con interfaces',
   ]}
@@ -303,11 +237,9 @@ nada más. **Cómo se arregla:** para las cabeceras, sirve
   sirve en memoria con el router y la configuración que usa `netman.Run()`.
 - Un status de error vuelve como un `*netman.Problem`; `c.Header` va en cada
   petición.
-- `newmanReplace(t)` reemplaza un módulo mientras dura la prueba: cada prueba
-  con su repositorio, y en cualquier orden.
+- `newmanReplace(t)` reemplaza un módulo mientras dura la prueba: las pruebas con el
+  cliente generado usan su propio repositorio y pasan en cualquier orden.
 - Las cabeceras se prueban con `httptest` y `netmanHandler()`.
-- El arranque se prueba en un proceso hijo que llama a `main()`, porque
-  `netman.Run()` sale del proceso.
 
 <StepProgress />
 

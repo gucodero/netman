@@ -52,7 +52,8 @@ La respuesta correcta es un 200, salvo que la directiva
 
 <Steps>
 
-1. **Agrega las tres rutas al final de `internal/tasks/api/tasks_controller.go`**, después de `Get`.
+1. **Agrega las tres rutas a `internal/tasks/api/tasks_controller.go`**, después de `Get`.
+   Incorpora también `next` e inicialízalo en `Init` para asignar los ids.
    El resto del archivo no cambia:
 
    <TutorialDiff step="04-cuerpo" file="internal/tasks/api/tasks_controller.go" context={2} />
@@ -87,7 +88,7 @@ La respuesta correcta es un 200, salvo que la directiva
    - **`(struct{}, error)`**: con 204 el handler devuelve `struct{}`, porque
      no hay nada que responder.
 
-2. **Prueba las tres rutas** en `main_test.go`. Agrega `TestCreateUpdateDelete`
+2. **Prueba las tres rutas** en `cmd/server/main_test.go`. Agrega `TestCreateUpdateDelete`
    al final:
 
    <TutorialDiff step="04-cuerpo" file="cmd/server/main_test.go" context={2} />
@@ -105,8 +106,7 @@ La respuesta correcta es un 200, salvo que la directiva
   output={`netman: written netman_gen.go
 netman: written openapi.json
 netman: written netman_gen_test.go
-ok  \texample.com/tareas\t0.287s
-?   \texample.com/tareas/tasks\t[no test files]`}
+ok  	example.com/tareas/cmd/server	0.548s`}
 />
 
 En `netman_gen.go`, cada directiva se convierte en Go que podrías leer en voz
@@ -182,7 +182,7 @@ las siguientes.
 Esas peticiones no llevan cuerpo. Con un campo `Body` en `DeleteTaskIn`:
 
 ```txt
-tasks/tasks.go:172:2: netman: DELETE requests have no body; read the field from path, query or header (NT204)
+internal/tasks/api/tasks_dto.go:53:2: netman: DELETE requests have no body; read the field from path, query or header (NT204)
 ```
 
 Lee el dato del path, la query o una cabecera. Ver
@@ -193,7 +193,7 @@ Lee el dato del path, la query o una cabecera. Ver
 Una respuesta 204 no tiene cuerpo. Con `Delete` devolviendo `(Task, error)`:
 
 ```txt
-tasks/tasks.go:179:27: netman: a 204 response has no body: Delete must return (struct{}, error) (NT106)
+internal/tasks/api/tasks_controller.go:125:27: netman: a 204 response has no body: Delete must return (struct{}, error) (NT106)
 ```
 
 Devuelve `struct{}`, o usa otro status si quieres responder la tarea borrada.
@@ -202,10 +202,10 @@ Ver [NT106](/netman/referencia/diagnosticos/#nt106).
 ### `//netman:status` para un error
 
 `//netman:status` es el status de la respuesta **correcta**. Con
-`//netman:status 404`:
+`//netman:status 404` en `Create`:
 
 ```txt
-tasks/tasks.go:178:1: netman: //netman:status takes one status of success, from 200 to 299, as in //netman:status 201 (NT106)
+internal/tasks/api/tasks_controller.go:84:1: netman: //netman:status takes one status of success, from 200 to 299, as in //netman:status 201 (NT106)
 	errors set their status with a problem: return netman.NotFound(...)
 ```
 

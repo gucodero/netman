@@ -39,7 +39,7 @@ netman acepta dos formas, y las dos van en `//netman:use`, como los guards:
 
 - **Un módulo con `Wrap(next http.Handler) http.Handler`** (`netman.Wrapper`):
   un struct con el sufijo `Middleware`. Como cualquier módulo de newman, puede
-  depender de services.
+  depender de casos de uso.
 - **Una función o variable de tipo `func(http.Handler) http.Handler`**
   (`netman.Middleware`). Así sirve cualquier middleware estándar de Go.
 
@@ -61,8 +61,8 @@ todo sobre los dos.
 
 1. **Activa la regla de los middlewares en `newman.yaml`.**
 
-   `netman init` dejó la regla `*Middleware` comentada. Descoméntala, como
-   hiciste con la de `*Guard` en el paso anterior:
+   Añade `*Middleware` con `lifetime: singleton` para los paquetes
+   `internal/*/api`.
 
    <TutorialDiff step="09-middlewares" file="newman.yaml" context={2} />
 
@@ -125,14 +125,14 @@ Hay dos reglas:
 
 Lo puedes ver en el router que genera netman, en `netman_gen.go`:
 
-<TutorialCode step="09-middlewares" file="cmd/server/netman_gen.go" collapse="1-75" mark="{78-87}" />
+<TutorialCode step="09-middlewares" file="cmd/server/netman_gen.go" collapse="1-75" mark="{79-87}" />
 
 - `newmanInstance.noStoreMiddleware()` construye `NoStoreMiddleware` **una
   sola vez**, al armar el router. Por eso un módulo middleware tiene que ser
   singleton: no puede depender de algo de la petición (NT303). Si no se
   puede construir, la app no arranca: `netman.Run()` sale con 1 y
   `netman: building the router` en el log.
-- `mw0.Wrap(tasks.AllowAnyOrigin(...))`: el del controller envuelve al de la
+- `mw0.Wrap(api.AllowAnyOrigin(...))`: el del controller envuelve al de la
   ruta, que envuelve al handler.
 - `POST /tasks` solo lleva `mw0.Wrap(...)`: sus guards corren dentro del
   handler, más adentro.
@@ -152,8 +152,10 @@ generación es automática):
 
 <Terminal
   commands={['go generate ./...', 'go test ./...']}
-  output={`ok  	example.com/tareas	0.258s
-?   	example.com/tareas/tasks	[no test files]`}
+  output={`netman: written newman_gen.go
+netman: written ./internal/tasks/api/newman_structs_gen.go
+netman: written netman_gen.go
+ok  	example.com/tareas/cmd/server	0.353s`}
 />
 
 Qué cambia en los archivos generados:
@@ -169,8 +171,8 @@ Qué cambia en los archivos generados:
 ### Una prueba para las cabeceras
 
 El cliente de pruebas devuelve el `Out` de la ruta o el problema, pero no las
-cabeceras. Para verlas, sirve el router en un servidor de prueba, como lo
-sirve `netman.Run()`. Agrega `TestMiddlewares` a `main_test.go`:
+cabeceras. Para verlas, sirve el router en memoria, como lo
+sirve `netman.Run()`. Agrega `TestMiddlewares` a `cmd/server/main_test.go`:
 
 <TutorialDiff step="09-middlewares" file="cmd/server/main_test.go" context={2} />
 
@@ -214,7 +216,7 @@ campo que es de cada petición, como `r *http.Request`, newman lo haría uno
 por petición, y netman lo rechaza:
 
 ```text
-tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
+internal/tasks/api/tasks_controller.go:14:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
 	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
 	with lifetime auto, it is scoped when it depends on a scoped module or on a value of the request (context.Context or *http.Request); newman -inspect shows why
 ```
@@ -225,12 +227,12 @@ handler que devuelve `Wrap`. Más en [NT303](/netman/referencia/diagnosticos/#nt
 ### Una función middleware sin exportar
 
 El código generado está en el paquete de `main` y no puede nombrar una función
-sin exportar de `tasks`. Con `allowAnyOrigin`, sale una línea por cada ruta
+sin exportar de `api`. Con `allowAnyOrigin`, sale una línea por cada ruta
 que la usa (`List` y `Get`):
 
 ```text
-tasks/tasks.go:36:1: netman: the generated code cannot name allowAnyOrigin, which is not exported (NT205)
-tasks/tasks.go:49:1: netman: the generated code cannot name allowAnyOrigin, which is not exported (NT205)
+internal/tasks/api/tasks_controller.go:26:1: netman: the generated code cannot name allowAnyOrigin, which is not exported (NT205)
+internal/tasks/api/tasks_controller.go:44:1: netman: the generated code cannot name allowAnyOrigin, which is not exported (NT205)
 ```
 
 **Cómo se arregla:** expórtala (`AllowAnyOrigin`). Más en
@@ -242,11 +244,11 @@ Sin la regla `*Middleware`, `NoStoreMiddleware` no es un módulo de newman, y
 netman no sabe usarlo:
 
 ```text
-tasks/tasks.go:19:1: netman: NoStoreMiddleware is not a module of newman (NT302)
+internal/tasks/api/tasks_controller.go:14:1: netman: NoStoreMiddleware is not a module of newman (NT302)
 	add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto (or "*Middleware")
 ```
 
-**Cómo se arregla:** descomenta la regla, como en el primer subpaso. Más en
+**Cómo se arregla:** agrega la regla, como en el primer subpaso. Más en
 [NT302](/netman/referencia/diagnosticos/#nt302).
 
 ## Comprueba lo que aprendiste
@@ -272,7 +274,7 @@ tasks/tasks.go:19:1: netman: NoStoreMiddleware is not a module of newman (NT302)
     'Porque los middlewares solo pueden ser funciones',
   ]}
   answer={1}
-  explanation="Un módulo middleware tiene que ser **singleton** (NT303). Puede tener campos que sean singletons, como un service; lo de cada petición se lee del `r` que recibe el handler que devuelve `Wrap`."
+  explanation="Un módulo middleware tiene que ser **singleton** (NT303). Puede tener campos que sean singletons, como un caso de uso. Los datos de cada petición se leen del `r` que recibe el handler que devuelve `Wrap`."
 />
 
 ## Resumen

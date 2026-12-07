@@ -58,36 +58,37 @@ Y estos son los archivos del proyecto terminado. Los marcados como
 generados los escribe netman cuando corres `go generate ./...` (o
 `netman dev`), y no se editan a mano. Los demás los escribes tú, salvo
 `AGENTS.md`, que deja `netman init`, y `go.mod` y `go.sum`, que mantiene Go.
-`main.go` es una línea de código: `main` llama a `netman.Run()`, que corre lo
+En `cmd/server/main.go`, `main` llama a `netman.Run()`, que corre lo
 que registra `netman_gen.go`.
 
 <FileTree>
-- main.go `func main() { netman.Run() }` y la descripción de la API
-- config.go `NetmanConfig`: la configuración del servidor
-- newman.yaml las reglas de los módulos
-- main_test.go pruebas con el cliente generado
-- AGENTS.md lo deja `netman init`, para un agente
+- cmd/
+  - server/
+    - main.go entrada y descripción de la API
+    - config.go configuración del servidor
+    - main_test.go pruebas con el cliente generado
+    - newman_gen.go contenedor de newman
+    - netman_gen.go registro y router
+    - netman_gen_test.go cliente generado
+    - netman_scope_gen.go scope por petición
+    - openapi.json descripción generada
+- internal/
+  - tasks/
+    - api/ controller, DTOs, mapper, problemas, guard y middleware
+    - domain/ entidad, errores y contrato del repositorio
+    - usecase/ operaciones de escritura
+    - data/
+      - task_repository.go implementación del repositorio
+      - datasource/ fuente local y sus conversiones
+  - health/
+    - api/ controller y DTO del chequeo de salud
+- newman.yaml reglas de los módulos
+- AGENTS.md instrucciones para agentes
 - go.mod
 - go.sum
-- tasks/
-  - tasks.go el controller
-  - service.go
-  - repository.go
-  - guard.go
-  - middleware.go
-  - tagman_gen.go generado
-  - newman_structs_gen.go generado
-- health/
-  - health.go el controller de `GET /healthz`
-  - newman_structs_gen.go generado
-- netman_gen.go generado: registra la app, con sus rutas y el binding
-- netman_gen_test.go generado: el cliente de pruebas
-- netman_scope_gen.go generado: `NewmanScope`, lo que trae cada petición
-- newman_gen.go generado: el contenedor de newman
-- openapi.json generado
 - .github/
   - workflows/
-    - ci.yml `netman -check` y las pruebas en CI
+    - ci.yml verificación de generados y pruebas
 </FileTree>
 
 ## Lo que vas a aprender
@@ -97,7 +98,7 @@ que registra `netman_gen.go`.
 | [1](/netman/tutorial/01-instalacion/) | `netman init`, lo que escribe, `netman.Run()`, `go generate` y `netman dev` |
 | [2](/netman/tutorial/02-controller/) a [4](/netman/tutorial/04-cuerpo/) | **controllers** con su ruta en directivas (`//netman:get`, `//netman:post`…), **parámetros** de path, query, cabeceras y cookies en un struct `In`, y el **cuerpo JSON** estricto |
 | [5](/netman/tutorial/05-validacion/) y [6](/netman/tutorial/06-errores/) | **validación** con tags `validate` (un 422 con un error por campo) y **errores** en RFC 9457 (`application/problem+json`) |
-| [7](/netman/tutorial/07-servicios/) | **services** y **repositories** inyectados por newman |
+| [7](/netman/tutorial/07-servicios/) | dominio, casos de uso y repositorio conectados por newman |
 | [8](/netman/tutorial/08-guards/) a [10](/netman/tutorial/10-configuracion/) | **guards**, **middlewares**, `//netman:prefix` y la configuración del servidor con `NetmanConfig` |
 | [11](/netman/tutorial/11-pruebas/) y [12](/netman/tutorial/12-openapi/) | **pruebas** con el cliente tipado que genera netman, y **OpenAPI** desde tus tipos y comentarios |
 | [13](/netman/tutorial/13-produccion/) | el paso **a producción**: `go build`, `PORT`, `-check` en CI y cómo actualizar netman |
@@ -109,7 +110,7 @@ que registra `netman_gen.go`.
   socket a cada proceso nuevo solo funciona ahí: en Windows, `netman dev`
   termina de inmediato con un error que lo dice. Dentro de WSL es Linux, y
   funciona. Sin WSL, sigue el tutorial corriendo `go generate ./...` y
-  `go run .` después de cada cambio, como dice el propio error.
+  `go run ./cmd/server` después de cada cambio, como dice el propio error.
 - **Conexión a internet** para `netman init`, que agrega netman, newman y
   tagman a tu `go.mod`.
 - **curl**, o cualquier cliente HTTP, para probar las rutas.
@@ -128,7 +129,10 @@ que registra `netman_gen.go`.
    los que cambian marcados.
 
 2. **Escribe el código tú.** Los bloques marcan lo que se añade y lo que se
-   quita respecto del paso anterior. Si te pierdes, el código completo de cada
+   quita respecto del paso anterior. Ejecuta los comandos desde la raíz
+   del módulo, salvo donde se indique otro directorio. En las salidas
+   de `go generate`, los nombres sin directorio corresponden a `cmd/server`
+   y las rutas absolutas se abrevian con `./`. El código completo de cada
    paso está en
    [site/tutorial](https://github.com/gucodero/netman/tree/main/site/tutorial),
    y CI comprueba en cada cambio que cada paso compila, está al día con su

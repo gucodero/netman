@@ -66,7 +66,7 @@ no sea `nil`: que el campo venga.
 ## Agrega las reglas
 
 Todo el paso son tags en `internal/tasks/api/tasks_dto.go` y una prueba nueva en
-`main_test.go`. No cambia ningún handler.
+`cmd/server/main_test.go`. No cambia ningún handler.
 
 <Steps>
 
@@ -118,7 +118,7 @@ Todo el paso son tags en `internal/tasks/api/tasks_dto.go` y una prueba nueva en
 
    <TutorialDiff step="05-validacion" file="internal/tasks/api/tasks_dto.go" context={1} />
 
-5. **Prueba la validación.** En `main_test.go`, agrega `TestValidation`:
+5. **Prueba la validación.** En `cmd/server/main_test.go`, agrega `TestValidation`:
 
    <TutorialDiff step="05-validacion" file="cmd/server/main_test.go" context={2} />
 
@@ -136,7 +136,7 @@ corriendo, lo hace solo al guardar, porque cambiaste tags.
 
 <Terminal
   commands="go generate ./..."
-  output={`netman: written tasks/tagman_gen.go
+  output={`netman: written ./internal/tasks/api/tagman_gen.go
 netman: written netman_gen.go
 netman: written openapi.json`}
 />
@@ -165,7 +165,7 @@ netman: written openapi.json`}
 
 Después ordena `go.mod` y corre las pruebas:
 
-<Terminal commands={['go mod tidy', 'go test ./...']} />
+<Terminal commands={['go mod tidy', 'go test ./...']} output="ok   example.com/tareas/cmd/server 0.300s" />
 
 `go mod tidy` deja a tagman como dependencia directa en `go.mod`: ahora tu
 paquete `tasks` importa su runtime a través de `tagman_gen.go`.
@@ -260,7 +260,7 @@ tagman conoce sus reglas, y una que no existe es un error al generar, no una
 regla que se ignora. Con `validate:"requird,max=100"`:
 
 ```text
-tasks/tasks.go:112:2: tagman: field Title of CreateTaskBody: unknown rule requird (TM201)
+internal/tasks/api/tasks_dto.go:33:2: tagman: field Title of CreateTaskBody: unknown rule requird (TM201)
 	did you mean required?
 ```
 
@@ -273,7 +273,7 @@ netman los muestra en la misma lista que los suyos.
 detrás. Con `validate:"max=5,required,max=20,dive"`:
 
 ```text
-tasks/tasks.go:114:2: tagman: field Tags of CreateTaskBody: invalid tag validate:"max=5,required,max=20,dive": dive must be followed by the rules of the elements (TM205)
+internal/tasks/api/tasks_dto.go:35:2: tagman: field Tags of CreateTaskBody: invalid tag validate:"max=5,required,max=20,dive": dive must be followed by the rules of the elements (TM205)
 ```
 
 Pon antes de `dive` las reglas del slice y después las de cada elemento:

@@ -40,10 +40,11 @@ Es la interfaz `netman.Guard`. `Allow` devuelve `nil` para dejar pasar la
 petición, o el error con el que responder, casi siempre `netman.Unauthorized`
 o `netman.Forbidden`. Un guard es un módulo de newman, como el controller: el
 sufijo `Guard` y su regla de `newman.yaml` lo registran, y puede depender de
-services.
+casos de uso.
 
-Lo importante es **cuándo** corre: dentro del scope de la petición, **antes de
-leer `In`**. Una petición que el guard rechaza no se decodifica ni se valida,
+En este paso, newman crea una sola instancia de `AuthGuard` para toda la
+app. En cada petición que usa el guard, netman abre el scope y llama a
+`Allow` **antes de leer `In`**. Una petición que el guard rechaza no se decodifica ni se valida,
 y el handler no corre:
 
 ```text
@@ -71,8 +72,8 @@ lugar de buscarlo en un mapa.
 
 <Steps>
 
-1. **Activa la regla de los guards.** En `newman.yaml`, descomenta la regla
-   `*Guard`:
+1. **Agrega la regla de los guards.** En `newman.yaml`, añade `*Guard`
+   con `lifetime: auto` para los paquetes `internal/*/api`.
 
    <TutorialDiff step="08-guards" file="newman.yaml" />
 
@@ -81,7 +82,7 @@ lugar de buscarlo en un mapa.
    <TutorialCode step="08-guards" file="internal/tasks/api/guard.go" mark={[16, '26-36']} />
 
    - `AuthGuard struct{}`: el sufijo `Guard` lo hace un módulo. No tiene
-     dependencias; si necesitara un service, sería un campo, como en el
+     dependencias; si necesitara un caso de uso, sería un campo, como en el
      controller.
    - `strings.CutPrefix` saca el token de `Authorization: Bearer <token>`.
      `ok` es `false` si la cabecera no empieza con `Bearer `.
@@ -102,7 +103,7 @@ lugar de buscarlo en un mapa.
    que leer sigue abierto. Para proteger todas las rutas de un controller, la
    directiva iría en el comentario de su tipo.
 
-4. **Manda el token en las pruebas.** En `main_test.go`, las pruebas que
+4. **Manda el token en las pruebas.** En `cmd/server/main_test.go`, las pruebas que
    escriben ahora necesitan el token de un editor, y `TestGuard` prueba el 401
    y el 403:
 
@@ -119,7 +120,7 @@ lugar de buscarlo en un mapa.
 <Terminal
   commands="go generate ./..."
   output={`netman: written newman_gen.go
-netman: written tasks/newman_structs_gen.go
+netman: written ./internal/tasks/api/newman_structs_gen.go
 netman: written netman_gen.go`}
 />
 
@@ -128,13 +129,13 @@ contenedor. Como no depende de nada de la petición, con `lifetime: auto` es
 singleton. En `netman_gen.go`, la función de cada ruta protegida pide el guard
 y llama a `Allow` antes que nada:
 
-<TutorialCode step="08-guards" file="cmd/server/netman_gen.go" mark="{187-193}" collapse={["1-185", "208-310"]} />
+<TutorialCode step="08-guards" file="cmd/server/netman_gen.go" mark="{187-200}" collapse={["1-180", "211-304"]} />
 
-Fíjate en el orden: primero `Allow` (líneas 187 a 193), después
+Fíjate en el orden: primero `Allow` (línea 191), después
 `netman.DecodeJSON`, que lee el cuerpo, y después `in.Validate()`. Si `Allow`
 devuelve un error, la función termina ahí.
 
-<Terminal commands="go test ./..." />
+<Terminal commands="go test ./..." output="ok   example.com/tareas/cmd/server 0.814s" />
 
 ## Pruébalo
 
@@ -173,15 +174,15 @@ devuelve un error, la función termina ahí.
 
 ### El guard sin su regla en `newman.yaml`
 
-Si dejas comentada la regla `*Guard`, `AuthGuard` no es un módulo de newman, y
+Si falta la regla `*Guard`, `AuthGuard` no es un módulo de newman, y
 netman no puede usarlo. Sale un error por cada ruta que lo usa:
 
 ```text
-tasks/tasks.go:67:1: netman: AuthGuard is not a module of newman (NT302)
+internal/tasks/api/tasks_controller.go:50:1: netman: AuthGuard is not a module of newman (NT302)
 	add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto (or "*Middleware")
 ```
 
-Descomenta la regla, como en el primer paso de esta página. Ver
+Agrega la regla a `newman.yaml`, como en el primer paso de esta página. Ver
 [NT302](/netman/referencia/diagnosticos/#nt302).
 
 ### `Allow` con otra firma
@@ -190,7 +191,7 @@ Descomenta la regla, como en el primer paso de esta página. Ver
 `Allow(r *http.Request) error`, `AuthGuard` no es un guard ni un middleware:
 
 ```text
-tasks/tasks.go:67:1: netman: AuthGuard has no method Allow(ctx context.Context, r *http.Request) error, of a guard, nor Wrap(next http.Handler) http.Handler, of a middleware (NT302)
+internal/tasks/api/tasks_controller.go:50:1: netman: AuthGuard has no method Allow(ctx context.Context, r *http.Request) error, of a guard, nor Wrap(next http.Handler) http.Handler, of a middleware (NT302)
 ```
 
 Usa la firma exacta: `func (g *AuthGuard) Allow(ctx context.Context, r *http.Request) error`.
@@ -200,7 +201,7 @@ Usa la firma exacta: `func (g *AuthGuard) Allow(ctx context.Context, r *http.Req
 Con `//netman:use AuthGaurd`:
 
 ```text
-tasks/tasks.go:67:1: netman: //netman:use AuthGaurd: nothing named AuthGaurd in package tasks or in a package that this file imports (NT301)
+internal/tasks/api/tasks_controller.go:50:1: netman: //netman:use AuthGaurd: nothing named AuthGaurd in package api or in a package that this file imports (NT301)
 ```
 
 Corrige el nombre. Si el guard está en otro paquete, escríbelo como

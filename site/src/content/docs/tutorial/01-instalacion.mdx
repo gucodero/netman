@@ -57,38 +57,48 @@ Necesitas:
    `example.com/tareas`; en un proyecto tuyo usarías la de tu repositorio, como
    `github.com/tu-usuario/tareas`.
 
+   La salida es esta:
+
    <Terminal
      commands="go run github.com/gucodero/netman/cmd/netman@latest init example.com/tareas"
      output={`netman: written go.mod of example.com/tareas
-netman: required github.com/gucodero/netman@v0.5.0 github.com/gucodero/newman@v0.7.0 github.com/gucodero/tagman@v0.3.0
+netman: required github.com/gucodero/netman@v0.6.0 github.com/gucodero/newman@v0.9.0 github.com/gucodero/tagman@v0.3.0
 netman: declared the tool github.com/gucodero/netman/cmd/netman
+netman: written .gitattributes
 netman: written AGENTS.md
-netman: written hello/hello.go
-netman: written main.go
-netman: written main_test.go
+netman: written cmd/server/main.go
+netman: written cmd/server/main_test.go
+netman: written internal/hello/api/doc.go
+netman: written internal/hello/api/hello_controller.go
+netman: written internal/hello/api/hello_dto.go
+netman: written internal/hello/api/hello_mapper.go
+netman: written internal/hello/api/problems.go
+netman: written internal/hello/data/datasource/doc.go
+netman: written internal/hello/data/datasource/greeting_local.go
+netman: written internal/hello/data/datasource/greeting_local_mapper.go
+netman: written internal/hello/data/datasource/greeting_local_row.go
+netman: written internal/hello/data/doc.go
+netman: written internal/hello/data/greeting_repository.go
+netman: written internal/hello/domain/doc.go
+netman: written internal/hello/domain/errors.go
+netman: written internal/hello/domain/greeting.go
+netman: written internal/hello/domain/greeting_repository.go
+netman: written internal/hello/usecase/doc.go
+netman: written internal/hello/usecase/greet.go
 netman: written newman.yaml
 netman: generated the code
 netman: tidied go.mod
 
 Ready. Serve it with
 
-\tgo run github.com/gucodero/netman/cmd/netman dev
+	go run github.com/gucodero/netman/cmd/netman dev
 
 and try curl localhost:8080/hello/world`}
    />
 
-   Cada línea es una tarea de init, en orden:
-
-   - **`written go.mod`**: no había `go.mod`, así que lo crea con la ruta del
-     módulo que le diste.
-   - **`required …`**: agrega netman, newman y tagman a `go.mod`. Las
-     versiones son las del netman que corre; con `@latest` pueden ser más
-     nuevas que las de esta página.
-   - **`declared the tool …`**: escribe la línea `tool` de `go.mod`.
-   - **`written …`**: escribe los archivos de la app.
-   - **`generated the code`**: corre el generador una vez, para que la app
-     compile desde el principio.
-   - **`tidied go.mod`**: ordena `go.mod` y `go.sum`, como `go mod tidy`.
+   En la carpeta vacía, init crea `go.mod` y agrega las dependencias. La línea
+   `tool` declara netman como herramienta del módulo. Al final, init
+   genera el código y ordena las dependencias con `go mod tidy`.
 
 </Steps>
 
@@ -115,46 +125,19 @@ Recorre los archivos que son tuyos, uno por uno.
 
 ### `go.mod`
 
-```txt title="go.mod"
-module example.com/tareas
+La ruta del módulo es `example.com/tareas`. La línea `go` usa tu versión de
+Go y la declaración `tool` permite ejecutar la versión de netman que
+requiere el proyecto con `go tool netman`.
 
-go 1.26.4
-
-require (
-	github.com/gucodero/netman v0.5.0
-	github.com/gucodero/newman v0.7.0
-	github.com/gucodero/tagman v0.3.0
-)
-
-require (
-	github.com/dominikbraun/graph v0.23.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/tools v0.53.0 // indirect
-)
-
-tool github.com/gucodero/netman/cmd/netman
-```
-
-- La línea `go` es la de **tu** Go: `go 1.26.4` si usas Go 1.26.4.
-- `require` trae los tres módulos. Tu aplicación importa el paquete
-  `github.com/gucodero/netman`, que solo depende de la librería estándar y del
-  runtime de tagman.
-- **`tool github.com/gucodero/netman/cmd/netman`** declara el generador como
-  herramienta del módulo. Por ella, `go run github.com/gucodero/netman/cmd/netman`
-  usa la versión de tu `go.mod`, y `go mod tidy` conserva en `go.sum` las
-  dependencias del generador (`golang.org/x/tools` y las demás `// indirect`).
-  Esas dependencias no llegan a tu binario.
-
-### `main.go`
+### `cmd/server/main.go`
 
 <TutorialCode step="01-instalacion" file="cmd/server/main.go" mark={[3, 8]} />
 
 Dos líneas hacen todo el trabajo:
 
 - **Línea 3, `//go:generate`**: cuando corres `go generate ./...`, Go ejecuta
-  este comando, que corre tagman, newman y netman, en ese orden.
+  el comando desde `cmd/server`. El patrón `../../...` abarca el módulo
+  entero. El comando corre tagman, newman y netman, en ese orden.
 - **Línea 8, `netman.Run()`**: corre la app. `netman_gen.go` la registra en
   un `init`, y `netman.Run()` construye los singletons, sirve las rutas hasta
   recibir SIGINT o SIGTERM, cierra los singletons y **sale del proceso**: con
@@ -173,27 +156,28 @@ archivos generados, el binario sale con 1 al arrancar, con
 `netman: no application is registered`: por eso van al repositorio, y en el
 [paso 13](/netman/tutorial/13-produccion/) CI comprueba que están al día.
 
-El comentario del paquete que escribe init está en inglés; puedes cambiarlo.
-
-<Aside type="note" title="¿Tu main.go tiene NewmanScope y serve()?">
-  Hasta netman v0.4, `main.go` declaraba `NewmanScope` y llamaba a
-  `os.Exit(serve())`. netman sigue generando para un `main.go` así, con dos
-  avisos que dicen qué cambiar (los ves en
-  [Errores frecuentes](#escribir-main-como-en-netman-v04)). Para pasar a
-  `netman.Run()`, sigue
-  [De `serve()` a `netman.Run()`](https://github.com/gucodero/netman#de-serve-a-netmanrun),
-  en el README, o [Actualizar](/netman/referencia/versiones/#actualizar).
-</Aside>
+En el paso 12 escribirás en ese comentario la descripción de la API.
 
 ### `newman.yaml`
 
 <TutorialCode step="01-instalacion" file="newman.yaml" mark="{4-15}" />
 
 Newman registra los structs cuyo nombre y paquete coinciden con las
-cuatro reglas. La primera cubre los tipos con sufijo `Controller` en
+cuatro reglas. La regla de controllers cubre los tipos con sufijo `Controller` en
 `internal/*/api`. Con `lifetime: auto`, el controller es singleton salvo
 que dependa de algo de la petición. La fuente de datos tiene vida
 `singleton`. Más en [Módulos](/netman/guias/modulos/).
+
+### El saludo en `internal/hello`
+
+- `api` recibe la petición y prepara el JSON de respuesta.
+- `usecase` ejecuta el saludo con los datos que pide al repositorio.
+- `domain` define el saludo, los errores y el contrato del repositorio.
+- `data` implementa ese contrato y usa `data/datasource`, donde vive la
+  fuente local.
+
+El [paso 7](/netman/tutorial/07-servicios/) recorre estas capas con la API de
+tareas. La guía [Estructura](/netman/guias/estructura/) describe sus límites.
 
 ### `internal/hello/api/hello_controller.go`
 
@@ -214,7 +198,7 @@ todo; en el paso 2 lo reemplazas por el tuyo.
 
 Vas a ver cada una de estas piezas con calma en los pasos 2 a 6.
 
-### `main_test.go`
+### `cmd/server/main_test.go`
 
 <TutorialCode step="01-instalacion" file="cmd/server/main_test.go" mark="{16-19}" />
 
@@ -235,17 +219,15 @@ igual en todo el tutorial. Más en [Para agentes](/netman/referencia/agentes/).
 
 | Archivo | Lo escribe | Qué tiene |
 |---|---|---|
-| `hello/tagman_gen.go` | tagman | el método `Validate()` de `GreetIn`, desde sus tags `validate` |
-| `hello/newman_structs_gen.go` | newman | `NewHelloController`, el constructor del módulo |
+| `internal/hello/api/tagman_gen.go` | tagman | el método `Validate()` de `GreetIn`, desde sus tags `validate` |
+| `internal/hello/api/newman_structs_gen.go` | newman | `NewHelloController`, el constructor del módulo |
 | `newman_gen.go` | newman | el contenedor: crea los módulos y abre el scope de cada petición |
 | `netman_gen.go` | netman | el `init` que registra la app, el router y una función por ruta |
 | `netman_gen_test.go` | netman | `netmanClient`, el cliente de las pruebas |
 | `netman_scope_gen.go` | netman | `NewmanScope`: lo que trae cada petición al scope de newman |
 | `openapi.json` | netman | la descripción de la API en OpenAPI 3.1 |
 
-Echa un vistazo a `netman_gen.go`: no hay magia, es Go que podrías haber
-escrito a mano. (También declara `serve()`, que está obsoleto: es para las
-apps de antes de `netman.Run()`, y la tuya no lo usa.)
+Echa un vistazo a `cmd/server/netman_gen.go`, donde se registran la app y sus rutas.
 
 <TutorialCode step="01-instalacion" file="cmd/server/netman_gen.go" collapse={['1-13', '18-73']} mark={[16, 78, 84, 97, 109, 116]} />
 
@@ -282,7 +264,7 @@ Cuando un archivo cambia, lo dice. Por ejemplo, si borras `netman_gen.go` y
 `openapi.json` y vuelves a generar:
 
 <Terminal
-  commands={['rm netman_gen.go openapi.json', 'go generate ./...']}
+  commands={['rm cmd/server/netman_gen.go cmd/server/openapi.json', 'go generate ./...']}
   output={`netman: written netman_gen.go
 netman: written openapi.json`}
 />
@@ -291,8 +273,7 @@ Corre las pruebas de `main_test.go`:
 
 <Terminal
   commands="go test ./..."
-  output={`ok  \texample.com/tareas\t0.410s
-?   \texample.com/tareas/hello\t[no test files]`}
+  output={`ok  	example.com/tareas/cmd/server	0.489s`}
 />
 
 Más sobre lo que hace cada generador en [El generador](/netman/guias/generador/).
@@ -328,7 +309,7 @@ Content-Length: 28
 {"message":"Hello, world!"}`}
    />
 
-   La respuesta es el `Greeting` en JSON. La cabecera `X-Request-Id` la pone
+   La respuesta lleva el DTO `GreetingOut` en JSON. La cabecera `X-Request-Id` la pone
    netman en cada petición: si el cliente manda una segura, la respeta; si no,
    crea una.
 
@@ -348,9 +329,9 @@ Content-Length: 28
 ### La recarga
 
 Deja `netman dev` corriendo y cambia el código: reinicia la app con cada
-cambio, y solo genera cuando hace falta. Prueba esto en `internal/hello/api/hello_controller.go`:
+cambio, y solo genera cuando hace falta. Prueba estos dos cambios:
 
-- Cambia `"Hello, "` por `"Hola, "` en `Greet`. Solo cambió el cuerpo de una
+- Cambia `"Hello, "` por `"Hola, "` en `internal/hello/usecase/greet.go`. Solo cambió el cuerpo de una
   función, así que no genera: compila y reinicia.
 
   ```txt
@@ -358,7 +339,7 @@ cambio, y solo genera cuando hace falta. Prueba esto en `internal/hello/api/hell
   netman dev: started in 203ms
   ```
 
-- Cambia `validate:"max=40"` por `validate:"max=20"`. Un tag cambia lo
+- Cambia `validate:"max=40"` por `validate:"max=20"` en `internal/hello/api/hello_dto.go`. Un tag cambia lo
   generado, así que vuelve a generar:
 
   ```txt
@@ -409,7 +390,7 @@ Estas son las respuestas reales de la app de este paso. Elige una y pulsa
 ### Correr netman donde no ve a `main`
 
 netman genera en el paquete `main` que llama a `netman.Run`, y `./...` analiza
-los paquetes que están bajo el directorio actual. En `hello/` no hay ninguno
+los paquetes que están bajo el directorio actual. En `internal/hello/api/` no hay ninguno
 así, y netman no sabe dónde generar:
 
 <Terminal
@@ -419,49 +400,19 @@ así, y netman no sabe dónde generar:
 	if main calls os.Exit(serve()), replace it with netman.Run()
 	netman ./... analyzes the packages below the current directory: run it from the directory of main or from the root of the module
 exit status 1`}
-  title="tareas/hello"
+  title="tareas/internal/hello/api"
 />
 
-Y `go generate ./...` en `hello/` no hace nada, sin avisar: ese paquete no
-tiene ninguna línea `//go:generate`. Vuelve al directorio de `main.go` (la
-raíz del proyecto) y corre los comandos desde ahí. Más en
+Y `go generate ./...` en `internal/hello/api/` no hace nada, sin avisar: ese paquete no
+tiene ninguna línea `//go:generate`. Vuelve a la raíz del módulo y corre los comandos desde ahí. Más en
 [NT012](/netman/referencia/diagnosticos/#nt012).
-
-### Escribir `main` como en netman v0.4
-
-Un ejemplo viejo, o un `main.go` escrito por `netman init` v0.4, declara
-`NewmanScope` y llama a `os.Exit(serve())`. Con ese `main.go` en la app de
-este paso, `go generate ./...` termina con 0 y emite NT010 y NT011. La
-[referencia de diagnósticos](/netman/referencia/diagnosticos/#nt010)
-muestra la salida para una app con los generados originales de v0.4.1.
-Si solo agregas `NewmanScope` y dejas `netman.Run()`, la salida es:
-
-```txt
-main.go:15:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
-	each request brings its context.Context and *http.Request; netman begins the scope of newman with them
-	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
-	a later version of netman rejects it
-netman: written netman_scope_gen.go
-```
-
-netman usa el `NewmanScope` de `main.go`. El archivo generado queda con la
-cabecera, la cláusula `package` y un comentario. Si además le
-cambias los parámetros, es un error
-([NT003](/netman/referencia/diagnosticos/#nt003)). Y si borras `NewmanScope`
-pero dejas `os.Exit(serve())`, ningún `main` llama a `netman.Run`: es el
-NT012 de arriba.
-
-**Cómo se arregla:** borra `NewmanScope` y escribe
-`func main() { netman.Run() }`, como el `main.go` de este paso. Más en
-[NT010](/netman/referencia/diagnosticos/#nt010) y
-[NT011](/netman/referencia/diagnosticos/#nt011).
 
 ### `netman dev` en Windows
 
 `netman dev` le pasa el socket abierto a cada proceso nuevo, y eso solo
 funciona en macOS y Linux: en Windows termina de inmediato con un error que lo
 dice. Usa WSL, o genera con `go generate ./...` y arranca la app con
-`go run .`.
+`go run ./cmd/server`.
 
 ## Comprueba lo que aprendiste
 
@@ -490,7 +441,7 @@ dice. Usa WSL, o genera con `go generate ./...` y arranca la app con
 />
 
 <Quiz
-  question="Compilas la app con `go build` en un repositorio al que no subieron los archivos generados. ¿Qué pasa?"
+  question="Compilas la app con `go build -o tareas ./cmd/server` en un repositorio al que no subieron los archivos generados. ¿Qué pasa?"
   options={[
     'No compila: falta `serve()`',
     'Compila, y el binario sale con 1 al arrancar: `netman: no application is registered`',

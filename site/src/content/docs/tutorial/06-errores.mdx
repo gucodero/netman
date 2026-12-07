@@ -63,8 +63,8 @@ cliente por accidente. Todo esto está en la guía
 
 ## Agrega las reglas de las tareas
 
-Todos los cambios del paso están en `internal/tasks/api/tasks_controller.go`, más una prueba en
-`main_test.go`.
+Edita el controller y escribe el problema HTTP en `internal/tasks/api`.
+Comprueba ambos conflictos en `cmd/server/main_test.go`.
 
 <Steps>
 
@@ -83,7 +83,7 @@ Todos los cambios del paso están en `internal/tasks/api/tasks_controller.go`, m
 2. **Traduce el error a uno de netman.** Debajo de `save`, agrega
    `saveError`:
 
-   <TutorialCode step="06-errores" file="internal/tasks/api/tasks_controller.go" mark="{161-166}" collapse="1-159" />
+   <TutorialCode step="06-errores" file="internal/tasks/api/tasks_controller.go" mark="{160-168}" collapse="1-159" />
 
    - `errors.Is(err, errTitleTaken)` reconoce el error aunque venga envuelto.
    - `netman.Conflict(...)` es el 409 que ve el cliente, con un `detail` que
@@ -121,7 +121,7 @@ Todos los cambios del paso están en `internal/tasks/api/tasks_controller.go`, m
 
    <TutorialDiff step="06-errores" file="internal/tasks/api/tasks_controller.go" context={1} />
 
-6. **Prueba los conflictos.** En `main_test.go`, agrega `TestConflicts`:
+6. **Prueba los conflictos.** En `cmd/server/main_test.go`, agrega `TestConflicts`:
 
    <TutorialDiff step="06-errores" file="cmd/server/main_test.go" context={2} />
 
@@ -135,7 +135,7 @@ Todos los cambios del paso están en `internal/tasks/api/tasks_controller.go`, m
 
 <Terminal
   commands="go generate ./..."
-  output="netman: written openapi.json"
+  output={`netman: written openapi.json`}
 />
 
 No cambió ninguna ruta, ningún `In` y ningún tag, así que `netman_gen.go` y
@@ -143,7 +143,7 @@ No cambió ninguna ruta, ningún `In` y ningún tag, así que `netman_gen.go` y
 `openapi.json`, porque el comentario de `Delete`, que es la descripción de su
 operación, ahora dice «completada».
 
-<Terminal commands="go test ./..." />
+<Terminal commands="go test ./..." output="ok   example.com/tareas/cmd/server 0.290s" />
 
 ## Pruébalo
 
