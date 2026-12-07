@@ -34,11 +34,11 @@ func netman(dir string, args ...string) (code int, stdout, stderr string) {
 }
 
 // TestCheckJSON runs -check -json on the example, which is up to date, and
-// on a fixture with errors: with -check, the day that fixture has no errors
+// on fixtures with errors: with -check, the day that fixture has no errors
 // the command still writes nothing in testdata.
 func TestCheckJSON(t *testing.T) {
 	if testing.Short() {
-		t.Skip("runs the generators on the example and on a fixture")
+		t.Skip("runs the generators on the example and on fixtures")
 	}
 	code, stdout, stderr := netman(repo(t, "examples", "basic"), "-check", "-json", "./...")
 	if code != 0 || stderr != "" {
@@ -50,15 +50,24 @@ func TestCheckJSON(t *testing.T) {
 	}
 	checkJSONShape(t, stdout)
 
-	code, stdout, stderr = netman(repo(t, "gen", "testdata", "guards"), "-check", "-json", "./...")
-	if code != 1 || stderr != "" {
-		t.Fatalf("exit %d, want 1: %s", code, stderr)
+	for fixture, diagnostic := range map[string]string{
+		"guards":      "NT301",
+		"servecalled": "NT011",
+		"servetest":   "NT011",
+	} {
+		t.Run(fixture, func(t *testing.T) {
+			code, stdout, stderr := netman(repo(t, "gen", "testdata", fixture), "-check", "-json", "./...")
+			if code != 1 || stderr != "" {
+				t.Fatalf("exit %d, want 1: %s", code, stderr)
+			}
+			var out jsonOutcome
+			if err := json.Unmarshal([]byte(stdout), &out); err != nil || out.OK || len(out.Files) != 0 ||
+				!strings.Contains(stdout, `"code": "`+diagnostic+`"`) || !strings.Contains(stdout, `"severity": "error"`) {
+				t.Errorf("%v: %s", err, stdout)
+			}
+			checkJSONShape(t, stdout)
+		})
 	}
-	out = jsonOutcome{}
-	if err := json.Unmarshal([]byte(stdout), &out); err != nil || out.OK || len(out.Files) != 0 || !strings.Contains(stdout, `"code": "NT301"`) {
-		t.Errorf("%v: %s", err, stdout)
-	}
-	checkJSONShape(t, stdout)
 }
 
 // TestInspect checks that -inspect describes the routes.
@@ -334,6 +343,10 @@ func TestFlags(t *testing.T) {
 func TestExplain(t *testing.T) {
 	code, stdout, stderr := netman(t.TempDir(), "-explain", "nt201")
 	if code != 0 || !strings.HasPrefix(stdout, "NT201 (error)") {
+		t.Errorf("exit %d: %s%s", code, stdout, stderr)
+	}
+	code, stdout, stderr = netman(t.TempDir(), "-explain", "NT003")
+	if code != 0 || !strings.HasPrefix(stdout, "NT003 (retired)") {
 		t.Errorf("exit %d: %s%s", code, stdout, stderr)
 	}
 	if code, _, _ := netman(t.TempDir(), "-explain", "NM401"); code != 2 {

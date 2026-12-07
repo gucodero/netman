@@ -105,8 +105,7 @@ func (l *logRecorder) all() []string {
 	return slices.Clone(l.lines)
 }
 
-// recordLog makes the default logger of slog, which run and Main log to,
-// record its lines until the test ends.
+// recordLog captures the default slog output until the test ends.
 func recordLog(t *testing.T) *logRecorder {
 	t.Helper()
 	rec := &logRecorder{listening: make(chan struct{})}

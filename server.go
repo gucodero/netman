@@ -70,11 +70,9 @@ func (c Config) withDefaults() Config {
 	return c
 }
 
-// Main serves h until the process gets SIGINT or SIGTERM, and returns the
+// serveApplication serves h until the process gets SIGINT or SIGTERM, and returns the
 // exit status: 0, or 1 if the server stops with an error, which it logs.
-// Run serves with it, as does the serve function of generated code: it is
-// not meant for applications.
-func Main(cfg Config, h http.Handler) int {
+func serveApplication(cfg Config, h http.Handler) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := Serve(ctx, cfg, h); err != nil {

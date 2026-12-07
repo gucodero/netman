@@ -1,7 +1,7 @@
 {
 	"$comment": "Generado por site/tools/diagnostics.mjs (npm run diagnostics): no editar a mano.",
 	"source": "netman -explain",
-	"version": "v0.5.0",
+	"version": "v0.6.0",
 	"docUrl": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos",
 	"codes": [
 		{
@@ -18,7 +18,7 @@
 		},
 		{
 			"code": "NT003",
-			"severity": "error",
+			"severity": "retired",
 			"title": "El NewmanScope de la aplicación no tiene los parámetros (ctx context.Context, r *http.Request)",
 			"group": "Programa"
 		},
@@ -60,13 +60,13 @@
 		},
 		{
 			"code": "NT010",
-			"severity": "warning",
+			"severity": "error",
 			"title": "La aplicación declara NewmanScope, que declara netman: sobra",
 			"group": "Programa"
 		},
 		{
 			"code": "NT011",
-			"severity": "warning",
+			"severity": "error",
 			"title": "El código llama a serve(): main llama a netman.Run()",
 			"group": "Programa"
 		},

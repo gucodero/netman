@@ -36,7 +36,7 @@ func TestRunSignal(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("the server does not listen")
 			}
-			// Main handles SIGINT before the server listens.
+			// The signal handler is installed before the server listens.
 			if err := syscall.Kill(syscall.Getpid(), syscall.SIGINT); err != nil {
 				t.Fatal(err)
 			}

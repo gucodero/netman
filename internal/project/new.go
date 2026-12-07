@@ -153,7 +153,7 @@ func planNew(ctx context.Context, cwd string, r NewRequest) (newPlan, error) {
 			domainFiles = pkgs[i].GoFiles
 		}
 	}
-	outPkg, _, ds := entry.Select(token.NewFileSet(), pkgs, func(f string) []byte {
+	outPkg, ds := entry.Select(token.NewFileSet(), pkgs, func(f string) []byte {
 		src, _ := os.ReadFile(f)
 		return src
 	}, true)

@@ -35,19 +35,13 @@ const runtimePath = "github.com/gucodero/netman"
 
 // Select finds the output package among roots, the packages of the
 // patterns, and the NewmanScope of the application, with the parser alone:
-// the output package is the package main that calls netman.Run or,
-// without one, the package that declares NewmanScope, as in netman v0.4
-// (unless entryOnly is set).
-// A NewmanScope of the application is a warning in the output package,
-// which keeps it (NT010), and an error in another one (NT013), where newman
-// would find two. Without an output package, or with more than one, it
-// reports NT012, and every NewmanScope as NT010. A file that does not parse
-// may hold the call: if a package main has one, or a file whose package
-// clause does not parse, which may be main, and no package calls
-// netman.Run, Select decides nothing and reports nothing, and tagman
-// reports the syntax error. Without a Go file in the patterns it does not
-// either: tagman reports the patterns.
-func Select(fset *token.FileSet, roots []*packages.Package, read func(string) []byte, entryOnly bool) (out *packages.Package, appScope bool, diags diag.List) {
+// the output package is the package main that calls netman.Run. Without
+// exactly one such package, it reports NT012. A NewmanScope of the
+// application is NT010, or NT013 if it is outside the selected package.
+// If a file of a possible main package does not parse, generation lets
+// tagman report the syntax error, even if the parser recovered a Run call.
+// It also lets tagman report patterns without Go files.
+func Select(fset *token.FileSet, roots []*packages.Package, read func(string) []byte, entryOnly bool) (out *packages.Package, diags diag.List) {
 	type scope struct {
 		pkg *packages.Package
 		at  token.Position
@@ -94,6 +88,9 @@ func Select(fset *token.FileSet, roots []*packages.Package, read func(string) []
 			runs = append(runs, p)
 		}
 	}
+	if !entryOnly && (broken || empty) {
+		return
+	}
 	switch {
 	case len(runs) == 1:
 		out = runs[0]
@@ -108,10 +105,6 @@ func Select(fset *token.FileSet, roots []*packages.Package, read func(string) []
 			diags.Report(diag.NoOutput, token.Position{}, "packages %s call netman.Run; netman generates one application per run", strings.Join(paths, ", ")).
 				Details = []string{"name the packages of one application, as in netman ./cmd/api ./internal/..."}
 		}
-	case !entryOnly && (broken || empty):
-		return
-	case !entryOnly && len(scopes) == 1:
-		out = scopes[0].pkg // an application of netman v0.4
 	default:
 		diags.Report(diag.NoOutput, token.Position{}, "no package main among the analyzed packages calls netman.Run; netman generates the application in the one that does").
 			Details = []string{
@@ -123,9 +116,6 @@ func Select(fset *token.FileSet, roots []*packages.Package, read func(string) []
 	for _, s := range scopes {
 		switch {
 		case out == nil || s.pkg == out:
-			if s.pkg == out {
-				appScope = true
-			}
 			reportAppScope(&diags, s.at, s.pkg.Name)
 		default:
 			diags.Report(diag.ScopeElsewhere, s.at, "NewmanScope is declared in %s, but netman.Run is called in %s, where netman declares it; delete this one", s.pkg.PkgPath, out.PkgPath).
@@ -155,7 +145,6 @@ func reportAppScope(l *diag.List, pos token.Position, pkg string) {
 	if pkg != "main" {
 		details = append(details, "the application is generated in the package main that calls netman.Run(): move NetmanConfig and the //netman:title, //netman:version and //netman:openapi directives there, and delete NewmanScope")
 	}
-	details = append(details, "a later version of netman rejects it")
 	l.Report(diag.AppScope, pos, "NewmanScope is declared by netman, in netman_scope_gen.go; delete this one").Details = details
 }
 

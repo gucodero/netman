@@ -116,8 +116,7 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Without an output package there is nowhere to generate: every
-	// correction goes in this run, before tagman.
+	// Entry point and scope errors stop generation before tagman.
 	if len(own.reserved) > 0 || own.app.HasErrors() {
 		return failed(fromList(slices.Concat(own.reserved, own.unanalyzed, own.app))), nil
 	}
@@ -395,13 +394,7 @@ type own struct {
 	// is nil when there is none, which app reports, and when a file of a
 	// package main does not parse, which tagman reports.
 	out *packages.Package
-	// appScope says that the application declares NewmanScope in out:
-	// netman does not declare it there.
-	appScope bool
-	// scope is the path of netman_scope_gen.go in out, whose source is in
-	// stubs: NewmanScope, or only the header and the package clause when the
-	// application declares NewmanScope (codegen.AppScope). It is "" without
-	// out.
+	// scope is the path of netman_scope_gen.go in out, or empty without out.
 	scope string
 	// newman are the newman_gen.go files of newman on disk in packages
 	// that were an output package of netman: those with a netman_gen.go of
@@ -540,16 +533,13 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 	// netman.Run: tagman reports the syntax error, and the code that calls
 	// serve compiles. A library there is not the application, and its
 	// names are its own.
-	o.out, o.appScope, o.app = entry.Select(fset, pkgs, read, false)
+	o.out, o.app = entry.Select(fset, pkgs, read, false)
 	switch {
-	case o.out != nil:
+	case o.out != nil && !o.app.HasErrors():
 		dir := filepath.Dir(o.out.GoFiles[0])
 		stub(filepath.Join(dir, analysis.Filename), o.out)
 		o.scope = filepath.Join(dir, codegen.ScopeFilename)
 		o.stubs[o.scope] = codegen.Scope(o.out.Name)
-		if o.appScope {
-			o.stubs[o.scope] = codegen.AppScope(o.out.Name)
-		}
 		o.isStub[o.scope] = true
 	case !o.app.HasErrors():
 		for _, p := range pkgs {
@@ -626,7 +616,7 @@ func declares(fset *token.FileSet, p *packages.Package, read func(string) []byte
 // testNames returns the names that the tests of the package name, in dir,
 // declare: the generated files of the package are compiled with them, and
 // cannot give those names to an import. It reports the ones that are
-// reserved for netman, the uses of serve, which is deprecated (NT011), and
+// reserved for netman, the uses of serve, which was removed (NT011), and
 // those of netman.Register and netman.App (NT014), as the analysis does in
 // the package. The tests are not loaded, which would cost another run of
 // the go command: these are the _test.go files of dir, whatever their build
@@ -680,10 +670,10 @@ func testNames(dir, name string, overlay map[string][]byte) ([]string, diag.List
 			names = append(names, id.Name)
 		}
 		// What the file does not resolve is of the package, or undefined: a
-		// serve there is the generated one, called or not.
+		// serve there refers to the old entry point, called or not.
 		for _, id := range file.Unresolved {
 			if id.Name == "serve" {
-				analysis.ReportServe(&diags, fset.Position(id.Pos()), name, true)
+				analysis.ReportServe(&diags, fset.Position(id.Pos()), true)
 			}
 		}
 	}

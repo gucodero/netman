@@ -149,11 +149,9 @@ La app del [paso 13](/netman/tutorial/13-produccion/), con todo al día:
 </TabItem>
 <TabItem label="Con un error">
 
-La app del [paso 7](/netman/tutorial/07-servicios/) con un
-`NewmanScope(ctx context.Context)` propio en `main.go` (netman declara el
-suyo: es el aviso NT010, y con otros parámetros, además el error NT003) y la
-regla `*Guard` de `newman.yaml` descomentada. Con un error no hay `files`, y
-los avisos de netman y de newman van en la misma lista:
+La app del [paso 7](/netman/tutorial/07-servicios/) declara un
+`NewmanScope` en `main.go`. NT010 detiene la generación y el JSON no
+incluye `files`.
 
 ```json
 {
@@ -164,36 +162,14 @@ los avisos de netman y de newman van en la misma lista:
       "file": "./main.go",
       "line": 12,
       "column": 6,
-      "severity": "warning",
+      "severity": "error",
       "code": "NT010",
       "message": "NewmanScope is declared by netman, in netman_scope_gen.go; delete this one",
       "details": [
         "each request brings its context.Context and *http.Request; netman begins the scope of newman with them",
-        "if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go",
-        "a later version of netman rejects it"
+        "if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go"
       ],
       "doc": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos"
-    },
-    {
-      "file": "./main.go",
-      "line": 12,
-      "column": 6,
-      "severity": "error",
-      "code": "NT003",
-      "message": "NewmanScope must have the parameters (ctx context.Context, r *http.Request), in that order; it has (context.Context)",
-      "details": [
-        "netman begins a scope per request with newmanBeginScope(r.Context(), r)"
-      ],
-      "doc": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos"
-    },
-    {
-      "file": "./newman.yaml",
-      "line": 12,
-      "column": 5,
-      "severity": "warning",
-      "code": "NM603",
-      "message": "rule structs: \"*Guard\" of newman.yaml matches no type of the scanned packages",
-      "doc": "https://github.com/gucodero/newman/blob/main/doc/diagnostics.md#nm603"
     }
   ]
 }

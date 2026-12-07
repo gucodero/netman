@@ -11,10 +11,10 @@ import (
 // the routes. tagman, newman and the analysis of netman load the
 // application with it in the place of the real file, which does not exist
 // yet or is out of date, so that the code of the application that calls
-// serve or netmanConfig compiles. It declares no init, which no code can
-// name.
+// netmanConfig compiles. It also declares serve so that a leftover
+// reference gets NT011. It declares no init, which no code can name.
 //
-// It must declare what Generate declares, with the same signatures:
+// Apart from serve, it must declare what Generate declares, with the same signatures:
 // TestStub compares them.
 func Stub(pkg string) []byte {
 	return fmt.Appendf(nil, `%s

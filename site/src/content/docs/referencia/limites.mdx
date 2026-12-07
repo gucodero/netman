@@ -73,19 +73,14 @@ módulos desde structs, como `users.NewUsersController(...)`. Un nombre que se
 les parece y que newman no declara es un error como el del compilador:
 `undefined: newmanOther`, de tagman (TM001) o de netman (NT001).
 
-<Aside type="note">
-Hasta netman v0.4.0, usar esos identificadores fuera de las pruebas era un
-`undefined: newmanStart` (TM001). Desde v0.4.1, tagman se los deja a newman.
-</Aside>
-
 ## Nombres reservados
 
 | Nombre | Dónde | Error |
 |---|---|---|
 | `serve`, `newNetmanClient` y los que empiezan con `netman` | declararlos en el paquete de `main`, también en sus pruebas | [NT005](/netman/referencia/diagnosticos/#nt005) |
 | `NewmanApplication` | el paquete de `main`: la entrada de una app de netman es `netman.Run()` | [NT004](/netman/referencia/diagnosticos/#nt004) |
-| `NewmanScope` | lo declara netman, en `netman_scope_gen.go`: la app no lo escribe | en el paquete de salida, un aviso ([NT010](/netman/referencia/diagnosticos/#nt010)), y [NT003](/netman/referencia/diagnosticos/#nt003) si no tiene `(ctx context.Context, r *http.Request)`; en otro paquete, [NT013](/netman/referencia/diagnosticos/#nt013) |
-| `serve()` | está obsoleto: usarlo en el paquete de salida o en sus pruebas (un `serve` que declara una función de una prueba no cuenta) | un aviso: [NT011](/netman/referencia/diagnosticos/#nt011) |
+| `NewmanScope` | lo declara netman en `netman_scope_gen.go` | declararlo en el paquete de salida es NT010 y en otro paquete es NT013 |
+| `serve()` | el stub permite detectar referencias al antiguo punto de entrada | NT011 en el paquete de salida y sus pruebas |
 | `netman.Register`, `netman.App` | son del código generado: usarlos en el paquete de salida o en sus pruebas | [NT014](/netman/referencia/diagnosticos/#nt014) |
 
 ## La petición
@@ -131,10 +126,8 @@ tutorial hace un PATCH parcial.
 | El código generado es para el runtime de su versión | después de cambiar la versión de netman, vuelve a generar; `-check` falla si no |
 | netman se prueba con el newman y el tagman de su `go.mod` | no subas newman ni tagman por su cuenta |
 | Mientras la versión sea 0.x | una versión menor puede traer cambios incompatibles |
-| Una app de netman v0.4 (`NewmanScope` y `os.Exit(serve())`) | sigue generando, con los avisos NT010 y NT011; una versión posterior los convierte en errores. Sin `NewmanScope` y con `os.Exit(serve())`, es NT012 hasta que `main` llama a `netman.Run()` |
 
-Ver [Versiones y actualización](/netman/referencia/versiones/) y
-[De `serve()` a `netman.Run()`](/netman/referencia/versiones/#de-serve-a-netmanrun).
+Ver [Versiones y actualización](/netman/referencia/versiones/).
 
 ## Ver también
 

@@ -11,7 +11,7 @@ import (
 	"go/token"
 )
 
-// Severity tells whether a diagnostic aborts generation.
+// Severity describes how netman handles a diagnostic code.
 type Severity uint8
 
 const (
@@ -19,6 +19,8 @@ const (
 	Error Severity = iota
 	// Warning diagnostics are printed but do not abort generation.
 	Warning
+	// Retired codes are documented but no longer reported.
+	Retired
 )
 
 // Diagnostic is a problem found in the user's code, anchored at a source
@@ -40,11 +42,14 @@ type Diagnostic struct {
 type List []Diagnostic
 
 // Report appends a diagnostic with the given code, whose severity it takes.
-// It panics if the code is not registered: that is a bug in netman.
+// It panics if the code is unregistered or retired: that is a bug in netman.
 func (l *List) Report(code Code, pos token.Position, format string, args ...any) *Diagnostic {
 	info, ok := Explain(code)
 	if !ok {
 		panic("netman: unregistered diagnostic code " + string(code))
+	}
+	if info.Severity == Retired {
+		panic("netman: retired diagnostic code " + string(code))
 	}
 	*l = append(*l, Diagnostic{Pos: pos, Severity: info.Severity, Code: code, Message: fmt.Sprintf(format, args...)})
 	return &(*l)[len(*l)-1]

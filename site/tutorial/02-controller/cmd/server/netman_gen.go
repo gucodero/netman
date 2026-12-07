@@ -3,7 +3,6 @@
 package main
 
 import (
-	"log/slog"
 	"net/http"
 
 	"example.com/tareas/internal/tasks/api"
@@ -13,43 +12,6 @@ import (
 // init registers the application: main runs it with netman.Run().
 func init() {
 	netman.Register(netman.App{Start: newmanStart, Close: newmanClose, Config: netmanConfig, Router: netmanRouter})
-}
-
-// serve runs the application: it builds the eager singletons of newman,
-// configures the server, serves the routes until the process gets SIGINT
-// or SIGTERM, and closes the singletons. It returns the exit status.
-//
-// Deprecated: main calls netman.Run(), which serves what init registers.
-func serve() int {
-	if err := newmanStart(); err != nil {
-		slog.Error("netman: starting the application", "err", err)
-		if err := newmanClose(); err != nil {
-			slog.Error("netman: closing the application", "err", err)
-		}
-		return 1
-	}
-	cfg, err := netmanConfig()
-	if err != nil {
-		slog.Error("netman: configuring the server", "err", err)
-		if err := newmanClose(); err != nil {
-			slog.Error("netman: closing the application", "err", err)
-		}
-		return 1
-	}
-	h, err := netmanRouter()
-	if err != nil {
-		slog.Error("netman: building the router", "err", err)
-		if err := newmanClose(); err != nil {
-			slog.Error("netman: closing the application", "err", err)
-		}
-		return 1
-	}
-	code := netman.Main(cfg, h)
-	if err := newmanClose(); err != nil {
-		slog.Error("netman: closing the application", "err", err)
-		code = 1
-	}
-	return code
 }
 
 // netmanConfig is the configuration of the server: the defaults of

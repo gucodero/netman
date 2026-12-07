@@ -9,6 +9,28 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **Incompatible**. `netman.Run()` es la entrada de la aplicación y el
+  generador escribe en el paquete `main` que la llama. Cambia la entrada a
+  `func main() { netman.Run() }`. Si el arranque estaba en una librería,
+  mueve `NetmanConfig` y las directivas de la API a `main` y elimina la
+  declaración anterior de `NewmanScope`. netman lo genera en `main`.
+- **Incompatible**. `serve()` deja de generarse. NT011 rechaza sus usos y
+  NT010 rechaza un `NewmanScope` propio. NT003 queda retirado. Las pruebas
+  de rutas usan `newNetmanClient()` o `netmanHandler()`. Para probar el
+  arranque, ejecuta `main()` en un proceso hijo.
+- **Incompatible**. `netman.Main` deja de exportarse. Para servir un
+  `http.Handler` dentro de un proceso, usa `netman.Serve`. Vuelve a generar
+  con `go generate ./...` al actualizar.
+
+### Arreglado
+
+- Con un archivo de `main` a medio escribir, el generador informa el
+  error de sintaxis aunque el parser recupere `netman.Run()` y
+  `NewmanScope`.
+- `netman -explain NT003` indica que el diagnóstico está retirado.
+
 ## [0.6.0] - 2026-12-07
 
 ### Agregado
