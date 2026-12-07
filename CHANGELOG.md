@@ -9,6 +9,13 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- NT401 avisa de imports fuera de los límites de una capa y NT402 de tags
+  `json` o `db` en structs de dominio. Se activan en módulos con un paquete
+  `internal/<feature>/usecase` y aparecen al generar, con `-check` y en
+  `netman dev`.
+
 ### Cambiado
 
 - **Incompatible:** netman requiere newman v0.8.0, que sube con él. Si dos

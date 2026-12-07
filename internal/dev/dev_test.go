@@ -50,6 +50,18 @@ func TestRun(t *testing.T) {
 	if err := project.Init(context.Background(), project.Options{Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
+	for file, source := range map[string]string{
+		"internal/orders/usecase/doc.go":  "package usecase\n",
+		"internal/orders/domain/order.go": "package domain\nimport _ \"net/http\"\ntype Order struct { ID int `json:\"id\"` }\n",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(file))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +114,12 @@ func TestRun(t *testing.T) {
 	// The requests made before the first start wait on the socket.
 	if code, body := get("/hello/ada"); code != 200 || !strings.Contains(body, "Hello, ada!") {
 		t.Fatalf("first request: %d %s\n%s", code, body, log.String())
+	}
+
+	for _, code := range []string{"NT401", "NT402"} {
+		if !strings.Contains(log.String(), "("+code+")") {
+			t.Errorf("startup did not log %s\n%s", code, log.String())
+		}
 	}
 
 	edit(`"Hello, "`, `"Hi, "`)

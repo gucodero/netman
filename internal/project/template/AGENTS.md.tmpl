@@ -15,6 +15,10 @@ reflection.
   `$PORT`) and restarts on every change.
 - `go run github.com/gucodero/netman/cmd/netman -check ./...` fails if a
   generated file is out of date: run it before committing.
+- In modules with a production `internal/<feature>/usecase` package, NT401
+  warns about imports across layer boundaries and NT402 about `json` or `db`
+  tags in domain structs. They are warnings: with all generated files up to
+  date, `-check` still exits with 0.
 - `go run github.com/gucodero/netman/cmd/netman -inspect -check ./...` prints
   the routes, their types, guards and the modules, as JSON, and writes
   nothing. Without `-check` it also writes the generated files, as

@@ -44,7 +44,7 @@ Con `-json`, cada diagnóstico es un objeto con `file`, `line`, `column`,
 | Severidad | Qué hace netman | Código de salida | Códigos de netman |
 |---|---|---|---|
 | error | no escribe **ningún** archivo | 1 | todos los demás |
-| aviso (`warning`) | lo informa y genera igual | 0 | NT006, NT008, NT010, NT011, NT107, NT206 y NT207 |
+| aviso (`warning`) | lo informa y genera igual | 0 | NT006, NT008, NT010, NT011, NT107, NT206, NT207, NT401 y NT402 |
 
 ```
 netman: warning: no method has a //netman:get, post, put, patch or delete directive; the application answers 404 to every request (NT006)
@@ -56,6 +56,10 @@ un parámetro que el cliente de pruebas no sabe escribir (NT206). NT010 y
 NT011 marcan lo que una aplicación de netman v0.4 tiene que cambiar para
 pasar a `netman.Run()`: una versión posterior los convierte en errores (ver
 [abajo](#netmanrun-y-newmanscope-nt010-a-nt014)).
+
+NT401 y NT402 comprueban los límites de las capas cuando el módulo tiene un
+paquete de producción `internal/<feature>/usecase`. Aparecen al
+generar, con `-check` y en el registro de `netman dev`.
 
 ## Los prefijos
 
@@ -179,6 +183,21 @@ una prueba, NT011 dice cómo probar las rutas y el arranque; en una librería
 (una app de v0.4 con `os.Exit(srv.Serve())`), NT010 y NT011 dicen que la
 aplicación pasa al paquete `main`. Cómo migrar está en
 [De `serve()` a `netman.Run()`](/netman/referencia/versiones/#de-serve-a-netmanrun).
+
+## Avisos de arquitectura
+
+### NT401
+
+El detalle del aviso lista los imports permitidos para la capa. Usa un
+paquete `domain` para compartir contratos entre features y coloca los
+detalles de infraestructura en `data/datasource` o `internal/platform`
+según corresponda.
+
+### NT402
+
+Mueve los tags `json` a tipos de `api` y los tags `db` a tipos de
+`data/datasource`. Convierte los valores al pasar entre el dominio y esos
+tipos.
 
 ## En el tutorial
 

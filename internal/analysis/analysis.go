@@ -190,7 +190,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	pkgs, err := packages.Load(&packages.Config{
 		Context: cfg.Context,
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes |
-			packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps,
+			packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps | packages.NeedModule,
 		Dir:        cfg.Dir,
 		BuildFlags: []string{cfg.Tags},
 		Overlay:    cfg.Overlay,
@@ -221,6 +221,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if a.out == nil {
 		return nil, diags, nil
 	}
+	a.checkLayers(pkgs)
 	// The passes run in this order: each one reads what those before it left
 	// in the analyzer.
 	//   - checkProgram reads the program of newman and the output package.

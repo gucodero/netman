@@ -1,0 +1,14 @@
+internal/orders/data/orders.go:4:4: netman: warning: layer data cannot import example.com/app/internal/customers/data (NT401)
+	feature orders: data allows standard library except net/http and database/sql (including their subpackages), its own domain and datasource, and internal/platform
+internal/orders/data/orders.go:7:4: netman: warning: layer data cannot import github.com/gucodero/tagman (NT401)
+	feature orders: data allows standard library except net/http and database/sql (including their subpackages), its own domain and datasource, and internal/platform
+internal/orders/domain/order.go:4:4: netman: warning: layer domain cannot import database/sql (NT401)
+	feature orders: domain allows standard library except net/http and database/sql (including their subpackages), internal/platform/clock, and any domain
+internal/orders/domain/order.go:7:4: netman: warning: layer domain cannot import github.com/gucodero/tagman (NT401)
+	feature orders: domain allows standard library except net/http and database/sql (including their subpackages), internal/platform/clock, and any domain
+internal/orders/domain/order.go:8:7: netman: warning: layer domain cannot import net/http (NT401)
+	feature orders: domain allows standard library except net/http and database/sql (including their subpackages), internal/platform/clock, and any domain
+internal/orders/domain/order.go:15:14: netman: warning: domain field declares a json tag; move it to an api or datasource type (NT402)
+internal/orders/domain/order.go:15:14: netman: warning: domain field declares a db tag; move it to an api or datasource type (NT402)
+internal/orders/usecase/run.go:3:10: netman: warning: layer usecase cannot import github.com/gucodero/tagman (NT401)
+	feature orders: usecase allows standard library except net/http and database/sql (including their subpackages), any domain, and another feature's usecase
