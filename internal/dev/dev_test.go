@@ -99,12 +99,12 @@ func TestRun(t *testing.T) {
 		}
 	}
 	logs := func(s string) func() bool { return func() bool { return strings.Count(log.String(), s) > 0 } }
-	edit := func(old, new string) {
+	edit := func(file, old, new string) {
 		t.Helper()
-		p := filepath.Join(dir, "hello", "hello.go")
+		p := filepath.Join(dir, filepath.FromSlash(file))
 		b, err := os.ReadFile(p)
 		if err != nil || !bytes.Contains(b, []byte(old)) {
-			t.Fatalf("hello.go has no %q: %v", old, err)
+			t.Fatalf("%s has no %q: %v", file, old, err)
 		}
 		if err := os.WriteFile(p, bytes.Replace(b, []byte(old), []byte(new), 1), 0o644); err != nil {
 			t.Fatal(err)
@@ -122,21 +122,23 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	edit(`"Hello, "`, `"Hi, "`)
+	const source = "internal/hello/data/datasource/greeting_local.go"
+	const controller = "internal/hello/api/hello_controller.go"
+	edit(source, `"Hello, "`, `"Hi, "`)
 	waitFor("the new body", func() bool { _, b := get("/hello/ada"); return strings.Contains(b, "Hi, ada!") })
 	if !strings.Contains(log.String(), "only the bodies of functions changed") {
 		t.Errorf("a new body generated the code\n%s", log.String())
 	}
 
-	edit("// Greet returns", `// Bye says goodbye.
+	edit(controller, "// Greet returns", `// Bye says goodbye.
 //
 //netman:get /bye/{name}
-func (c *HelloController) Bye(ctx context.Context, in GreetIn) (Greeting, error) {
-	return Greeting{Message: "Bye, " + in.Name}, nil
+func (c *HelloController) Bye(ctx context.Context, in GreetIn) (GreetingOut, error) {
+	return GreetingOut{Message: "Bye, " + in.Name}, nil
 }
 
 // Greet returns`)
-	waitFor("the new route", func() bool { code, _ := get("/bye/ada"); return code == 200 })
+	waitFor("the new route", func() bool { code, _ := get("/hello/bye/ada"); return code == 200 })
 	if strings.Count(log.String(), "generated the code") < 2 {
 		t.Errorf("a new route did not generate the code\n%s", log.String())
 	}
@@ -154,39 +156,39 @@ func (c *HelloController) Bye(ctx context.Context, in GreetIn) (Greeting, error)
 
 	// A route whose body does not compile is not generated, and fixing the
 	// body alone generates it.
-	edit("// Greet returns", `// Later says goodbye too.
+	edit(controller, "// Greet returns", `// Later says goodbye too.
 //
 //netman:get /later/{name}
-func (c *HelloController) Later(ctx context.Context, in GreetIn) (Greeting, error) {
-	return Greeting{Message: missing + in.Name}, nil
+func (c *HelloController) Later(ctx context.Context, in GreetIn) (GreetingOut, error) {
+	return GreetingOut{Message: missing + in.Name}, nil
 }
 
 // Greet returns`)
 	waitFor("the failed generation", logs("the code was not generated"))
-	edit(`missing + in.Name`, `"Later, " + in.Name`)
-	waitFor("the route of the fixed body", func() bool { code, _ := get("/later/ada"); return code == 200 })
+	edit(controller, `missing + in.Name`, `"Later, " + in.Name`)
+	waitFor("the route of the fixed body", func() bool { code, _ := get("/hello/later/ada"); return code == 200 })
 
 	// A name that a test of main declares changes the generated code, which
 	// may not give it to an import.
-	client0, err := os.ReadFile(filepath.Join(dir, "netman_gen_test.go"))
+	client0, err := os.ReadFile(filepath.Join(dir, "cmd", "server", "netman_gen_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	mainTest, err := os.ReadFile(filepath.Join(dir, "main_test.go"))
+	mainTest, err := os.ReadFile(filepath.Join(dir, "cmd", "server", "main_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	started := strings.Count(log.String(), "started in")
-	if err := os.WriteFile(filepath.Join(dir, "main_test.go"), append(mainTest, "\nfunc url() string { return \"\" }\n"...), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "cmd", "server", "main_test.go"), append(mainTest, "\nfunc url() string { return \"\" }\n"...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// The cycle ends before the next change, which would cancel it.
 	waitFor("the code generated for the name of the test", func() bool {
-		b, err := os.ReadFile(filepath.Join(dir, "netman_gen_test.go"))
+		b, err := os.ReadFile(filepath.Join(dir, "cmd", "server", "netman_gen_test.go"))
 		return err == nil && !bytes.Equal(b, client0) && strings.Count(log.String(), "started in") > started
 	})
 
-	edit(`"Hi, "`, `undefined + "Hi, "`)
+	edit(source, `"Hi, "`, `undefined + "Hi, "`)
 	waitFor("the failed build", logs("the build failed"))
 	if _, body := get("/hello/ada"); !strings.Contains(body, "Hi, ada!") {
 		t.Errorf("the previous version stopped serving: %s", body)

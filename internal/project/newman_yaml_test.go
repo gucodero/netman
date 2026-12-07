@@ -7,6 +7,30 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+func TestInitUsesNewLayerRules(t *testing.T) {
+	const module = "example.com/app"
+	var rules []layerRule
+	for _, req := range []NewRequest{
+		{Kind: "controller", Feature: "orders", Name: "Orders"},
+		{Kind: "usecase", Feature: "orders", Name: "CreateOrder"},
+		{Kind: "repository", Feature: "orders", Name: "Order", Sources: []string{"http"}},
+	} {
+		rules = append(rules, rulesFor(module, req)...)
+	}
+	want, err := addRules("newman.yaml", nil, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := renderInit("newman.yaml", module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, got, _ := strings.Cut(string(data), "\n") // skip the schema comment
+	if got != string(want) {
+		t.Errorf("init rules:\n%s\nwant the rules from netman new:\n%s", got, want)
+	}
+}
+
 func TestNewmanRuleInsertion(t *testing.T) {
 	const exact = `version: 1
 rules:

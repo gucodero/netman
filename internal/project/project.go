@@ -8,6 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
 	"os"
@@ -21,9 +25,10 @@ import (
 	"text/template"
 
 	"github.com/gucodero/netman/gen"
+	"github.com/gucodero/netman/internal/entry"
 )
 
-//go:embed template
+//go:embed template template/.gitattributes.tmpl
 var templates embed.FS
 
 // Modules are the modules an application of netman requires: their versions
@@ -63,8 +68,8 @@ func Files() []string {
 	return out
 }
 
-// Init writes a new application in o.Dir: go.mod if there is none, main.go,
-// newman.yaml, a first controller, a test and AGENTS.md. It requires
+// Init writes a new application in o.Dir with a server and a hello feature.
+// It creates go.mod if there is none and requires
 // netman, newman and tagman, declares the generator as a tool of the
 // module, generates the code and tidies go.mod. It writes nothing if one of
 // its files exists already.
@@ -87,21 +92,31 @@ func Init(ctx context.Context, o Options) (err error) {
 	if err != nil {
 		return err
 	}
-	var existing []string
-	for _, f := range Files() {
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f))); err == nil {
-			existing = append(existing, f)
-		}
-	}
-	if len(existing) > 0 {
-		return fmt.Errorf("%s already has %s: netman init writes a new application", dir, strings.Join(existing, ", "))
-	}
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		// No directory, so no go.mod: Init makes it only to write one.
 		if o.Module == "" {
 			return errNeedsModule
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else {
+		var existing []string
+		for _, f := range append(Files(), "main.go") {
+			exists, err := existingPath(dir, filepath.FromSlash(f), false)
+			if err != nil {
+				return err
+			}
+			if exists {
+				existing = append(existing, f)
+			}
+		}
+		if len(existing) > 0 {
+			return fmt.Errorf("%s already has %s: netman init writes a new application", dir, strings.Join(existing, ", "))
+		}
+		if err := rejectExistingEntry(dir); err != nil {
 			return err
 		}
 	}
@@ -164,17 +179,12 @@ func Init(ctx context.Context, o Options) (err error) {
 			}
 		}
 	}()
-	data := struct{ Module, Name string }{mod.Path, path.Base(mod.Path)}
 	for _, f := range Files() {
-		tmpl, err := template.ParseFS(templates, "template/"+f+".tmpl")
+		src, err := renderInit(f, mod.Path)
 		if err != nil {
 			return err
 		}
-		var buf bytes.Buffer
-		if err := tmpl.Execute(&buf, data); err != nil {
-			return err
-		}
-		if err := w.create(dir, filepath.Join(dir, filepath.FromSlash(f)), buf.Bytes()); err != nil {
+		if err := w.create(dir, filepath.Join(dir, filepath.FromSlash(f)), src); err != nil {
 			return err
 		}
 		fmt.Fprintf(o.Log, "netman: written %s\n", f)
@@ -205,6 +215,90 @@ func Init(ctx context.Context, o Options) (err error) {
 	}
 	fmt.Fprintln(o.Log, "netman: tidied go.mod")
 	return nil
+}
+
+// rejectExistingEntry works before module setup, even if the app's
+// imports cannot yet be loaded. Independent nested modules are skipped.
+func rejectExistingEntry(dir string) error {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	fset := token.NewFileSet()
+	return filepath.WalkDir(root, func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if name != root {
+				base := d.Name()
+				if base == "vendor" || base == "testdata" || strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_") {
+					return filepath.SkipDir
+				}
+				if _, err := os.Stat(filepath.Join(name, "go.mod")); err == nil {
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") ||
+			strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_") {
+			return nil
+		}
+		file, _ := parser.ParseFile(fset, name, nil, 0)
+		if file == nil {
+			return nil
+		}
+		if filepath.Dir(name) == root && file.Name.Name == "main" {
+			if main := file.Scope.Lookup("main"); main != nil && main.Kind == ast.Fun {
+				return fmt.Errorf("%s already declares main in %s: netman init writes a new application", dir, d.Name())
+			}
+		}
+		if entry.CallsRun(file) {
+			rel, _ := filepath.Rel(root, name)
+			return fmt.Errorf("%s already calls netman.Run in %s: netman init writes a new application", dir, rel)
+		}
+		return nil
+	})
+}
+
+func renderInit(file, module string) ([]byte, error) {
+	tmpl, err := scaffoldTemplate.Clone()
+	if err != nil {
+		return nil, err
+	}
+	tmpl.Funcs(template.FuncMap{
+		"initRules": func(module string) string {
+			var rules []layerRule
+			for _, kind := range []string{"controller", "usecase", "repository"} {
+				rules = append(rules, rulesFor(module, NewRequest{Kind: kind})...)
+			}
+			return ruleLines(rules, "  ", "\n")
+		},
+		"layer": func(pkg, purpose string) scaffoldData {
+			return scaffoldData{Feature: "hello", Layer: pkg, Purpose: purpose}
+		},
+	})
+	name := "template/" + file + ".tmpl"
+	tmpl, err = tmpl.ParseFS(templates, name)
+	if err != nil {
+		return nil, err
+	}
+	data := struct {
+		Module, Name, Import, NotFoundDetail string
+	}{module, path.Base(module), module + "/internal/hello", "nobody is not here"}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, path.Base(name), data); err != nil {
+		return nil, err
+	}
+	if strings.HasSuffix(file, ".go") {
+		src, err := format.Source(buf.Bytes())
+		if err != nil {
+			return nil, fmt.Errorf("formatting %s: %w", file, err)
+		}
+		return src, nil
+	}
+	return buf.Bytes(), nil
 }
 
 var errNeedsModule = errors.New("there is no go.mod: give the module path, as netman init example.com/app")

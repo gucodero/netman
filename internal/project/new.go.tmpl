@@ -7,7 +7,9 @@ package {{.Layer}}
 import "errors"
 
 var (
+	// ErrNotFound indicates that the requested value is missing.
 	ErrNotFound = errors.New("not found")
+	// ErrNotImplemented indicates that an operation is pending implementation.
 	ErrNotImplemented = errors.New("not implemented")
 )
 {{end}}
@@ -20,10 +22,13 @@ import (
 	"{{.Import}}/domain"
 )
 
+// {{.Name}}Input carries the input for the {{.Name}} use case.
 type {{.Name}}Input struct{}
 
+// {{.Name}}UseCase runs the {{.Name}} use case.
 type {{.Name}}UseCase struct{}
 
+// Execute runs the use case with the given input.
 func (*{{.Name}}UseCase) Execute(context.Context, {{.Name}}Input) error {
 	return domain.ErrNotImplemented
 }
@@ -42,7 +47,7 @@ import (
 func problem(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
-		return netman.NotFound("not found")
+		return netman.NotFound({{printf "%q" .NotFoundDetail}})
 	case errors.Is(err, domain.ErrNotImplemented):
 		return netman.NewProblem(http.StatusNotImplemented, "not implemented")
 	default:
@@ -59,9 +64,13 @@ import (
 	"{{.Import}}/domain"
 )
 
+// {{.Name}}Controller handles HTTP requests for {{.Name}}.
+//
 //netman:prefix /{{.Slug}}
 type {{.Name}}Controller struct{}
 
+// Get handles a lookup by ID.
+//
 //netman:get /{id}
 func (*{{.Name}}Controller) Get(context.Context, Get{{.Name}}In) ({{.Name}}Out, error) {
 	return {{.Name}}Out{}, problem(domain.ErrNotImplemented)
@@ -70,10 +79,12 @@ func (*{{.Name}}Controller) Get(context.Context, Get{{.Name}}In) ({{.Name}}Out, 
 
 {{define "dto"}}package api
 
+// Get{{.Name}}In carries the ID from the request path.
 type Get{{.Name}}In struct {
 	ID string `path:"id"`
 }
 
+// {{.Name}}Out carries the {{.Name}} data in the HTTP response.
 type {{.Name}}Out struct {
 	ID string `json:"id"`
 }
@@ -88,6 +99,7 @@ func (*{{.Name}}Controller) toOut(id string) {{.Name}}Out { return {{.Name}}Out{
 
 {{define "model"}}package domain
 
+// {{.Name}} is the domain model for {{.Name}}.
 type {{.Name}} struct{ ID string }
 {{end}}
 
@@ -95,7 +107,9 @@ type {{.Name}} struct{ ID string }
 
 import "context"
 
+// {{.Name}}Repository looks up {{.Name}} values by ID.
 type {{.Name}}Repository interface {
+	// Find returns the {{.Name}} value for the given ID.
 	Find(ctx context.Context, id string) ({{.Name}}, error)
 }
 {{end}}
@@ -118,6 +132,7 @@ type {{.Name}}Repository struct {
 {{end -}}
 }
 
+// Find looks up the given ID in the configured sources.
 func (r *{{.Name}}Repository) Find(ctx context.Context, id string) (domain.{{.Name}}, error) {
 {{range $i, $source := .Sources}}{{if eq $i (lastIndex $.Sources) -}}
 	return r.{{$source}}.Find(ctx, id)
@@ -138,8 +153,10 @@ import (
 	"{{.Import}}/domain"
 )
 
+// {{.DataSource}} provides {{.Name}} data from the {{.Source}} integration.
 type {{.DataSource}} struct{}
 
+// Find looks up the {{.Name}} value for the given ID.
 func (*{{.DataSource}}) Find(context.Context, string) (domain.{{.Name}}, error) {
 	var zero domain.{{.Name}}
 	return zero, domain.ErrNotImplemented

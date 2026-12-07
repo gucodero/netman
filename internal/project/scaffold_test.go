@@ -35,6 +35,7 @@ type StockRepository struct {
 	http     *datasource.StockHTTPDataSource
 }
 
+// Find looks up the given ID in the configured sources.
 func (r *StockRepository) Find(ctx context.Context, id string) (domain.Stock, error) {
 	value, err := r.postgres.Find(ctx, id)
 	if !errors.Is(err, domain.ErrNotFound) {

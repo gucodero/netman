@@ -1,0 +1,14 @@
+package api
+
+import (
+	"{{.Import}}/domain"
+	"{{.Import}}/usecase"
+)
+
+func (in GreetIn) toInput() usecase.GreetInput {
+	return usecase.GreetInput{Name: in.Name, Shout: in.Shout}
+}
+
+func (*HelloController) toOut(greeting domain.Greeting) GreetingOut {
+	return GreetingOut{Message: greeting.Message}
+}

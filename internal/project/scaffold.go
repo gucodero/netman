@@ -40,6 +40,7 @@ func dataSourceName(name, source string) string {
 
 type scaffoldData struct {
 	Import, Feature, Name, Slug, Private string
+	NotFoundDetail                       string
 	Layer, Purpose                       string
 	ExistingModel                        bool
 	Sources                              []string
@@ -54,7 +55,7 @@ type scaffoldFile struct {
 
 func scaffold(dir, module string, r NewRequest, domainFiles []string) ([]newFile, error) {
 	base := filepath.Join("internal", r.Feature)
-	data := scaffoldData{Import: module + "/internal/" + r.Feature, Feature: r.Feature, Name: r.Name, Sources: r.Sources}
+	data := scaffoldData{Import: module + "/internal/" + r.Feature, Feature: r.Feature, Name: r.Name, Sources: r.Sources, NotFoundDetail: "not found"}
 	var planned []scaffoldFile
 	add := func(path, tmpl string, shared bool) {
 		planned = append(planned, scaffoldFile{path, tmpl, shared, data})
