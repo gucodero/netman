@@ -52,10 +52,15 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 			}
 			r.Status, statusSet = n, true
 		case d.name == "mcp":
-			if r.mcp.IsValid() || !(len(d.args) == 0 || len(d.args) == 1 && d.args[0] == "-") {
-				a.diags.Report(diag.BadMCPDirective, d.pos, "a route takes a single //netman:mcp or //netman:mcp -")
+			id := ""
+			if len(d.args) == 1 {
+				id, _ = strings.CutPrefix(d.args[0], "id=")
+			}
+			if r.mcp.IsValid() || !(len(d.args) == 0 || len(d.args) == 1 && (d.args[0] == "-" || mcpRouteID.MatchString(id))) {
+				a.diags.Report(diag.BadMCPDirective, d.pos, "a route takes a single //netman:mcp, //netman:mcp -, or //netman:mcp id=RouteID")
 				ok = false
 			}
+			r.MCPRouteID = id
 			r.mcp, excludeMCP = d.pos, len(d.args) == 1 && d.args[0] == "-"
 		case d.name == "use":
 			if !a.useArgs(d) {

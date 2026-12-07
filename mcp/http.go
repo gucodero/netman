@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gucodero/netman/internal/dispatch"
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -29,6 +30,7 @@ func (s *server) httpHandler() http.Handler {
 	})
 	var authenticated http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := requestIdentity(r.Context())
+		id.incoming = r.Header.Get("Authorization")
 		var p Principal
 		var credential string
 		var incomingToken string
@@ -63,6 +65,10 @@ func (s *server) httpHandler() http.Handler {
 		}
 		id.principal, id.authorization = p, credential
 		r = r.WithContext(context.WithValue(r.Context(), identityKey{}, id))
+		if r.Method == http.MethodPost && r.Header.Get("Content-Type") == policyMediaType {
+			s.servePolicy(w, r)
+			return
+		}
 		if r.Method == http.MethodPost {
 			if !singleRequest(w, r, s.cfg.Limits.MaxRequestBodyBytes) {
 				return
@@ -87,14 +93,25 @@ func (s *server) httpHandler() http.Handler {
 		authenticated.ServeHTTP(w, r)
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.oauth != nil && (r.URL.Path == resourceMetadataPath || r.URL.Path == s.oauth.metadataURL.Path) {
+		ids := r.Header.Values(dispatch.RouteHeader)
+		mcpPath := r.URL.Path == s.cfg.Path
+		metadataPath := s.oauth != nil && (r.URL.Path == resourceMetadataPath || r.URL.Path == s.oauth.metadataURL.Path)
+		if len(ids) != 0 && (mcpPath || metadataPath) {
+			slog.ErrorContext(r.Context(), "netman/mcp: dispatch targeted a reserved endpoint", "path", r.URL.Path)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+		if metadataPath {
 			s.oauth.metadata.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path != s.cfg.Path {
+		if !mcpPath {
 			if s.api == nil {
 				http.NotFound(w, r)
 			} else {
+				if len(ids) != 0 && s.remote == nil {
+					r = dispatch.WithRouteLookup(r, s.routePattern)
+				}
 				s.api.ServeHTTP(w, r)
 			}
 			return
@@ -109,6 +126,14 @@ func (s *server) httpHandler() http.Handler {
 		}()
 		protected.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	})
+}
+
+func (s *server) routePattern(id string) string {
+	route, exposed := s.routesByID[id]
+	if !exposed {
+		return ""
+	}
+	return route.Method + " " + route.Pattern
 }
 
 // Reject batches before the SDK can dispatch an element, even for versions

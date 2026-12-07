@@ -39,6 +39,7 @@ var (
 	mcpAcronym = regexp.MustCompile("([A-Z])([A-Z][a-z])")
 	mcpWord    = regexp.MustCompile("([a-z0-9])([A-Z])")
 	mcpName    = regexp.MustCompile("^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
+	mcpRouteID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 )
 
 func toolName(r *Route) string {
@@ -67,11 +68,18 @@ func (a *analyzer) checkMCP() {
 			a.checkMCPMount(mount, r.Method, r.Pattern)
 		}
 	}
-	names := make(map[string]string)
+	names, ids := make(map[string]string), make(map[string]string)
 	for _, r := range a.routes {
 		if !r.mcp.IsValid() {
 			continue
 		}
+		if r.MCPRouteID == "" {
+			r.MCPRouteID = r.Func
+		}
+		if other := ids[r.MCPRouteID]; other != "" {
+			a.diags.Report(diag.BadMCPDirective, r.mcp, "%s and %s declare the same mcp route id %q", other, r.Func, r.MCPRouteID)
+		}
+		ids[r.MCPRouteID] = r.Func
 		name := toolName(r)
 		switch {
 		case len(name) > 128 || !mcpName.MatchString(name):

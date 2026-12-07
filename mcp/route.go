@@ -253,5 +253,5 @@ func (r Route) request(ctx context.Context, args map[string]any, raw json.RawMes
 	}
 	req.Header = header
 	req.RequestURI = req.URL.RequestURI()
-	return dispatch.ForRoute(req, r.Method+" "+r.Pattern), nil
+	return req, nil
 }

@@ -132,7 +132,14 @@ func TestActorCatalogAndRevocation(t *testing.T) {
 	must(t, cfg.Rename(b.RouteID, "bravo"))
 	must(t, cfg.Describe(b.RouteID, "Public description"))
 	must(t, cfg.SetDestructiveHint(b.RouteID, false))
+	must(t, cfg.Rename(d.RouteID, "renamed"))
+	if err := cfg.Remove("renamed"); err == nil {
+		t.Fatal("Remove accepted a public name without a matching ID")
+	}
 	must(t, cfg.Remove("dis*"))
+	if err := cfg.Remove(d.RouteID); err == nil {
+		t.Fatal("Remove accepted an already removed route")
+	}
 	must(t, cfg.AddTool(netmanmcp.Tool{
 		Name: "review", InputSchema: json.RawMessage(emptySchema), OutputSchema: json.RawMessage(ackSchema),
 		Authorize: func(_ context.Context, p netmanmcp.Principal, _ netmanmcp.Operation) bool { return p.Actor != "bob" },
@@ -563,10 +570,27 @@ func TestHTTPProtocolVersionMismatch(t *testing.T) {
 	}
 }
 
+func TestHTTPRejectsRouteHeaderOnMCPMount(t *testing.T) {
+	cfg := config()
+	cfg.Authenticate = func(*http.Request) (netmanmcp.Principal, string, error) {
+		t.Error("reserved route header reached the authenticator")
+		return netmanmcp.Principal{}, "", nil
+	}
+	h, err := cfg.Compose(nil)
+	must(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.Header.Set("Netman-Route", "ordersID")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusInternalServerError || w.Body.String() != "Internal Server Error\n" {
+		t.Fatalf("response = %d %q", w.Code, w.Body.String())
+	}
+}
+
 func TestRegistrationRejectsAmbiguousBindings(t *testing.T) {
 	r := route("orders", "/orders", 204, emptySchema, ackSchema)
 	api := netman.Handler(netman.Config{}, http.NewServeMux())
-	for _, name := range []string{"Authorization", "cOoKiE", "Host", "X-api-KEY", "X-tENANT"} {
+	for _, name := range []string{"Authorization", "cOoKiE", "Host", "netman-route", "X-api-KEY", "X-tENANT"} {
 		r.Bindings.Headers = map[string]string{"identity": name}
 		cfg := config(r)
 		cfg.ReservedHeaders = []string{"x-api-key", "X-Tenant"}

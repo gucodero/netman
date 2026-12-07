@@ -1,4 +1,5 @@
-// Package mcp exposes selected netman HTTP routes as embedded MCP tools.
+// Package mcp exposes selected netman HTTP routes as MCP tools. A standalone
+// server can dispatch routes from a pinned contract after consulting a service.
 //
 // Register route descriptors with NewConfig, install the service's authentication
 // and authorization hooks, and use Config.Compose to mount Streamable HTTP
@@ -91,7 +92,7 @@ type Tool struct {
 	Handler                   func(context.Context, Principal, json.RawMessage) (any, error)
 }
 
-// Limits govern one embedded server. Zero selects the documented defaults.
+// Limits govern one MCP server. Zero selects the documented defaults.
 type Limits struct {
 	MaxRequestBodyBytes int64 // 1 MiB
 	// MaxOutputBytes caps captured HTTP bodies and serialized MCP results,
@@ -105,7 +106,8 @@ type Limits struct {
 	PageSize       int           // 50 items
 }
 
-// Event is redacted telemetry. Stage is "http", "decoded", or "operation".
+// Event is redacted telemetry. Stage is "http", "decoded", "operation",
+// "policy" (outbound policy query), or "dispatch" (outbound API request).
 // Hooks may run concurrently. RequestID is for correlation. Use Method, Tool
 // and Outcome as metric labels. Unknown methods and tools use fixed labels.
 type Event struct {
@@ -114,7 +116,7 @@ type Event struct {
 	Duration                                time.Duration
 }
 
-// Config registers an embedded server before Compose or Connect starts it.
+// Config registers an MCP server before Compose or Connect starts it.
 type Config struct {
 	Path         string
 	Instructions string
@@ -129,6 +131,8 @@ type Config struct {
 	Authenticate func(*http.Request) (Principal, string, error)
 	// OAuth optionally enables OAuth discovery and bearer verification.
 	OAuth *OAuthConfig
+	// Remote configures dispatch for routes compiled from a pinned manifest.
+	Remote *RemoteConfig
 	// ReservedHeaders lists application security headers that cannot be bound
 	// as tool arguments, such as API keys and tenant or identity headers.
 	// Names are matched case-insensitively in addition to the built-in list.
@@ -209,15 +213,19 @@ func (c *Config) SetTenantSelectors(id string, selectors ...TenantSelector) erro
 	return c.editRoute(id, func(r *Route) { r.TenantSelectors = selectors })
 }
 
-// Remove drops routes matching a path.Match pattern against their current names.
+// Remove drops routes matching a path.Match pattern against their route IDs.
 func (c *Config) Remove(pattern string) error {
 	if _, err := path.Match(pattern, ""); err != nil {
 		return err
 	}
+	before := len(c.routes)
 	c.routes = slices.DeleteFunc(c.routes, func(r Route) bool {
-		matches, _ := path.Match(pattern, r.Name)
+		matches, _ := path.Match(pattern, r.RouteID)
 		return matches
 	})
+	if len(c.routes) == before {
+		return fmt.Errorf("netman/mcp: no route ids match %q", pattern)
+	}
 	return nil
 }
 

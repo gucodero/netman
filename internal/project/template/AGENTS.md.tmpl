@@ -130,7 +130,8 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
 ## Embedded MCP
 
 Mark a route method or controller with `//netman:mcp`. A method can opt
-out with `//netman:mcp -`. Document selected handlers with Go comments.
+out with `//netman:mcp -`. Keep a published route ID across Go refactors with
+`//netman:mcp id=OriginalOperationID`. Document selected handlers with Go comments.
 Add `//netman:mcp /mcp` to the output package comment to mount the
 transport. The mount path is reserved for all HTTP methods, including
 against wildcard and prefix routes that match it. Create `mcp.go` with
@@ -148,6 +149,20 @@ Keep authorization in the HTTP guards too. Edit the directives and hook
 to change exposure. Regenerate and check `mcp_gen.go` and `mcp.json` with
 the same commands as the other generated files. Run `go mod tidy` from
 the module root after adding `mcp.go` and before running `go generate ./...`.
+
+## Standalone MCP
+
+From the module root, run `netman mcp init ./cmd/mcp` after generating the
+API manifest. Review the local copy at `cmd/mcp/mcp.pinned.json` when updating the
+contract. Run `netman mcp generate ./cmd/mcp` after updating it and
+`netman mcp generate -check ./cmd/mcp` in CI. Configure the standalone
+`NetmanMCP` with the API base URL, the authenticated policy mount on the
+API server, and destination-specific credentials for the verified actor and
+tenant. Both URLs must share an origin and use HTTPS outside loopback
+(`localhost`, `127.0.0.0/8`, and `::1`). The reserved `Netman-Route`
+header restricts dispatch to the route ID still exposed by the API.
+The API guards enforce access on every HTTP invocation. Use `Remove` with
+a route ID pattern. It returns an error if no exposed ID matches.
 
 ## Rules
 
