@@ -1,0 +1,640 @@
+# Diseño del MCP de netman
+
+> **Decisiones del 2026-12-07.** El primer MCP de la API es embebido,
+> con autenticación de la aplicación, autorización por actor y tenant
+> y ejecución por el router HTTP. OAuth precede a B y C en el tramo 3.
+> Las herramientas declaran sus efectos con anotaciones sobrescribibles.
+> Cada servicio implementa la confirmación que requieran sus escrituras.
+> La referencia del código es `main` en netman v0.6.0. Las versiones
+> posteriores de este documento son una propuesta de publicación.
+
+## 1. Resumen y decisiones aprobadas
+
+- Los comentarios normales de Go describen la API y el catálogo. Las
+  directivas controlan qué rutas pasan al MCP. Una ruta expuesta produce
+  una herramienta con nombre, descripción, esquemas y anotaciones.
+- Las formas A (embebido), B (`cmd/mcp`) y C (gateway en su propio
+  módulo) comparten el contrato generado. A despacha en memoria, B y C
+  usan HTTP. `mcp.json` es el contrato versionado de las rutas
+  exportables.
+- En A, la aplicación autentica `/mcp`, resuelve actor y tenant,
+  filtra `tools/list` y reautoriza cada llamada. El despacho reenvía
+  `Authorization` a los guards de la ruta. El tenant se deriva de
+  la identidad o se verifica contra ella en cada operación.
+- El equipo puede ajustar herramientas, agregar operaciones compuestas
+  y escribir instrucciones, prompts y recursos en `NetmanMCP`.
+  Netman genera las anotaciones de efectos y permite sobrescribirlas.
+  La aplicación puede ofrecer herramientas de validación y confirmación
+  con sus propias reglas y persistencia.
+- El catálogo vectorizable documenta el código. El MCP de desarrollo
+  lo consulta por stdio y reutiliza los comandos de netman.
+
+## 2. Comentarios y modelo compartido
+
+Hoy `analysis.Route` lleva los datos de la operación. OpenAPI usa el
+comentario del handler para el resumen y la descripción, aplica las
+reglas de tagman a parámetros y cuerpos y elige el esquema de salida
+según el estado declarado (`internal/analysis/analysis.go:107`,
+`internal/openapi/openapi.go:131`, `internal/openapi/openapi.go:137`,
+`internal/openapi/openapi.go:164`, `internal/openapi/openapi.go:171`).
+Los componentes se deduplican al recorrer los tipos
+(`internal/openapi/openapi.go:249`, `internal/openapi/openapi.go:352`).
+
+| Comentario Go | Destino |
+|---|---|
+| Handler | Primera frase en `summary`, texto completo en la descripción de la operación y de la herramienta |
+| Campo de `In`, `Body` u `Out` | Descripción del parámetro o de la propiedad JSON |
+| Tipo de cuerpo o respuesta | Descripción del componente |
+| Tipo del controller | Descripción del tag en OpenAPI |
+| Paquete, caso de uso, repositorio, fuente o modelo | Descripción de la feature o pieza en el catálogo |
+
+Recoger documentación del AST y asociarla al objeto de tipos que declara
+cada símbolo. Usar las mismas reglas de selección de campos que el
+esquema y el binder, incluidos tags JSON, campos embebidos y tipos
+importados. Omitir descripciones cuando falte comentario. Resolver
+conflictos de descripción de un tag por diagnóstico. Emitir un aviso
+NT nuevo por ruta expuesta sin comentario y registrar su fixture,
+tabla y documentación. Mantener el texto de OpenAPI y MCP a partir del
+mismo modelo interno, con referencias serializadas para cada formato.
+
+## 3. Exposición, generación y contrato
+
+`//netman:mcp /mcp` en la documentación del paquete de salida monta
+Streamable HTTP en A. `//netman:mcp` en el método o su controller
+selecciona rutas. `//netman:mcp -` en el método excluye ese método,
+aun cuando el controller esté marcado. La selección de rutas también
+puede alimentar el manifiesto con A desactivado. Diagnosticar directivas
+fuera de lugar, duplicadas o incompatibles y colisiones del montaje con
+otras rutas, incluido OpenAPI. Validar con las reglas del mux que se
+usará en ejecución. La ruta del MCP se reserva una sola vez para los
+métodos del transporte.
+
+En `internal/orders/api`, el campo `SKU` describe cómo identificar el
+artículo. El mismo comentario llega a OpenAPI y al esquema de la
+herramienta, aunque sus representaciones ubiquen la propiedad en sitios
+distintos. El comentario del handler explica la precondición de negocio.
+
+```go
+type CreateOrderIn struct {
+	DryRun bool `query:"dryRun"`
+	Body   CreateOrderBody
+}
+
+type CreateOrderBody struct {
+	// SKU identifies the item whose stock is checked.
+	SKU string `json:"sku"`
+}
+
+type OrderOut struct {
+	ID string `json:"id"`
+}
+
+// Create records an order after checking stock for the item.
+//
+//netman:post /orders
+//netman:status 201
+//netman:mcp
+func (c *OrdersController) Create(ctx context.Context, in CreateOrderIn) (OrderOut, error) {
+	return c.create.Execute(ctx, in)
+}
+```
+
+El contrato tiene tres filtros sucesivos sobre las rutas derivadas.
+
+1. **Ruta.** Opt-in en el método o controller, con exclusión local en
+   el método.
+2. **Servicio.** `NetmanMCP` puede quitar nombres o patrones, renombrar
+   y describir las rutas registradas y reducir la exposición por entorno.
+   Las compuestas son declaraciones nuevas con handler y autorización
+   propios. Un nombre retirado queda indisponible también por llamada
+   directa. La autorización por actor se aplica a la selección resultante.
+3. **Gateway.** Cada servicio tiene prefijo y patrones `include` y
+   `exclude`, con precedencia de la exclusión. El gateway restringe
+   el conjunto exportado y vuelve a autorizar por actor al listar y llamar.
+   Las compuestas definidas en el propio gateway siguen su política local
+   y las políticas de cada llamada descendente.
+
+| Campo | Contrato |
+|---|---|
+| `name` | Derivado del `operationId` en snake case, con la convención `OrdersControllerCreate` → `orders_create`. Diagnosticar nombres inválidos o colisiones después de cualquier prefijo o renombre |
+| `inputSchema` | Objeto a partir de path, query, encabezados funcionales y cuerpo. Usar grupos `path`, `query`, `headers` y `body` si están presentes. Mantener nombres JSON, tipos, obligatoriedad y reglas representables. Resolver referencias locales con `$defs` |
+| `outputSchema` | Esquema de la representación JSON que devuelve HTTP, dentro de un objeto de resultado MCP. Validar la representación efectiva antes de entregarla |
+| `annotations` | Valores explícitos y sobrescribibles en la extensión. Las autorizaciones y la validación se aplican con independencia de estos indicios |
+
+Los grupos por fuente mantienen separados dos campos con el mismo nombre
+y conservan la obligatoriedad de cada origen. MCP comparte el escape,
+la conversión a texto y la repetición de valores con el cliente generado
+(`internal/codegen/client.go:126–149`,
+`internal/codegen/client.go:159–225`). El adaptador conserva la
+presencia de cada argumento para que un `false`, cero o cadena vacía
+explícitos se envíen incluso cuando el cliente generado omite esos
+valores. Los
+argumentos solo pueden llenar campos declarados. La autenticación,
+las cookies de sesión y la identidad quedan bajo control del adaptador.
+Una ruta seleccionada con cualquier binding `cookie`, incluidas las
+cookies funcionales, recibe un diagnóstico en el campo y bloquea la
+generación. Así la herramienta conserva el contrato HTTP completo sin
+abrir un canal de credenciales en los argumentos. Otras fuentes sin
+traducción soportada siguen la misma regla.
+
+En `tools/list`, un actor autorizado ve la herramienta de este ejemplo
+tras aplicar la extensión de abajo. `query` es opcional y
+`{"query":{"dryRun":false},"body":{"sku":"A42"}}` envía
+`POST /orders?dryRun=false`. La envoltura `data` deja un objeto de
+resultado uniforme al margen del tipo JSON de la respuesta HTTP.
+
+```json
+{
+  "tools": [{
+    "name": "orders_create",
+    "description": "Create records an order after checking stock for the item.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {"type": "object", "properties": {"dryRun": {"type": "boolean"}}, "additionalProperties": false},
+        "body": {"type": "object", "properties": {"sku": {"type": "string", "description": "SKU identifies the item whose stock is checked."}}, "required": ["sku"], "additionalProperties": false}
+      },
+      "required": ["body"],
+      "additionalProperties": false
+    },
+    "outputSchema": {"type": "object", "properties": {"data": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}, "required": ["data"]},
+    "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false}
+  }]
+}
+```
+
+Esta es la entrada de la misma operación en `mcp.json`. Por brevedad se
+muestran el binding y los metadatos base. El objeto `tool` incluye también
+los dos esquemas del listado. El manifiesto conserva la anotación
+generada para POST porque el hook se ejecuta al arrancar.
+
+```json
+{
+  "x-generator": "netman",
+  "version": 1,
+  "routes": [{
+    "routeId": "OrdersControllerCreate",
+    "method": "POST",
+    "path": "/orders",
+    "status": 201,
+    "bindings": {"query": {"dryRun": "dryRun"}, "body": "json"},
+    "tool": {
+      "name": "orders_create",
+      "description": "Create records an order after checking stock for the item.",
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}
+    }
+  }]
+}
+```
+
+`mcp_gen.go` y `mcp.json` entran en `gen.Result.Files` con orden y
+codificación deterministas. Al desactivar la exposición se conserva
+`mcp_gen.go` en el paquete de salida, con cabecera de propiedad y
+cláusula de paquete, sin declaraciones MCP. Se retira el Go obsoleto
+de otros paquetes según el mecanismo existente (`gen/gen.go:203–211`).
+Se retira el `mcp.json` generado donde quede obsoleto, incluido el
+paquete de salida, porque `go generate` recorre archivos Go. Solo se
+reemplaza o retira JSON con la marca raíz `"x-generator": "netman"`.
+Si se necesita escribir en un destino ajeno, se diagnostica la
+colisión (`gen/gen.go:291–323`, patrón de OpenAPI).
+
+Incluir el Go generado en la verificación final con overlays y
+comprobar la deriva de ambas salidas con `-check`
+(`gen/gen.go:229`, `gen/gen.go:838`). Reservar símbolos y destinos
+y aportar stubs si la carga inicial requiere las declaraciones del
+Go generado (`gen/gen.go:451–474`). Construir la extensión de `-inspect`
+en `describe` para mostrar opt-in, ID y nombre base, identificados
+como selección estática (`gen/describe.go:83`). Estos campos son
+aditivos bajo la regla de compatibilidad del JSON
+(`cmd/netman/main.go:101`, [La salida JSON del README](../README.md#la-salida-json)).
+
+`cmd/server/mcp.go` se crea una vez y queda a cargo de la aplicación.
+La firma propuesta es `func NetmanMCP(m *netmanmcp.Config, deps...) error`,
+donde `netmanmcp` importa `github.com/gucodero/netman/mcp`. El
+registro permite renombrar, describir, quitar, anotar y agregar. Las
+dependencias de arranque son singletons, validadas como en
+`NetmanConfig` (`internal/analysis/analysis.go:538`,
+`internal/codegen/codegen.go:297`). Un handler compuesto que requiere
+dependencias por llamada las resuelve con un scope explícito y lo cierra
+al terminar. Un error de registro impide el arranque. Las instrucciones
+de `initialize`, prompts y recursos se escriben en la misma extensión.
+Las instrucciones son generales para el servidor. La política decide
+qué prompts y recursos se listan y vuelve a decidir al obtenerlos,
+leerlos o resolver plantillas.
+
+La API de registro propuesta se ilustra en el `mcp.go` del ejemplo.
+El ID identifica la ruta aunque cambie su nombre público.
+`DestructiveHint: false` describe una creación que no modifica pedidos
+existentes. El hook de autorización decide por actor y tenant, y se
+aplica tanto a rutas como a compuestas. La autenticación HTTP, instalada
+en el montaje exterior, entrega el principal verificado a este hook.
+
+```go
+func NetmanMCP(m *netmanmcp.Config, orders *OrdersMCP) error {
+	if err := m.SetDestructiveHint("OrdersControllerCreate", false); err != nil {
+		return err
+	}
+	m.Authorize = orders.Authorize
+	return m.AddTool(netmanmcp.Tool{
+		Name:         "orders_review",
+		Description:  "Check stock and preview a proposed order.",
+		InputSchema:  orders.ReviewInputSchema(),
+		OutputSchema: orders.ReviewOutputSchema(),
+		Annotations:  netmanmcp.Annotations{ReadOnlyHint: true},
+		Handler:      orders.Review,
+	})
+}
+```
+
+`orders.Authorize` recibe el principal y la operación, y en la llamada
+puede evaluar sus argumentos. `orders.Review` combina consulta de stock
+y cálculo de la vista previa con las comprobaciones de negocio de ambas
+operaciones. Los esquemas forman parte de su registro local.
+
+## 4. Forma A y frontera de autorización
+
+Construir el mux de la API una vez y envolverlo una vez con
+`netman.Handler(cfg, netmanRouter)`. Compartir ese handler entre la API
+HTTP y el adaptador. La composición se hace después de ese wrapper.
+Hoy `run` pasa el router a `Main` y el servidor aplica el wrapper al
+handler recibido. Para A, extraer el arranque con un handler ya
+compuesto y mantener el wrapper actual en las entradas existentes
+(`run.go:91–109`, `server.go:175`, `middleware.go:40`).
+
+```text
+Petición exterior → selector HTTP → /mcp
+    → middleware MCP (origen, autenticación, telemetría)
+    → transporte SDK (límite de cuerpo MCP) → tools/call → autorización
+                                                       ↓
+Petición sintética → netman.Handler (globales, límite API, estado)
+    → netmanRouter → middlewares de ruta → handler de ruta
+    → scope → guards → binding y validación → controller
+```
+
+Las demás peticiones HTTP siguen la rama `netman.Handler → netmanRouter`.
+Cada despacho sintético atraviesa los middlewares globales una vez,
+como en el cliente generado. `/mcp` usa su propia política y queda
+fuera del mux interior, así que el despacho no puede volver al
+transporte. El handler de ruta cierra el scope antes de responder
+(`internal/codegen/client.go:50–74`,
+`internal/codegen/codegen.go:321–365`,
+`internal/codegen/codegen.go:411–455`).
+
+1. Antes del SDK, el hook autentica la petición HTTP y devuelve un
+   principal con actor y tenant verificados. Una activación remota
+   sin política explícita falla al arrancar. Se admite el bearer que ya
+   acepta la aplicación. El transporte sin sesión
+   verifica la identidad en cada petición.
+2. En `tools/list`, aplicar la política al registro antes de paginar.
+   Ligar los cursores al conjunto autorizado y excluir respuestas
+   compartidas de caché. La misma regla se aplica a prompts y recursos.
+3. En `tools/call`, resolver el nombre contra la selección del
+   servicio y reautorizar con la identidad actual y, cuando proceda,
+   el objetivo de la operación. Para actor sin permiso, devolver un
+   resultado indistinguible de un nombre desconocido. En una compuesta,
+   el handler declara su autorización y conserva las comprobaciones de
+   negocio de sus operaciones.
+4. Formar la petición desde método y ruta del registro, con el contexto
+   y plazo de la llamada. Reenviar la cabecera `Authorization`
+   autenticada. Si hay un selector de tenant en path, query o cuerpo,
+   obtenerlo del principal o rechazar cualquier discrepancia antes
+   del despacho. Los guards del servicio vuelven a comprobar el acceso
+   efectivo. Transportar identidad en contexto o por un mecanismo
+   autenticado del servicio, con precedencia sobre datos del usuario.
+
+Prever integración HTTP antes del SDK para publicar
+`/.well-known/oauth-protected-resource` y generar 401 con
+`WWW-Authenticate`, y una interfaz de verificación de credenciales
+que reciba el recurso esperado para validar audiencia. La fase OAuth
+añade descubrimiento y validación del token según el proveedor de la
+aplicación, con pruebas de audiencia incorrecta. Los clientes de la
+primera versión deben poder aportar sus credenciales existentes.
+
+### SDK verificado
+
+El diseño fija `github.com/modelcontextprotocol/go-sdk` **v1.9.0**.
+Las referencias de este apartado son relativas al módulo del SDK.
+
+- Configurar `mcp.NewServer` con `ServerOptions.Instructions` y
+  `NewStreamableHTTPHandler` con `Stateless: true`. El protocolo HTTP
+  `2026-07-28` requiere ese modo para las llamadas de operación y
+  exige que `MCP-Protocol-Version` coincida con
+  `_meta.protocolVersion` en las llamadas. `server/discover` queda
+  exento del rechazo por modo con sesión
+  (`mcp/server.go:95`, `mcp/server.go:231`, `mcp/streamable.go:288`,
+  `mcp/streamable.go:1660–1748`).
+- Configurar `MaxRequestBodyBytes: 1 << 20` para aplicar el límite
+  de netman. El valor por defecto del SDK es 4 MiB. Activar
+  `PropagateRequestCancellation: true` para vincular el contexto de
+  la llamada al de la petición HTTP desde `2026-07-28`. En versiones
+  anteriores se mantiene el plazo de netman. Instalar protección de
+  origen mediante `http.CrossOriginProtection` como middleware y
+  conservar la protección automática de `Host` para conexiones a
+  loopback (`mcp/streamable.go:190–235`,
+  `mcp/streamable.go:275–301`, `mcp/streamable.go:361–384`,
+  `mcp/streamable.go:458`).
+- `Server.AddTool` admite esquemas explícitos y argumentos JSON crudos.
+  El adaptador valida y construye `CallToolResult` con `Content`,
+  `StructuredContent` e `IsError`. Netman rechaza duplicados antes
+  de registrar, ya que el SDK reemplaza nombres repetidos
+  (`mcp/server.go:315–338`, `mcp/protocol.go:336`).
+- `Server.AddReceivingMiddleware` y `RequestExtra.Header` dan puntos de
+  integración por mensaje. Interceptar el listado antes de que el SDK
+  pagine el registro completo. Construir una página de la vista
+  autorizada sin mutar el registro compartido. Verificar la propagación
+  del contexto HTTP en llamadas concurrentes (`mcp/server.go:2113`,
+  `mcp/shared.go:729`, `mcp/server.go:1040`).
+- Registrar extensiones con `Server.AddPrompt`, `AddResource` y
+  `AddResourceTemplate`. Usar `StdioTransport` en desarrollo,
+  `NewInMemoryTransports` para probar el protocolo sin puertos y
+  `StreamableClientTransport` para verificar HTTP
+  (`mcp/server.go:301`, `mcp/server.go:644`, `mcp/server.go:663`,
+  `mcp/transport.go:128`, `mcp/transport.go:183`,
+  `mcp/streamable.go:2158`).
+
+Encapsular el SDK en `netman/mcp`. El runtime raíz conserva su grafo
+de imports y una aplicación sin MCP no enlaza el SDK. El tramo de
+implementación comprobará el efecto en el grafo de módulos y en
+`netman init`.
+
+## 5. Resultados, escrituras y operación
+
+### Éxito y errores
+
+Para un éxito con cuerpo, devolver `structuredContent: {"data": …}`,
+con el esquema de `Out` aplicado a `data`. Netman usa la envoltura
+para dar una forma de objeto uniforme. El
+SDK v1.9.0 también admite arrays y escalares directamente en
+`StructuredContent` (`mcp/protocol.go:336`). Para 204, devolver
+`{"status":204}` con esquema de acuse, sin intentar deserializar un
+cuerpo inexistente. Cada ruta declara un solo estado de éxito y
+el handler emite ese estado (`internal/analysis/analysis.go:129`,
+`internal/codegen/codegen.go:426–429`).
+Validar el JSON capturado, incluido el efecto de `MarshalJSON` y de
+los middlewares, con el mismo esquema publicado. Un estado, tipo de
+contenido o cuerpo inesperado devuelve un error de contrato. Los
+resultados de error quedan fuera del esquema de éxito.
+
+`Problem` ya expone estado, tipo, título, detalle y campos inválidos.
+Su causa queda en el servidor (`problem.go:13`, `problem.go:40`,
+`problem.go:80`, `bind.go:250`). Traducir un Problem a
+`isError: true` con un único bloque de texto en `content` que
+contiene un objeto JSON con `code`, `message` y, cuando haya una
+acción útil, `recovery`. `recovery` puede incluir una sugerencia,
+campos inválidos públicos y `retryAfter`. Omitir `structuredContent`
+en errores para que los clientes con el `outputSchema` de éxito
+reciban un error de herramienta con el detalle de recuperación
+(`mcp/protocol.go:336–373`, `mcp/server.go:469` del SDK). Usar el
+URI `Type` como código estable si identifica un problema de dominio
+publicado. Para `about:blank`, usar códigos estables por estado,
+como `http_409` y `http_429`. El hook puede mapear códigos de dominio,
+redactar detalles y sugerir corregir datos, revalidar o esperar.
+Incluir `Retry-After` si la API lo devuelve y se puede interpretar
+como fecha HTTP o segundos. Para fallos opacos, usar un código genérico
+y el identificador de solicitud. Reservar los errores JSON-RPC para
+problemas del protocolo, incluido el despacho a un nombre no disponible.
+
+### Escrituras
+
+| Método | `readOnlyHint` | `destructiveHint` | `idempotentHint` |
+|---|---|---|---|
+| GET, HEAD, OPTIONS | true | false | false |
+| PUT | false | true | true |
+| DELETE | false | true | true |
+| POST, PATCH y otros | false | true | false |
+
+Son valores conservadores. Un POST que únicamente crea un pedido puede
+sobrescribir `destructiveHint` a `false`. Una compuesta declara los
+efectos de su operación completa. La semántica de reintento debe
+respaldar el indicio de idempotencia.
+
+Para una escritura sensible, el servicio puede declarar dos compuestas
+en `NetmanMCP`. `orders_validate_change` verifica permisos y estado,
+prepara una vista previa y registra una referencia a la operación
+canónica, ligada a actor, tenant y revisión, con expiración.
+`orders_confirm_change` exige la aprobación definida por el servicio,
+comprueba la referencia y su vigencia, reautoriza y revalida contra el
+estado actual antes de aplicar. Si cambió la revisión, pide una nueva
+vista previa. Consumir la confirmación y aplicar el cambio de forma
+atómica cuando sea posible. Cuando se admitan reintentos, guardar una
+clave y el resultado de idempotencia de forma persistente para devolver
+el mismo resultado sin duplicar efectos. Netman ofrece el registro de
+herramientas para que el servicio implemente el flujo sin incorporar almacenamiento
+ni confirmaciones al runtime.
+
+### Límites y telemetría
+
+Configuración inicial propuesta, aplicada por transporte y adaptador.
+
+| Límite | Valor inicial y comportamiento |
+|---|---|
+| Cuerpo HTTP MCP | 1 MiB antes de decodificar, incluso sin `Content-Length`. Exceso devuelve 413. Cada llamada a la API conserva su límite de cuerpo |
+| Lote JSON-RPC | 0, rechazar el lote entero antes de despachar |
+| Tiempo de llamada | 30 s por operación, propagados por contexto al router y a clientes salientes. Cancelar al desconectarse el cliente en HTTP desde `2026-07-28` con la opción del SDK activada |
+| Salida | 1 MiB por resultado serializado, incluido contenido duplicado. Acotar el buffer antes de decodificar la respuesta y devolver `output_too_large` sin contenido parcial. Mantener acotadas las páginas de listado |
+| Concurrencia | 16 operaciones en vuelo por proceso por defecto, configurable. Ante saturación devolver un error temporal con indicación de espera |
+
+El SDK rechaza los lotes en las versiones modernas
+(`mcp/streamable.go:1616`). Netman aplica el límite cero también si
+habilita una versión que los admite. Usar `OnRequestSummary` para
+observar metadatos redactados de mensajes individuales decodificados,
+incluidos rechazos entre decodificación y despacho. El callback es
+síncrono y puede ejecutarse concurrentemente. Omite lotes y rechazos
+anteriores a ese punto, que se observan en el middleware HTTP
+(`mcp/streamable.go:237–252`). Medir las operaciones despachadas
+en el middleware receptor y el adaptador. Etiquetar por método MCP,
+herramienta registrada y clase de resultado, con una etiqueta fija
+para nombres desconocidos. Correlacionar el despacho HTTP con el ID
+de solicitud (`middleware.go:122`). Excluir credenciales, actor,
+tenant y cargas de negocio.
+
+## 6. Formas B y C
+
+| Forma | Montaje | Ejecución |
+|---|---|---|
+| A | Directiva de paquete en `cmd/server` | Router en memoria, mismo proceso |
+| B | `netman mcp init ./cmd/mcp`, segundo binario en el módulo | Cliente HTTP generado a partir del contrato, API en `cmd/server` |
+| C | `netman mcp gateway init mcp-gateway`, módulo propio con `gateway.yaml` | Clientes HTTP hacia los servicios configurados y registro local de compuestas |
+
+B y C consumen el manifiesto fijado al generar. Fijar un archivo local
+o un artefacto identificado por digest mediante una actualización
+explícita y verificar su integridad antes de generar. Respecto de la
+propuesta, `-check` detecta deriva de las salidas contra esas entradas
+fijadas. Comparar con el manifiesto publicado pasa a un control opcional
+de CI. Esto hace reproducible la generación y permite una comprobación
+local sin red si las entradas fijadas están disponibles. El arranque usa
+el contrato compilado. Aceptar OpenAPI con opt-in por operación y
+bindings compatibles. Diagnosticar esquemas incompatibles y colisiones
+tras renombrar o aplicar prefijos. Las URLs base, transporte y credenciales se configuran
+por servicio, fuera de los argumentos.
+
+```yaml
+services:
+  - name: orders
+    url: ${ORDERS_URL}
+    manifest: ./contracts/orders/mcp.json
+    prefix: orders
+    include: ["OrdersControllerGet", "OrdersControllerCreate"]
+```
+
+El generador de C importa únicamente descriptores de rutas HTTP
+exportables, con sus esquemas, anotaciones y bindings. Las funciones
+Go, scopes, compuestas, prompts y recursos locales se implementan
+en el proceso que los sirve. Si se quiere compartir una compuesta
+del servicio, puede ofrecerse como ruta HTTP marcada y protegida.
+El gateway puede declarar en `tools.go` su propia compuesta que
+orqueste varios servicios con autorización y plazos por salto.
+
+La unidad de identidad que cruza el manifiesto, la política vigente y
+el gateway es `routeId`, con alcance de servicio. Es inmutable para
+una misma operación publicada y no se reasigna tras una baja. El ejemplo
+usa el `operationId` inicial. Mantener el ID si se cambia el nombre
+MCP o se refactoriza Go. En C, los patrones `include` y `exclude`
+operan sobre ese ID dentro del servicio, con precedencia de `exclude`.
+El nombre que invoca el cliente MCP es el nombre vigente de la
+herramienta, con el prefijo del gateway cuando corresponda.
+
+El manifiesto fija los bindings, esquemas y metadatos base. Por
+`routeId`, el servicio aporta el nombre, descripción y anotaciones
+efectivos de su registro, incluidas las sobrescrituras aplicadas por
+`NetmanMCP`. B y C usan esos metadatos para listar y resolver la llamada.
+Un renombre retira el nombre anterior. El prefijo se aplica después del
+renombre y una colisión impide exponer las herramientas afectadas.
+
+En cada listado y cada llamada, la vista efectiva es la intersección
+de operaciones del contrato fijado, exposición vigente del servicio y,
+en C, filtros del gateway. Cada decisión incluye al actor y tenant y
+puede restringir más esa vista. B y C exigen una confirmación vigente
+del servicio por ID antes de listar o despachar. Una baja en
+`NetmanMCP` retira el ID de esa confirmación. El manifiesto antiguo,
+un cursor o una vista en caché no pueden reponerlo. Una política
+ausente o inaccesible deja la operación fuera. El backend sigue
+aplicando sus guards al ejecutar.
+
+Una importación OpenAPI usa un ID explícito por operación y requiere
+una política vigente equivalente, aportada por el operador responsable
+del servicio cuando éste carezca de `NetmanMCP`. Esa política aporta
+altas y bajas, metadatos efectivos y decisiones por actor y tenant.
+El opt-in de importación fija el conjunto máximo que puede exponerse.
+
+Antes de publicar B/C, definir la delegación de actor y tenant. Usar
+una credencial destinada al servicio receptor, ligada al principal
+y con alcance suficiente para esa operación. Si la credencial
+entrante sirve para el destinatario, comprobar su audiencia antes
+de reenviarla. Para otra audiencia, usar el mecanismo de delegación
+de la aplicación. El backend verifica actor, tenant y audiencia, y
+aplica sus guards. Comprobar ausencia de una vía con credencial
+general del gateway que se salte las restricciones del actor.
+El manifiesto transporta contratos, mientras que las decisiones de
+identidad y autorización pertenecen al entorno de ejecución.
+
+## 7. Catálogo y MCP de desarrollo
+
+`netman catalog ./...` entrega `catalog.jsonl`, con una pieza por
+línea, y `-md` ofrece el mismo contenido en Markdown. Cada registro
+lleva clase, ID estable, feature, texto, ubicación relativa y
+relaciones. El registro de ruta conserva el nombre MCP base
+(`mcpName`) cuando la ruta está seleccionada estáticamente. El campo
+`usedBy` invierte las aristas `uses` con los mismos IDs y evidencia,
+para recorrer desde una pieza hasta sus consumidores. El catálogo se
+genera desde el código, así que un renombre en ejecución se consulta en
+el listado autorizado. Reusar la clasificación por capas
+(`internal/analysis/layers.go:27`, `internal/analysis/layers.go:69`).
+El grafo de newman aporta dependencias de inyección, incluidos bindings
+y fuentes. Para atribuir un uso a una ruta concreta, comprobar las
+llamadas estáticas del handler y distinguirlas de dependencias del
+controller completo. Conservar el tipo de evidencia en cada relación.
+En módulos con otra estructura, conservar los símbolos y sus
+ubicaciones aunque falte la clasificación por feature.
+
+Estas dos líneas muestran la ruta y el caso de uso del ejemplo.
+
+```jsonl
+{"kind":"route","id":"route:OrdersControllerCreate","feature":"orders","doc":"Create records an order after checking stock for the item.","at":"internal/orders/api/orders_controller.go:12","mcpName":"orders_create","uses":["orders.CreateOrderUseCase"]}
+{"kind":"usecase","id":"orders.CreateOrderUseCase","feature":"orders","doc":"CreateOrderUseCase records an order after checking stock.","at":"internal/orders/usecase/create_order.go:12","uses":["repository:orders.StockRepository"],"usedBy":["route:OrdersControllerCreate"]}
+```
+
+Ordenar por ID y emitir archivos sin rutas absolutas ni fechas.
+Permitir `netman catalog -check ./...` para el equipo que versione el
+catálogo y regeneración en CI para quien lo indexe. El consumidor
+elige modelo de embeddings, índice y retención. Netman entrega
+fragmentos de texto y metadatos.
+
+`netman mcp` por stdio ofrece estas operaciones dentro del módulo
+seleccionado. La salida estándar queda reservada al protocolo.
+
+| Herramienta | Operación |
+|---|---|
+| `find` | Buscar texto en el catálogo con orden determinista y máximo de resultados |
+| `feature` | Listar rutas y piezas relacionadas de una feature |
+| `route` | Consultar una ruta con datos de `-inspect` y relaciones |
+| `new` | Mostrar la planificación de `netman new -dry-run`; aplicar solo mediante una solicitud explícita de escritura |
+| `check` | Ejecutar la comprobación del generador y entregar diagnósticos y deriva |
+| `explain` | Consultar un código NT y la forma de corregirlo |
+
+Reusar la validación y planificación de `netman new`
+(`cmd/netman/new.go:21`, `internal/project/new.go:88`,
+`internal/project/new.go:102`) y los diagnósticos de `gen.Run`
+(`gen/gen.go:95`, `cmd/netman/main.go:172`). Limitar toda
+operación al módulo seleccionado, incluidos destinos resueltos con
+symlinks. La escritura usa el plan y las protecciones de `new`,
+con revalidación ante cambios concurrentes.
+
+## 8. Plan de implementación y publicaciones
+
+Cada tramo tiene su revisión independiente. Actualizar README,
+plantilla de agentes, guía y changelog al publicar los contratos que
+usen las aplicaciones. El retiro de `serve()` y el cambio de
+severidad acordado siguen en v0.7.0 según
+[Diseño de estructura](diseno-estructura.md#7-plan-de-implementación-y-publicaciones).
+
+| Tramo | Versión propuesta | Hecho cuando y pruebas exigidas |
+|---|---|---|
+| 1. Comentarios y esquemas | v0.7.0 | OpenAPI mejora por sí solo. Goldens de handler, controller, campos, tipos importados y ausencia de comentario. Probar campos embebidos y nombres JSON. Mantener el retiro de `serve()` como cambio independiente dentro de la versión |
+| 2. MCP embebido | v0.8.0 | Opt-in, manifiesto, extensión, ejemplos y guía. Con cliente del SDK, dos actores ven conjuntos distintos y paginación coherente. Probar llamada directa a herramienta oculta, revocación entre listado y llamada, acceso a otro tenant y denegación de recursos, prompts y compuestas. Las denegaciones no llegan al caso de uso. Verificar reenvío de `Authorization`, guards, middlewares, Problem y `Retry-After`, límites y esquemas con 204, arrays y JSON incompatible. Probar un error con datos de recuperación usando un cliente que conozca el esquema de éxito. Comprobar límite HTTP, origen, versión, cancelación y separación de los dos recorridos. Probar argumentos ausentes y ceros explícitos, diagnóstico de cookies, regeneración, retirada de generados, rechazo de JSON ajeno, `-check`, aplicación sin MCP y preservación de la extensión |
+| 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y servicio OpenAPI con opt-in y política vigente. Incluir prueba de integración en loopback |
+| 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings y proyectos sin capas |
+| 5. MCP de desarrollo | v0.11.0 | Cliente sobre stdio, búsqueda local, consultas y comandos reutilizados. Probar salida estándar limpia, borrador de `new` sin escrituras, escritura explícita, colisiones y confinamiento al módulo |
+
+## 9. Cambios respecto de la propuesta
+
+Se conservan los comentarios de Go, las tres formas, los tres filtros,
+el catálogo JSONL y Markdown con los vínculos MCP y `usedBy`, las seis
+herramientas de desarrollo y los cinco tramos.
+
+- Agrupar argumentos por fuente evita colisiones y conserva el binding.
+  Envolver el éxito da una forma estable al resultado de la herramienta,
+  incluidos arrays, escalares y el acuse de 204.
+- Fijar los manifiestos permite comprobar la deriva local con `-check`
+  de forma reproducible. La comprobación de actualidad publicada es
+  opcional en CI.
+- Mover la comprobación del catálogo a `netman catalog -check` permite
+  versionarlo con independencia de los generados de la API.
+- Completar OAuth antes de B y C permite probar audiencia y delegación
+  de identidad antes de publicar los saltos HTTP entre servicios.
+
+## 10. Por decidir
+
+1. **Gramática de nombres.** Fijar la transformación exacta de
+   `operationId` y probarla antes de publicar el manifiesto v1.
+   Recomiendo la convención `OrdersControllerCreate` → `orders_create`
+   y un diagnóstico para cualquier colisión.
+2. **Proyección y consulta de política en B y C.** En el tramo 3,
+   definir cómo se declara y conserva `routeId`, el formato de la
+   proyección, el protocolo que entrega exposición vigente y metadatos
+   efectivos, y la integración equivalente para OpenAPI. Recomiendo
+   una proyección declarativa versionada y una consulta autenticada por
+   ID que entregue la decisión vigente y los metadatos del registro
+   efectivo, incluidas las bajas de `NetmanMCP`. Probar una baja y un
+   renombre con un manifiesto antiguo, también entre listado y llamada.
+3. **OAuth y delegación.** Recomiendo interfaces que acepten el recurso
+   y audiencia esperados y un adaptador de la aplicación para adquirir
+   la credencial por destino. Fijar los flujos disponibles antes de
+   anunciar clientes remotos con descubrimiento.
+4. **Límites iniciales.** Recomiendo medir los valores propuestos con
+   resultados grandes y llamadas concurrentes antes de declararlos
+   valores públicos por defecto.
+5. **Relaciones y escritura desde desarrollo.** Recomiendo publicar
+   primero las relaciones comprobables, con evidencia de su origen, y
+   mantener `new` en simulación por defecto. Evaluar índices externos
+   cuando la búsqueda textual quede corta en un proyecto real.
