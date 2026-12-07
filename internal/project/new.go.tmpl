@@ -1,0 +1,178 @@
+{{define "doc"}}// Package {{.Layer}} contains the {{.Feature}} {{.Purpose}}.
+package {{.Layer}}
+{{end}}
+
+{{define "errors"}}package domain
+
+import "errors"
+
+var (
+	ErrNotFound = errors.New("not found")
+	ErrNotImplemented = errors.New("not implemented")
+)
+{{end}}
+
+{{define "usecase"}}package usecase
+
+import (
+	"context"
+
+	"{{.Import}}/domain"
+)
+
+type {{.Name}}Input struct{}
+
+type {{.Name}}UseCase struct{}
+
+func (*{{.Name}}UseCase) Execute(context.Context, {{.Name}}Input) error {
+	return domain.ErrNotImplemented
+}
+{{end}}
+
+{{define "problems"}}package api
+
+import (
+	"errors"
+	"net/http"
+
+	"{{.Import}}/domain"
+	"github.com/gucodero/netman"
+)
+
+func problem(err error) error {
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return netman.NotFound("not found")
+	case errors.Is(err, domain.ErrNotImplemented):
+		return netman.NewProblem(http.StatusNotImplemented, "not implemented")
+	default:
+		return err
+	}
+}
+{{end}}
+
+{{define "controller"}}package api
+
+import (
+	"context"
+
+	"{{.Import}}/domain"
+)
+
+//netman:prefix /{{.Slug}}
+type {{.Name}}Controller struct{}
+
+//netman:get /{id}
+func (*{{.Name}}Controller) Get(context.Context, Get{{.Name}}In) ({{.Name}}Out, error) {
+	return {{.Name}}Out{}, problem(domain.ErrNotImplemented)
+}
+{{end}}
+
+{{define "dto"}}package api
+
+type Get{{.Name}}In struct {
+	ID string `path:"id"`
+}
+
+type {{.Name}}Out struct {
+	ID string `json:"id"`
+}
+{{end}}
+
+{{define "apiMapper"}}package api
+
+func (in Get{{.Name}}In) toInput() string { return in.ID }
+
+func (*{{.Name}}Controller) toOut(id string) {{.Name}}Out { return {{.Name}}Out{ID: id} }
+{{end}}
+
+{{define "model"}}package domain
+
+type {{.Name}} struct{ ID string }
+{{end}}
+
+{{define "repositoryInterface"}}package domain
+
+import "context"
+
+type {{.Name}}Repository interface {
+	Find(ctx context.Context, id string) ({{.Name}}, error)
+}
+{{end}}
+
+{{define "repository"}}package data
+
+import (
+	"context"
+{{if gt (len .Sources) 1}}	"errors"
+{{end}}
+	"{{.Import}}/data/datasource"
+	"{{.Import}}/domain"
+)
+
+// {{.Name}}Repository reads from its configured sources.
+//
+//newman:bind domain.{{.Name}}Repository
+type {{.Name}}Repository struct {
+{{range .Sources}}	{{.}} *datasource.{{$.Name}}{{sourceType .}}DataSource
+{{end -}}
+}
+
+func (r *{{.Name}}Repository) Find(ctx context.Context, id string) (domain.{{.Name}}, error) {
+{{range $i, $source := .Sources}}{{if eq $i (lastIndex $.Sources) -}}
+	return r.{{$source}}.Find(ctx, id)
+{{else -}}
+	value, err {{if eq $i 0}}:={{else}}={{end}} r.{{$source}}.Find(ctx, id)
+	if !errors.Is(err, domain.ErrNotFound) {
+		return value, err
+	}
+{{end}}{{end -}}
+}
+{{end}}
+
+{{define "datasource"}}package datasource
+
+import (
+	"context"
+
+	"{{.Import}}/domain"
+)
+
+type {{.DataSource}} struct{}
+
+func (*{{.DataSource}}) Find(context.Context, string) (domain.{{.Name}}, error) {
+	var zero domain.{{.Name}}
+	return zero, domain.ErrNotImplemented
+}
+{{end}}
+
+{{define "representation"}}package datasource
+
+type {{.Representation}} struct {
+	ID string {{if eq .Source "http"}}`json:"id"`{{end}}
+}
+{{end}}
+
+{{define "dataMapper"}}package datasource
+
+import "{{.Import}}/domain"
+
+{{if .ExistingModel -}}
+// Map the existing domain model when connecting this source.
+func ({{.Representation}}) toDomain() domain.{{.Name}} {
+	var zero domain.{{.Name}}
+	return zero
+}
+
+func (*{{.DataSource}}) fromDomain(domain.{{.Name}}) {{.Representation}} {
+	return {{.Representation}}{}
+}
+{{else -}}
+func (r {{.Representation}}) toDomain() domain.{{.Name}} {
+	return domain.{{.Name}}{ID: r.ID}
+}
+
+func (*{{.DataSource}}) fromDomain(s domain.{{.Name}}) {{.Representation}} {
+	return {{.Representation}}{ID: s.ID}
+}
+{{end}}{{end}}

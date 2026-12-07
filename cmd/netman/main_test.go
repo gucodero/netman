@@ -227,7 +227,7 @@ func TestHelp(t *testing.T) {
 		t.Fatal(err)
 	}
 	flagLine := regexp.MustCompile(`(?m)^  -([a-z-]+)`)
-	generate := []string{"usage: netman [generate] [flags] [packages]", "netman init [-dir d]", "netman dev [-addr a]", "-inspect change what it prints, not what it does", "-dry-run does not go with -check, -json or", "add -check to only look"}
+	generate := []string{"usage: netman [generate] [flags] [packages]", "netman init [-dir d]", "netman new -h", "netman dev [-addr a]", "-inspect change what it prints, not what it does", "-dry-run does not go with -check, -json or", "add -check to only look"}
 	// The block of "CLI" has a line for each flag of generate, which starts
 	// with two spaces and the flag.
 	cli := regexp.MustCompile("(?s)\n### CLI\n\n```\n(.*?)\n```\n").FindSubmatch(readme)
@@ -246,6 +246,7 @@ func TestHelp(t *testing.T) {
 		{[]string{"-h"}, 6, generate, cli[1], `(?m)^  -`},
 		{[]string{"generate", "-help"}, 6, generate, cli[1], `(?m)^  -`},
 		{[]string{"init", "-h"}, 1, []string{"usage: netman init [-dir d] [module path]", "it can be run again"}, readme, `netman init [^\n]*\[-`},
+		{[]string{"new", "-h"}, 0, []string{"usage: netman new feature [-dry-run]", "netman new repository [-dry-run] --source", "without writing files"}, readme, ""},
 		{[]string{"dev", "-h"}, 2, []string{"usage: netman dev [-addr a] [-tags t]", "kills it if it has not stopped 15s later", "not on Windows"}, readme, `netman dev [^\n]*\[-`},
 	} {
 		name := "netman " + strings.Join(c.args, " ")

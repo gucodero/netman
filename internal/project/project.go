@@ -1,4 +1,4 @@
-// Package project writes a new netman application: netman init.
+// Package project scaffolds netman applications and their features.
 package project
 
 import (
@@ -156,8 +156,12 @@ func Init(ctx context.Context, o Options) (err error) {
 	// From here Init writes its files, and takes them back if it fails.
 	var w written
 	defer func() {
-		if err != nil && w.undo() {
-			err = fmt.Errorf("%w\nnetman init removed the files that it had written: run it again once this is solved", err)
+		if err != nil && len(w.files)+len(w.dirs) > 0 {
+			if undo := w.undo(); undo != nil {
+				err = errors.Join(err, fmt.Errorf("netman init could not remove all the files it had written: %w", undo))
+			} else {
+				err = fmt.Errorf("%w\nnetman init removed the files that it had written: run it again once this is solved", err)
+			}
 		}
 	}()
 	data := struct{ Module, Name string }{mod.Path, path.Base(mod.Path)}
@@ -221,11 +225,12 @@ func (w *written) create(root, name string, src []byte) error {
 			missing = append(missing, d)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-		return err
+	for _, d := range slices.Backward(missing) {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			return err
+		}
+		w.dirs = append(w.dirs, d)
 	}
-	slices.Reverse(missing)
-	w.dirs = append(w.dirs, missing...)
 	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
@@ -238,16 +243,21 @@ func (w *written) create(root, name string, src []byte) error {
 	return err
 }
 
-// undo removes the files, and the directories that are left empty. It
-// reports whether there was something to remove.
-func (w *written) undo() bool {
+// undo removes the files and any directories that are still empty.
+func (w *written) undo() error {
+	var errs []error
 	for _, f := range w.files {
-		_ = os.Remove(f)
+		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
 	}
 	for _, d := range slices.Backward(w.dirs) {
-		_ = os.Remove(d) // not one that has something else by now
+		// Remove reports a non-empty directory as ErrExist.
+		if err := os.Remove(d); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrExist) {
+			errs = append(errs, err)
+		}
 	}
-	return len(w.files)+len(w.dirs) > 0
+	return errors.Join(errs...)
 }
 
 var errNoModule = errors.New("no go.mod")

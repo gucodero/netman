@@ -7,9 +7,10 @@
 //	//go:generate go run github.com/gucodero/netman/cmd/netman ./...
 //
 // netman generate [flags] [packages] is the same, netman init writes a new
-// application and netman dev serves it and restarts it on every change.
+// application, netman new scaffolds its features, and netman dev serves it
+// and restarts it on every change.
 // The flags of each one are in its help, netman -h, netman init -h and
-// netman dev -h, which is where they are described; the README documents
+// netman new -h, netman dev -h, which is where they are described; the README documents
 // them.
 package main
 
@@ -42,6 +43,7 @@ func main() {
 // the README documents each flag.
 const usage = `usage: netman [generate] [flags] [packages]
        netman init [-dir d] [module path]
+       netman new <feature|usecase|repository|controller> [flags] ...
        netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 
 netman, or netman generate, runs tagman, newman and the generator of netman
@@ -53,6 +55,8 @@ unless -check is given. -dry-run does not go with -check, -json or
 
 netman init writes a new application, and netman dev serves it and restarts
 it on every change: netman init -h and netman dev -h describe them.
+
+netman new scaffolds features and pieces: netman new -h describes it.
 
 Flags of generate:
 `
@@ -128,6 +132,8 @@ type jsonOutcome struct {
 func run(cwd string, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case "new":
+			return runNew(cwd, args[1:], stdout, stderr)
 		case "init":
 			return runInit(cwd, args[1:], stdout, stderr)
 		case "dev":

@@ -203,8 +203,9 @@ func (*CreateOrderUseCase) Execute(context.Context, CreateOrderInput) error {
 **`netman new repository --source postgres,http orders Stock`** escribe
 `domain/stock.go`, `domain/stock_repository.go`,
 `data/stock_repository.go` y tres archivos por fuente. El modelo inicial
-es deliberadamente mínimo. Si ya existe, el comando falla para que el
-autor conecte la interfaz con su modelo a mano.
+es deliberadamente mínimo. Si `domain` ya declara el tipo, el repositorio
+usa esa declaración y deja los mappers de la fuente como puntos de
+implementación, sin asumir campos del modelo existente.
 
 ```go
 // domain/stock.go
@@ -379,14 +380,20 @@ rules:
     lifetime: singleton
 ```
 
-Al crear el primer tipo de una capa, el comando de pieza añade la regla
-activa correspondiente si falta. `new usecase` añade la de `*UseCase`,
-`new controller` la de `*Controller` y `new repository` las de
+Para cada capa de la pieza, el comando añade la regla correspondiente si
+ningún tipo nuevo de esa capa está cubierto. `new usecase` usa `*UseCase`,
+`new controller` usa `*Controller` y `new repository` usa
 `*Repository` y `*DataSource`, porque crea tipos en ambos paquetes.
 `new feature` deja intacto `newman.yaml`, incluso si todavía no existe.
 Así cada regla nueva tiene tipos desde su primera generación y evita
-NM603 por capas vacías. Se conserva el tiempo de vida de una regla
-exacta ya activa. Newman compara `structs` y `packages` con patrones de
+NM603 por capas vacías. Si las reglas activas cubren todos los tipos nuevos
+de una capa por nombre y paquete, se reutilizan con sus tiempos de vida,
+incluida la regla general de controllers de `init`. Con cobertura parcial,
+el comando sale con 1 antes de escribir, también con `-dry-run`. El mensaje
+indica qué regla cubre cada tipo, con archivo y línea de `Rule.Position`,
+enumera los tipos sin regla y pide usar una regla que los cubra a todos,
+como la de la capa. El comando nunca añade reglas exactas por tipo.
+Newman compara `structs` y `packages` con patrones de
 ruta y rechaza dos reglas que coincidan en un tipo
 (`newman v0.7.0 internal/config/config.go:95`, `:106`;
 `internal/analysis/structs.go:74` del mismo módulo).
@@ -394,8 +401,9 @@ ruta y rechaza dos reglas que coincidan en un tipo
 Cuando haga falta añadir reglas, leer el YAML y localizar `rules` para
 insertar las entradas sin reescribir las existentes ni sus comentarios.
 Crear el archivo si falta, añadir la clave si está ausente y expandir
-`rules: []` cuando corresponda. Si el YAML es inválido o su forma impide
-la inserción, indicar el archivo y el problema. Al regenerar, newman
+`rules: []` cuando corresponda. Validar la configuración original y la editada con newman al preparar
+el plan, también con `-dry-run`. Si la forma del YAML impide insertar
+una regla, indicar el archivo y el problema. Al regenerar, newman
 detecta las reglas que se solapan sobre tipos nuevos o preexistentes.
 El diagnóstico indica qué reglas debe acotar el autor.
 
@@ -706,10 +714,8 @@ cambios en [Diseño de Run](diseno-run.md#versiones).
 2. **Primitivas compartidas.** La primera versión permite
    `internal/platform/clock` desde `domain`. Cualquier ampliación
    requiere un caso de uso concreto.
-3. **Plantillas.** ¿El controller inicial debe publicar una ruta que
-   responda 501 o esperar a que el autor añada la directiva? ¿Hay un
-   caso de uso que justifique aceptar un modelo existente en
-   `new repository`?
+3. **Plantillas.** La ruta inicial del controller responde 501.
+   `new repository` reutiliza el tipo de dominio si ya existe.
 4. **YAML y E/S.** Probar la inserción con las variantes de YAML que
    acepta newman. Una edición simultánea puede interferir con la
    operación y un fallo de E/S en `Apply` puede dejar generados parciales.
@@ -733,5 +739,4 @@ el netman de este checkout, newman v0.7.0 y `GOPROXY=off` pasaron
 binding con interfaz e implementación homónimas, el caso de uso y el
 controller. La prueba verifica que las plantillas compilan y generan
 juntas; las operaciones siguen devolviendo el error de implementación
-pendiente. Los subcomandos, la edición de YAML y los nuevos avisos
-son parte del diseño por implementar.
+pendiente.

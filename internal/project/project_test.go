@@ -16,6 +16,54 @@ import (
 	"github.com/gucodero/netman/internal/testmod"
 )
 
+func TestWrittenUndoKeepsNonEmptyDirectories(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "created")
+	var w written
+	if err := w.create(root, filepath.Join(dir, "scaffold.go"), []byte("package created\n")); err != nil {
+		t.Fatal(err)
+	}
+	note := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(note, []byte("keep me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.undo(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(note); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "scaffold.go")); !os.IsNotExist(err) {
+		t.Fatalf("scaffold file should have been removed: %v", err)
+	}
+}
+
+func TestInitUndoFailure(t *testing.T) {
+	if testing.Short() {
+		t.Skip("generates an application")
+	}
+	dir := t.TempDir()
+	testmod.Prepare(t, dir)
+	tidy := errors.New("tidy failed")
+	main := filepath.Join(dir, "main.go")
+	err := Init(context.Background(), Options{Dir: dir, goCmd: func(ctx context.Context, dir string, args ...string) ([]byte, error) {
+		if !slices.Equal(args, []string{"mod", "tidy"}) {
+			return runGo(ctx, dir, args...)
+		}
+		if err := os.Remove(main); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(main, "kept"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return nil, tidy
+	}})
+	if !errors.Is(err, tidy) || !strings.Contains(err.Error(), "could not remove") ||
+		!strings.Contains(err.Error(), main) || strings.Contains(err.Error(), "init removed the files") {
+		t.Fatalf("Init with a cleanup failure: %v", err)
+	}
+}
+
 func TestInit(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an application")
