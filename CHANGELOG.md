@@ -11,6 +11,13 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ### Agregado
 
+- `netman new` crea el esqueleto de una feature o añade casos de uso,
+  repositorios y controllers con reglas por capa y regeneración. El flag
+  `-dry-run` muestra el plan sin escribir. Las piezas reutilizan una regla
+  activa con el mismo patrón de `structs` si cubre su paquete. Para
+  reconocer las capas y el modelo de dominio, las piezas usan los archivos
+  activos en la compilación.
+
 - NT401 avisa de imports fuera de los límites de una capa y NT402 de tags
   `json` o `db` en structs de dominio. Se activan en módulos con un paquete
   `internal/<feature>/usecase` y aparecen al generar, con `-check` y en

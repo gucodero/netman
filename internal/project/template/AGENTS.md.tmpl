@@ -15,6 +15,17 @@ reflection.
   `$PORT`) and restarts on every change.
 - `go run github.com/gucodero/netman/cmd/netman -check ./...` fails if a
   generated file is out of date: run it before committing.
+- Use `go tool netman new feature orders` to scaffold the five layer packages.
+- Add pieces with `go tool netman new usecase orders CreateOrder`,
+  `go tool netman new repository --source postgres,http orders Stock` or
+  `go tool netman new controller orders Orders`. These add the missing rules
+  to the root `newman.yaml` and regenerate. They reuse an active rule with
+  the same structs pattern if it covers the package. Keep `newman.yaml` at
+  the module root. Put `-dry-run` before the feature name to preview files and
+  rule changes. Newman validates the configuration during generation.
+  Keep the feature name in lower case and reserve `platform` for shared
+  infrastructure. Write acronyms as in `HttpClient` and omit the piece
+  suffix from the PascalCase name.
 - In modules with a production `internal/<feature>/usecase` package, NT401
   warns about imports across layer boundaries and NT402 about `json` or `db`
   tags in domain structs. They are warnings: with all generated files up to

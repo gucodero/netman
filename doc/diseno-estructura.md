@@ -203,8 +203,9 @@ func (*CreateOrderUseCase) Execute(context.Context, CreateOrderInput) error {
 **`netman new repository --source postgres,http orders Stock`** escribe
 `domain/stock.go`, `domain/stock_repository.go`,
 `data/stock_repository.go` y tres archivos por fuente. El modelo inicial
-es deliberadamente mínimo. Si ya existe, el comando falla para que el
-autor conecte la interfaz con su modelo a mano.
+es deliberadamente mínimo. Si `domain` ya declara el tipo, el repositorio
+usa esa declaración y deja los mappers de la fuente como puntos de
+implementación, sin asumir campos del modelo existente.
 
 ```go
 // domain/stock.go
@@ -385,8 +386,10 @@ activa correspondiente si falta. `new usecase` añade la de `*UseCase`,
 `*Repository` y `*DataSource`, porque crea tipos en ambos paquetes.
 `new feature` deja intacto `newman.yaml`, incluso si todavía no existe.
 Así cada regla nueva tiene tipos desde su primera generación y evita
-NM603 por capas vacías. Se conserva el tiempo de vida de una regla
-exacta ya activa. Newman compara `structs` y `packages` con patrones de
+NM603 por capas vacías. Si una regla activa tiene el mismo patrón de
+`structs` y cubre el paquete de la pieza, se reutiliza con su tiempo de
+vida. Esto incluye la regla general de controllers que escribe `init`.
+Newman compara `structs` y `packages` con patrones de
 ruta y rechaza dos reglas que coincidan en un tipo
 (`newman v0.7.0 internal/config/config.go:95`, `:106`;
 `internal/analysis/structs.go:74` del mismo módulo).
@@ -706,10 +709,8 @@ cambios en [Diseño de Run](diseno-run.md#versiones).
 2. **Primitivas compartidas.** La primera versión permite
    `internal/platform/clock` desde `domain`. Cualquier ampliación
    requiere un caso de uso concreto.
-3. **Plantillas.** ¿El controller inicial debe publicar una ruta que
-   responda 501 o esperar a que el autor añada la directiva? ¿Hay un
-   caso de uso que justifique aceptar un modelo existente en
-   `new repository`?
+3. **Plantillas.** La ruta inicial del controller responde 501.
+   `new repository` reutiliza el tipo de dominio si ya existe.
 4. **YAML y E/S.** Probar la inserción con las variantes de YAML que
    acepta newman. Una edición simultánea puede interferir con la
    operación y un fallo de E/S en `Apply` puede dejar generados parciales.
@@ -733,5 +734,4 @@ el netman de este checkout, newman v0.7.0 y `GOPROXY=off` pasaron
 binding con interfaz e implementación homónimas, el caso de uso y el
 controller. La prueba verifica que las plantillas compilan y generan
 juntas; las operaciones siguen devolviendo el error de implementación
-pendiente. Los subcomandos, la edición de YAML y los nuevos avisos
-son parte del diseño por implementar.
+pendiente.

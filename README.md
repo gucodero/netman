@@ -664,7 +664,7 @@ netman [generate] [flags] [packages]
 `-check` también escriben los archivos generados. Para consultar las rutas sin
 escribir nada, `netman -inspect -check ./...`. `-dry-run` no se combina con
 `-check`, `-json` ni `-inspect`: netman termina con 2 sin hacer nada.
-`netman -h`, `netman init -h` y `netman dev -h` imprimen la ayuda de cada
+`netman -h`, `netman init -h`, `netman new -h` y `netman dev -h` imprimen la ayuda de cada
 comando y terminan con 0.
 
 Sin paquetes, `netman` analiza solo `.`, el paquete del directorio actual,
@@ -676,6 +676,48 @@ lo avisa (NT008): sus rutas no se sirven.
 Los diagnósticos de tagman (TMxxx) y newman (NMxxx) salen con su código, en la
 misma lista y con la misma forma JSON que los de netman. Un archivo generado
 desactualizado que ya no compila no impide regenerar.
+
+#### Crear features y piezas con `netman new`
+
+```text
+netman new feature [-dry-run] <feature>
+netman new usecase [-dry-run] <feature> <Nombre>
+netman new repository [-dry-run] --source postgres,http,cache <feature> <Nombre>
+netman new controller [-dry-run] <feature> <Nombre>
+```
+
+Ejecuta estos comandos desde cualquier directorio del módulo, con los flags
+antes de los argumentos. Escribe la feature en minúsculas ASCII, con dígitos
+y guiones bajos entre palabras, y el nombre en PascalCase sin el sufijo de
+la pieza. `platform` está reservado como nombre de feature. Escribe las
+siglas como una palabra en PascalCase, por ejemplo `HttpClient`.
+`netman new usecase orders CreateOrder` escribe
+`internal/orders/usecase/create_order.go` con `CreateOrderUseCase`. Si Go
+interpretaría el nombre del archivo como un test o un archivo de plataforma,
+netman añade `_usecase` o `_model` al nombre de archivo.
+
+`new feature` crea los cinco paquetes con `doc.go` bajo `internal/<feature>`
+(`domain`, `usecase`, `data`, `data/datasource` y `api`). Las piezas
+requieren los paquetes `domain` y `usecase` y una única entrada que llame a
+`netman.Run()`. Añaden a `newman.yaml` de la raíz las reglas por capa que
+faltan, conservan las reglas y comentarios existentes, y regeneran el
+módulo. Si una regla activa tiene el mismo patrón de `structs` y cubre
+el paquete de la pieza, se reutiliza esa regla. Los comandos de pieza
+rechazan un `newman.yaml` en el directorio de la entrada o en cualquier
+directorio entre la entrada y la raíz. El esqueleto solo escribe sus cinco
+archivos.
+
+El repositorio prueba las fuentes indicadas en orden y pasa a la
+siguiente al recibir `domain.ErrNotFound`. Usa el modelo que ya declare
+`domain` o crea uno mínimo. El controller publica `GET /<nombre>/{id}`
+y responde 501 hasta que conectes la operación. `-dry-run` imprime los
+destinos, su contenido y el diff de YAML sin escribir ni generar. Para
+preparar el diff comprueba la sintaxis YAML y que se puedan insertar las
+reglas. Newman valida la configuración durante la generación.
+
+Si la generación falla, netman retira los archivos nuevos y restaura el
+YAML. Si falla la escritura de los generados, conserva la pieza y el YAML
+para que puedas corregir el problema de E/S y volver a generar.
 
 #### La salida JSON
 
