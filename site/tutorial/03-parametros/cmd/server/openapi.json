@@ -76,6 +76,7 @@
         "type": "object"
       },
       "Task": {
+        "description": "Task es una tarea de la lista.",
         "properties": {
           "done": {
             "type": "boolean"
@@ -234,5 +235,11 @@
       }
     }
   },
+  "tags": [
+    {
+      "description": "TasksController atiende las rutas de las tareas. Por ahora las guarda él\nmismo, en memoria: newman lo crea una sola vez (es singleton), así que\ntodas las peticiones ven el mismo mapa, y el mutex lo protege.",
+      "name": "Tasks"
+    }
+  ],
   "x-generator": "netman"
 }

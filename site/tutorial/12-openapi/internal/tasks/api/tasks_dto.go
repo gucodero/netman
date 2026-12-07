@@ -12,9 +12,10 @@ type Task struct {
 // ListTasksIn son los filtros de List: cada campo dice de dónde sale y, con
 // validate, qué valores acepta.
 type ListTasksIn struct {
-	Done  bool     `query:"done"`                             // ?done=true: las completadas; sin él, las pendientes
-	Tags  []string `query:"tag"`                              // ?tag=a&tag=b: las que tienen todas esas etiquetas
-	Limit int      `header:"X-Limit" validate:"min=0,max=50"` // cuántas como máximo; 0 es todas
+	Done bool     `query:"done"` // ?done=true: las completadas; sin él, las pendientes
+	Tags []string `query:"tag"`  // ?tag=a&tag=b: las que tienen todas esas etiquetas
+	// Limit indica cuántas tareas devolver como máximo. Con 0 se devuelven todas.
+	Limit int `header:"X-Limit" validate:"min=0,max=50"`
 }
 
 // GetTaskIn lee el id del path: el campo con path:"id" es el {id} de la ruta.

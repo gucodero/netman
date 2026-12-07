@@ -2,6 +2,7 @@
   "components": {
     "schemas": {
       "CreateTaskBody": {
+        "description": "CreateTaskBody es la tarea nueva.",
         "properties": {
           "priority": {
             "type": "string"
@@ -93,6 +94,7 @@
         "type": "object"
       },
       "Task": {
+        "description": "Task es una tarea de la lista.",
         "properties": {
           "done": {
             "type": "boolean"
@@ -117,6 +119,7 @@
         "type": "object"
       },
       "UpdateTaskBody": {
+        "description": "UpdateTaskBody tiene punteros: un campo que no viene en el JSON queda en\nnil, y la tarea lo conserva.",
         "properties": {
           "done": {
             "type": [
@@ -469,5 +472,11 @@
       }
     }
   },
+  "tags": [
+    {
+      "description": "TasksController atiende las rutas de las tareas. Por ahora las guarda él\nmismo, en memoria: newman lo crea una sola vez (es singleton), así que\ntodas las peticiones ven el mismo mapa, y el mutex lo protege.",
+      "name": "Tasks"
+    }
+  ],
   "x-generator": "netman"
 }

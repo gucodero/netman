@@ -9,6 +9,14 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- OpenAPI usa los comentarios de documentación de Go encima del campo o
+  tipo para describir parámetros, propiedades JSON, componentes y tags.
+  NT108 avisa cuando dos controllers documentan el mismo tag con textos
+  distintos. Los comentarios se recogen en el módulo de la aplicación.
+  En un bloque `type (...)` se usa el comentario propio de cada tipo.
+
 ## [0.6.0] - 2026-12-07
 
 ### Agregado

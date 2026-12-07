@@ -80,7 +80,14 @@ reglas.
      Escribe la oración para que se lea bien así.
    - Las directivas no entran en la descripción.
 
-3. **Comprueba en `cmd/server/main_test.go` que la app sirve el archivo.**
+3. **Describe `Limit` en `internal/tasks/api/tasks_dto.go`.**
+
+   <TutorialDiff step="12-openapi" file="internal/tasks/api/tasks_dto.go" context={2} />
+
+   El comentario del campo aparece en la `description` del parámetro
+   `X-Limit`.
+
+4. **Comprueba en `cmd/server/main_test.go` que la app sirve el archivo.**
 
    <TutorialDiff step="12-openapi" file="cmd/server/main_test.go" context={1} />
 
@@ -109,13 +116,13 @@ Así queda `openapi.json`. Despliega las partes plegadas para ver el resto:
 <TutorialCode
   step="12-openapi"
   file="cmd/server/openapi.json"
-  collapse={['45-185', '226-270', '276-568']}
-  mark={['9-20', '27-28', 31, '35-36', '40-42', '186-190', '195-196', '219-220', '271-274']}
+  collapse={['45-188', '230-274', '279-572']}
+  mark={[5, '9-21', '27-32', '35-38', '41-43', '189-193', '198-199', '219-225', '275-278', '573-578']}
 />
 
 Lo que tienes que ver en él:
 
-- **`info`** (líneas 186 a 190) sale de `cmd/server/main.go`.
+- **`info`** (líneas 189 a 193) sale de `cmd/server/main.go`.
 - **`CreateTaskBody`** es un componente, como cada struct con nombre (`Task`,
   `UpdateTaskBody` y `Problem` también). Sus reglas de tagman pasan a JSON
   Schema:

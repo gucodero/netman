@@ -8,6 +8,7 @@
             "type": "string"
           },
           "id": {
+            "description": "ID is assigned by the inventory.",
             "format": "int64",
             "type": "integer"
           }
@@ -15,6 +16,7 @@
         "type": "object"
       },
       "Chain": {
+        "description": "Chain embeds itself: its fields are written once.",
         "properties": {
           "name": {
             "type": "string"
@@ -34,6 +36,7 @@
         "type": "object"
       },
       "Item": {
+        "description": "Item is an inventory entry.",
         "properties": {
           "address": {
             "anyOf": [
@@ -61,6 +64,7 @@
             "type": "string"
           },
           "id": {
+            "description": "ID is assigned by the inventory.",
             "format": "int64",
             "type": "integer"
           },
@@ -121,6 +125,7 @@
                 "pattern": "^[^\\p{Ll}]*$"
               }
             ],
+            "description": "SKU identifies the item whose stock is checked.",
             "maxLength": 8,
             "minLength": 8,
             "type": "string"
@@ -167,6 +172,7 @@
         "type": "object"
       },
       "Node": {
+        "description": "Node refers to itself.",
         "properties": {
           "children": {
             "items": {
@@ -191,6 +197,7 @@
         "type": "object"
       },
       "Order": {
+        "description": "Order has fields that encoding/json writes in its own way.",
         "properties": {
           "-": {
             "type": "string"
@@ -211,6 +218,10 @@
           "slug": {
             "minLength": 1,
             "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Base",
+            "description": "Base contains the inventory metadata for this order."
           }
         },
         "required": [
@@ -221,14 +232,17 @@
         "type": "object"
       },
       "OtherItem": {
+        "description": "Item identifies a record in another inventory.",
         "properties": {
           "code": {
+            "description": "Code is the external identifier.",
             "type": "string"
           }
         },
         "type": "object"
       },
       "Page_Item": {
+        "description": "Page holds one batch of results.",
         "properties": {
           "Next": {
             "type": [
@@ -237,6 +251,7 @@
             ]
           },
           "items": {
+            "description": "Items are returned in order.",
             "items": {
               "$ref": "#/components/schemas/Item"
             },
@@ -246,6 +261,7 @@
         "type": "object"
       },
       "Page_ItemList": {
+        "description": "Page holds one batch of results.",
         "properties": {
           "Next": {
             "type": [
@@ -254,6 +270,7 @@
             ]
           },
           "items": {
+            "description": "Items are returned in order.",
             "items": {
               "items": {
                 "$ref": "#/components/schemas/Item"
@@ -266,6 +283,7 @@
         "type": "object"
       },
       "Page_MapOfPage_Item": {
+        "description": "Page holds one batch of results.",
         "properties": {
           "Next": {
             "type": [
@@ -274,6 +292,7 @@
             ]
           },
           "items": {
+            "description": "Items are returned in order.",
             "items": {
               "additionalProperties": {
                 "$ref": "#/components/schemas/Page_Item"
@@ -286,6 +305,7 @@
         "type": "object"
       },
       "Page_NullableItem": {
+        "description": "Page holds one batch of results.",
         "properties": {
           "Next": {
             "type": [
@@ -294,6 +314,7 @@
             ]
           },
           "items": {
+            "description": "Items are returned in order.",
             "items": {
               "anyOf": [
                 {
@@ -310,6 +331,7 @@
         "type": "object"
       },
       "Page_OtherItem": {
+        "description": "Page holds one batch of results.",
         "properties": {
           "Next": {
             "type": [
@@ -318,6 +340,7 @@
             ]
           },
           "items": {
+            "description": "Items are returned in order.",
             "items": {
               "$ref": "#/components/schemas/OtherItem"
             },
@@ -417,6 +440,7 @@
         "type": "object"
       },
       "Rules": {
+        "description": "Rules has the rules of tagman that Item does not have, the rules that\ngive the same keyword, and required and omitempty on each kind of value.",
         "properties": {
           "accepted": {
             "const": true,
@@ -637,6 +661,7 @@
         "operationId": "ItemsControllerByGrade",
         "parameters": [
           {
+            "description": "By selects the starting value.",
             "in": "query",
             "name": "by",
             "schema": {
@@ -686,6 +711,7 @@
         "operationId": "ItemsControllerByLevel",
         "parameters": [
           {
+            "description": "By selects the starting value.",
             "in": "query",
             "name": "by",
             "schema": {
@@ -870,6 +896,7 @@
         "operationId": "ItemsControllerList",
         "parameters": [
           {
+            "description": "Cursor comes from the last page.",
             "in": "query",
             "name": "cursor",
             "required": true,
@@ -893,6 +920,13 @@
             "name": "X-Trace",
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "locale",
+            "schema": {
               "type": "string"
             }
           },
@@ -969,6 +1003,7 @@
         "operationId": "ItemsControllerPut",
         "parameters": [
           {
+            "description": "ID identifies the entry to replace.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -1735,5 +1770,11 @@
       }
     }
   },
+  "tags": [
+    {
+      "description": "ItemsController manages inventory entries.\n\nIt also lists related documents.",
+      "name": "Items"
+    }
+  ],
   "x-generator": "netman"
 }

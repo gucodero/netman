@@ -15,7 +15,7 @@ import (
 type field struct {
 	// name is its key in the object.
 	name string
-	typ  types.Type
+	decl *types.Var
 	// quoted is set by the string option of the tag: the value is written
 	// inside a string.
 	quoted bool
@@ -75,7 +75,7 @@ func (g *generator) fields(t types.Type) []field {
 					nextCount.Set(ft, n+1)
 					continue
 				}
-				c := candidate{field: field{name: name, typ: f.Type()}, depth: depth, tagged: name != ""}
+				c := candidate{field: field{name: name, decl: f}, depth: depth, tagged: name != ""}
 				if !c.tagged {
 					c.name = f.Name()
 				}

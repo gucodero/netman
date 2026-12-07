@@ -172,6 +172,11 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
 - The doc comment of the package of main describes the API in
   `openapi.json`: its text, `//netman:title`, `//netman:version`, and
   `//netman:openapi /openapi.json` to serve the file.
+- Use Go doc comments above controllers, parameter fields, and JSON structs
+  and fields. OpenAPI uses them for tags, parameters, components, and
+  properties. Use the comment on each type inside a grouped type declaration.
+  DTOs from other modules contribute schemas without descriptions. NT108
+  warns if two controllers describe the same tag differently.
 - `In` is a struct: each field has one of the tags `path`, `query`, `header`
   or `cookie`, except a field named `Body`, decoded from JSON. Path fields
   match the wildcards of the pattern.

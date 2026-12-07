@@ -2,6 +2,7 @@
   "components": {
     "schemas": {
       "CreateTaskBody": {
+        "description": "CreateTaskBody es la tarea nueva.",
         "properties": {
           "priority": {
             "allOf": [
@@ -117,6 +118,7 @@
         "type": "object"
       },
       "Task": {
+        "description": "Task es una tarea de la lista.",
         "properties": {
           "done": {
             "type": "boolean"
@@ -141,6 +143,7 @@
         "type": "object"
       },
       "UpdateTaskBody": {
+        "description": "UpdateTaskBody tiene punteros: un campo que no viene en el JSON queda en\nnil, y la tarea lo conserva. Las reglas valen para lo que apuntan, cuando\nviene.",
         "properties": {
           "done": {
             "type": [
@@ -566,5 +569,11 @@
       }
     }
   },
+  "tags": [
+    {
+      "description": "TasksController atiende las rutas de las tareas.",
+      "name": "Tasks"
+    }
+  ],
   "x-generator": "netman"
 }

@@ -1,0 +1,2 @@
+main.go:25:2: netman: warning: openapi tag "Items" has different descriptions in ItemsController and Items (NT108)
+	openapi.json keeps the description of ItemsController

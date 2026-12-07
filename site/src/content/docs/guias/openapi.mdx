@@ -144,7 +144,9 @@ El `operationId` es también el nombre del método del
 método del comentario: escríbelo pensando en quien lee la documentación.
 
 Escribe el resumen y la descripción junto al handler, en el controller
-de `internal/<feature>/api`.
+de `internal/<feature>/api`. El comentario del tipo del controller describe
+el tag. Si dos controllers comparten un tag y lo describen con textos
+distintos, **NT108** avisa y OpenAPI conserva la primera descripción.
 
 ### Paths: `{path...}` y `{$}`
 
@@ -172,10 +174,12 @@ Cada parámetro lleva el esquema de **cómo lo lee netman**:
 
 Un parámetro del path siempre es `required`. Uno de la query, de una
 cabecera o de una cookie lo es si tiene la regla `required`. Las demás reglas
-van en su esquema, como las de `X-Limit` del tutorial:
+van en su esquema. El comentario de documentación encima del campo de `In` da
+la descripción del parámetro, como en `X-Limit` del tutorial:
 
 ```json
 {
+  "description": "Limit indica cuántas tareas devolver como máximo. Con 0 se devuelven todas.",
   "in": "header",
   "name": "X-Limit",
   "schema": {
@@ -222,11 +226,20 @@ El cuerpo y la respuesta llevan el esquema de su tipo Go **como lo escribe
   slice (`[]Task{}`), como hace el `List` del tutorial.
 </Aside>
 
+El comentario de documentación encima de cada campo que se escribe en JSON
+describe su propiedad, incluso si el esquema tiene un `$ref`. Se conservan los
+nombres y los párrafos. Las notas al final de la línea y las directivas se
+omiten.
+
 ### Componentes
 
 Cada struct con nombre es un componente de `components.schemas`, y las
 operaciones lo nombran con `$ref`. En el tutorial son `Task`,
-`CreateTaskBody`, `UpdateTaskBody` y `Problem`.
+`CreateTaskBody`, `UpdateTaskBody` y `Problem`. El comentario de documentación encima del tipo
+describe el componente. En un bloque `type (...)` se usa el comentario
+propio de cada tipo. netman recoge los comentarios de los DTO del módulo de
+la aplicación, incluidos los que se importan de otros paquetes. Los DTO de
+otros módulos aportan su esquema sin sus descripciones.
 
 | Tipo | Componente |
 |---|---|
@@ -278,6 +291,7 @@ Así quedan los dos cuerpos del tutorial:
 
     ```json
     {
+      "description": "CreateTaskBody es la tarea nueva.",
       "properties": {
         "priority": {
           "allOf": [{ "anyOf": [{ "const": "" }, { "enum": ["low", "normal", "high"] }] }],
@@ -301,6 +315,7 @@ Así quedan los dos cuerpos del tutorial:
 
     ```json
     {
+      "description": "UpdateTaskBody tiene punteros: un campo que no viene en el JSON queda en\nnil, y la tarea lo conserva. Las reglas valen para lo que apuntan, cuando\nviene.",
       "properties": {
         "done": { "type": ["boolean", "null"] },
         "priority": {
@@ -322,6 +337,7 @@ Así quedan los dos cuerpos del tutorial:
 | [NT009](/netman/referencia/diagnosticos/#nt009) | error | donde va `openapi.json` hay un archivo que netman no generó | muévelo o cámbiale el nombre; si es uno de netman editado, bórralo |
 | [NT103](/netman/referencia/diagnosticos/#nt103) | error | la ruta de `//netman:openapi` choca con una ruta | elige otra ruta para el archivo |
 | [NT107](/netman/referencia/diagnosticos/#nt107) | aviso | dos rutas son la misma operación en OpenAPI | `openapi.json` describe solo la última; si quieres las dos, cambia una de las rutas |
+| [NT108](/netman/referencia/diagnosticos/#nt108) | aviso | dos controllers describen el mismo tag con textos distintos | usa la misma descripción en ambos controllers |
 
 ## Ver también
 
