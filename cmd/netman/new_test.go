@@ -226,7 +226,7 @@ func TestNewPieces(t *testing.T) {
 	}
 }
 
-func TestNewControllerAfterInit(t *testing.T) {
+func TestNewPiecesAfterInit(t *testing.T) {
 	if testing.Short() {
 		t.Skip("initializes and compiles an application")
 	}
@@ -245,17 +245,23 @@ func TestNewControllerAfterInit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, out, msg := netman(dir, "new", "controller", "orders", "Orders"); code != 0 || msg != "" {
-		t.Fatalf("new controller: exit %d\n%s\n%s", code, out, msg)
+	for _, args := range [][]string{
+		{"new", "usecase", "orders", "CreateOrder"},
+		{"new", "repository", "--source", "postgres,http,cache", "orders", "Stock"},
+		{"new", "controller", "orders", "Orders"},
+	} {
+		if code, out, msg := netman(dir, args...); code != 0 || msg != "" {
+			t.Fatalf("%v: exit %d\n%s\n%s", args, code, out, msg)
+		}
 	}
 	after, err := os.ReadFile(yamlPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(after) != string(before) {
-		t.Fatalf("new controller changed newman.yaml:\n%s", after)
+		t.Fatalf("new pieces changed newman.yaml:\n%s", after)
 	}
-	newWrite(t, dir, "route_test.go", newRouteTest)
+	newWrite(t, dir, "cmd/server/route_test.go", newRouteTest)
 	// Runs the new route test and the hello route test written by init.
 	newGo(t, dir, "test", "./...")
 }

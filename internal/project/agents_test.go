@@ -1,14 +1,13 @@
 package project
 
 import (
-	"bytes"
-	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"text/template"
 
 	"github.com/gucodero/netman/gen"
+	"github.com/gucodero/netman/internal/testmod"
 )
 
 // goBlocks returns the code of the ```go blocks of a Markdown text, without
@@ -32,51 +31,39 @@ func goBlocks(md string) []string {
 	return out
 }
 
-// TestAgentsExamples checks that the Go code that AGENTS.md shows generates
-// as it is written: an agent copies it literally. The fixture
-// testdata/agents declares the types that the examples name, and a
-// signature without a body gets one.
+// TestAgentsExamples checks that the complete Go examples can replace
+// their corresponding files in a new application and still generate.
 func TestAgentsExamples(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the generators on the examples")
 	}
-	tmpl, err := template.ParseFS(templates, "template/AGENTS.md.tmpl")
+	dir := t.TempDir()
+	testmod.Prepare(t, dir)
+	if err := Init(t.Context(), Options{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	md, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var md bytes.Buffer
-	if err := tmpl.Execute(&md, struct{ Module, Name string }{"example.com/app", "app"}); err != nil {
-		t.Fatal(err)
+	files := []string{"data/greeting_repository.go", "usecase/greet.go", "api/hello_controller.go"}
+	blocks := goBlocks(string(md))
+	if len(blocks) != len(files) {
+		t.Fatalf("AGENTS.md has %d Go blocks, want %d", len(blocks), len(files))
 	}
-	blocks := goBlocks(md.String())
-	if len(blocks) == 0 {
-		t.Fatal("AGENTS.md has no go block")
+	overlay := make(map[string][]byte)
+	for i, file := range files {
+		overlay[filepath.Join(dir, "internal", "hello", filepath.FromSlash(file))] = []byte(blocks[i])
 	}
-	src := "package users\n\nimport \"context\"\n\n"
-	for _, b := range blocks {
-		b = strings.TrimRight(b, "\n")
-		if !strings.HasSuffix(b, "}") {
-			b += " {\n\tpanic(\"an example\")\n}"
-		}
-		src += b + "\n\n"
-	}
-
-	dir, err := filepath.Abs(filepath.Join("testdata", "agents"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := gen.Run(context.Background(), gen.Config{Dir: dir, Patterns: []string{"./..."}, Overlay: map[string][]byte{
-		filepath.Join(dir, "users", "examples.go"): []byte(src),
-	}})
+	res, err := gen.Run(t.Context(), gen.Config{Dir: dir, Patterns: []string{"./..."}, Overlay: overlay})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(res.Diagnostics) > 0 {
-		t.Fatalf("the examples of AGENTS.md do not generate:\n%s\n\n%s", res.Diagnostics.Format(dir), src)
+		t.Fatalf("the examples of AGENTS.md do not generate:\n%s", res.Diagnostics.Format(dir))
 	}
-	// The directives of the example are read, not skipped.
 	routes := res.Program.Routes
-	if len(routes) != 1 || routes[0].Method != "GET" || routes[0].Pattern != "/users/{id}" || routes[0].Status != 200 || len(routes[0].Guards) != 1 {
+	if len(routes) != 1 || routes[0].Method != "GET" || routes[0].Pattern != "/hello/{name}" || routes[0].Status != 200 {
 		t.Errorf("routes of the examples: %+v", routes)
 	}
 }

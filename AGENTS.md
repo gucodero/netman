@@ -110,10 +110,10 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
   corregir.
 - `TestREADMERules` y `TestREADMEExample` (`internal/project`) atan el
   README a lo que escribe `netman init`: el `newman.yaml` de la sección
-  «newman.yaml» es el del template con las reglas que trae comentadas ya
-  activas, y el primer ejemplo («Cómo se ve») genera con él. Los tipos que el
-  ejemplo nombra y no declara están en `internal/project/testdata/readme`,
-  con una copia de ese `newman.yaml`.
+  «newman.yaml» usa las reglas activas del template con el módulo del
+  ejemplo. El primer ejemplo («Cómo se ve») genera con esas reglas y la
+  regla opcional del guard. Los tipos que el ejemplo nombra y no declara
+  están en `internal/project/testdata/readme`.
 
 ## Cambios que cruzan repositorios
 

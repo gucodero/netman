@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gucodero/netman/gen"
+	"github.com/gucodero/netman/internal/testmod"
 )
 
 // readmeSection returns the text of the README under heading, up to the
@@ -38,36 +39,24 @@ func readmeRules(t *testing.T) string {
 	return rules
 }
 
-// TestREADMERules checks that the newman.yaml of the README is the one that
-// netman init writes with every rule on: init comments out the rules that
-// match no type of the new application, and the README shows them all. A
-// suffix added to one of them goes in the other.
+// TestREADMERules checks that the README shows the active init rules
+// for the documented module.
 func TestREADMERules(t *testing.T) {
-	data, err := templates.ReadFile("template/newman.yaml.tmpl")
+	data, err := renderInit("newman.yaml", "example.com/app")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var written strings.Builder
-	for line := range strings.Lines(string(data)) {
-		indent := line[:len(line)-len(strings.TrimLeft(line, " "))]
-		rest, commented := strings.CutPrefix(line[len(indent):], "# ")
-		switch {
-		case !strings.HasPrefix(line[len(indent):], "#"):
-			written.WriteString(line)
-		case commented && (strings.HasPrefix(rest, "- ") || strings.HasPrefix(rest, "  ")):
-			written.WriteString(indent + rest) // a rule that is commented out
-		}
-	}
-	if got := readmeRules(t); got != written.String() {
-		t.Errorf("the newman.yaml of the README is not the one of netman init; it has:\n%s\nand init writes:\n%s", got, written.String())
+	_, rules, _ := strings.Cut(string(data), "\n") // skip the schema comment
+	if got := readmeRules(t); got != rules {
+		t.Errorf("the newman.yaml of the README is not the one of netman init; it has:\n%s\nand init writes:\n%s", got, rules)
 	}
 }
 
 // TestREADMEExample checks that the first example of the README generates
 // with the newman.yaml of the README: someone who writes an application by
 // hand copies both. The fixture testdata/readme declares the types that the
-// example names, and its newman.yaml is a copy, because newman reads it
-// from the disk.
+// example names. Write the README rules and its optional guard rule to disk
+// for newman.
 func TestREADMEExample(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the generators on the example of the README")
@@ -88,30 +77,31 @@ func TestREADMEExample(t *testing.T) {
 		}
 		return strings.Replace(src, clause, decl+"\n", 1)
 	}
-	users := imports(blocks[0], "users", "context")
+	users := imports(blocks[0], "api", "context", "example.com/app/internal/users/usecase")
 	users = strings.ReplaceAll(users, "{ ... }", "{ panic(\"an example\") }")
 	main := imports(blocks[1], "main", "github.com/gucodero/netman")
 
-	dir, err := filepath.Abs(filepath.Join("testdata", "readme"))
-	if err != nil {
+	dir := t.TempDir()
+	testmod.Prepare(t, dir)
+	if _, err := runGo(t.Context(), dir, "get", "-tool", Tool+"@v0.0.0"); err != nil {
 		t.Fatal(err)
 	}
-	rules, err := os.ReadFile(filepath.Join(dir, "newman.yaml"))
-	if err != nil {
+	if err := os.CopyFS(dir, os.DirFS("testdata/readme")); err != nil {
 		t.Fatal(err)
 	}
-	if want := readmeRules(t); string(rules) != want {
-		t.Fatalf("testdata/readme/newman.yaml is not the newman.yaml of the README; copy it:\n%s", want)
+	rules := readmeRules(t) + "  - structs: \"*Guard\"\n    lifetime: auto\n"
+	if err := os.WriteFile(filepath.Join(dir, "newman.yaml"), []byte(rules), 0o644); err != nil {
+		t.Fatal(err)
 	}
 
 	res, err := gen.Run(context.Background(), gen.Config{Dir: dir, Patterns: []string{"./..."}, Overlay: map[string][]byte{
-		filepath.Join(dir, "main.go"):             []byte(main),
-		filepath.Join(dir, "users", "example.go"): []byte(users),
+		filepath.Join(dir, "cmd", "server", "main.go"):               []byte(main),
+		filepath.Join(dir, "internal", "users", "api", "example.go"): []byte(users),
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The example has no repository and no middleware: newman warns about
+	// The example has no repository or data source: newman warns about
 	// their rules, and nothing else is wrong.
 	for _, d := range res.Diagnostics {
 		if d.Code != "NM603" {

@@ -40,22 +40,36 @@ curl localhost:8080/hello/world
 `netman init [-dir d] [módulo]` escribe una aplicación nueva en el directorio
 actual o, con `-dir`, en otro, que puede no existir:
 
-- `go.mod`, si no hay uno; entonces necesita la ruta del módulo.
-- `main.go`, con `func main() { netman.Run() }` y el `//go:generate`.
-- `newman.yaml`, con la regla de `*Controller` y, comentadas, las de
-  `*Service`, `*Repository`, `*Guard` y `*Middleware`: una regla que no
-  coincide con ningún tipo es un aviso (NM603), así que cada una se descomenta
-  con el primer tipo de su clase.
-- `hello/hello.go`, con un controller y una ruta validada.
-- `main_test.go`, que prueba la ruta con el cliente generado.
-- `AGENTS.md`, con los comandos y las reglas para un agente.
+- `go.mod`, si no hay uno. En ese caso necesita la ruta del módulo.
+- `cmd/server/main.go`, con `func main() { netman.Run() }` y un
+  `//go:generate` que incluye todos los paquetes del módulo. En ese mismo
+  directorio quedan los generados del servidor, `openapi.json` y
+  `main_test.go`, que prueba el saludo con el cliente generado.
+- `internal/hello/`, con los paquetes `domain`, `usecase`, `data`,
+  `data/datasource` y `api`. `GET /hello/{name}` pasa por un caso de uso
+  que lee el saludo de un repositorio con una fuente local. `?shout=true`
+  lo convierte a mayúsculas y `/hello/nobody` devuelve 404.
+- `newman.yaml`, con las cuatro [reglas por capa](#newmanyaml) activas.
+  Cubren también las piezas que agrega [`netman new`](#crear-features-y-piezas-con-netman-new).
+- `.gitattributes`, que marca `*_gen.go`, `*_gen_test.go` y
+  `cmd/server/openapi.json` como `linguist-generated` para que GitHub
+  los colapse en los pull requests.
+- `AGENTS.md`, con el árbol, los comandos y las reglas para un agente.
+
+Desde la raíz, ejecuta `go generate ./...`, `go test ./...`,
+`go vet ./...` y `go tool netman -check ./...`. Para arrancar sin recarga,
+usa `go run ./cmd/server`. Si necesitas declarar `NetmanConfig`, ponlo en
+`cmd/server/config.go`.
 
 Antes de escribirlos agrega netman, newman y tagman a `go.mod`, en las
 versiones con las que se compiló el netman que corre (o en la última publicada,
 si se compiló en su repositorio fuera de un commit etiquetado y sin cambios), y
 declara el generador como herramienta del módulo (la línea `tool` de `go.mod`).
-Al final genera el código y ordena `go.mod`. No escribe nada si alguno de esos
-archivos ya existe.
+Al final genera el código y ordena `go.mod`. Antes de modificar el módulo,
+comprueba todas las rutas que escribe, incluida `.gitattributes`, y rechaza
+colisiones y módulos anidados en esas rutas. También rechaza un `main.go` o
+un `func main()` de un paquete `main` en la raíz, y una entrada que ya
+llame a `netman.Run()` en cualquier paquete del módulo.
 
 Si falla, se puede volver a ejecutar. Un fallo al agregar los módulos (sin red,
 por ejemplo) deja a lo más el `go.mod`, que la siguiente ejecución usa. Uno
@@ -81,12 +95,12 @@ mismo comando.
 ## Cómo se ve
 
 ```go
-package users
+package api
 
 // Módulos desde structs: el sufijo los registra (newman.yaml) y newman infiere
 // su vida: singleton, o uno por petición si dependen de algo por petición.
 type UsersController struct {
-	users *UsersService
+	users *usecase.GetUserUseCase
 }
 
 type GetUserIn struct {
@@ -109,11 +123,15 @@ func (c *UsersController) Create(ctx context.Context, in CreateUserIn) (UserOut,
 ```
 
 ```go
-//go:generate go run github.com/gucodero/netman/cmd/netman ./...
+//go:generate go run github.com/gucodero/netman/cmd/netman ../../...
 package main
 
 func main() { netman.Run() } // corre lo que netman_gen.go registra
 ```
+
+El controller vive en `internal/users/api`, el caso de uso en
+`internal/users/usecase` y el `main` en `cmd/server`. `AdminGuard` requiere
+una regla adicional de newman.
 
 Esa línea corre tagman, newman y el generador de netman, en ese orden. Cada
 herramienta se puede usar sola. netman genera en el paquete `main` que llama a
@@ -136,7 +154,8 @@ módulo que ya tiene código, las mismas piezas se ponen a mano:
 3. En el paquete de `main`, pon la línea `//go:generate` y escribe `main`
    como `func main() { netman.Run() }`, como en el ejemplo de arriba. netman
    genera en ese paquete, el paquete `main` que llama a `netman.Run`, también
-   si corre desde la raíz del módulo con `main` en `cmd/app`.
+   si corre desde la raíz del módulo con `main` en `cmd/server`. Si dejas
+   el `main` en la raíz, usa `./...` en la directiva.
 4. Genera el código y ordena `go.mod`:
 
    ```sh
@@ -152,6 +171,10 @@ módulo que ya tiene código, las mismas piezas se ponen a mano:
 
 `go get` trae netman con el newman y el tagman que requiere, y `go mod tidy`
 los deja como dependencias directas, porque el código generado los importa.
+
+Si reorganizas una aplicación existente, puedes conservar el `main` en la
+raíz y mover una feature a la vez. Ajusta las reglas amplias de newman al
+incorporar reglas por capa para evitar solapamientos.
 
 ## Decisiones
 
@@ -285,35 +308,42 @@ generaría no se reescribe. El ejemplo completo está en [examples/basic](exampl
 
 ### newman.yaml
 
-Controllers, services, repositories, guards y middlewares son
-[módulos de newman desde structs](https://github.com/gucodero/newman#módulos-desde-structs-structs):
-el sufijo del nombre del tipo lo registra, y cada campo es una dependencia,
-salvo los marcados con `newman:"-"`. Las reglas van en `newman.yaml`, que
-newman busca desde el directorio de `main` hacia arriba, hasta la raíz del
-módulo. Estas son las de `netman init`, todas activas: init escribe activa la
-de `*Controller` y comentadas las demás, que se descomentan con el primer tipo
-de cada clase ([Empezar](#empezar-netman-init)).
+Los [módulos de newman desde structs](https://github.com/gucodero/newman#módulos-desde-structs-structs)
+se registran por nombre y paquete. Cada campo es una dependencia, salvo los
+marcados con `newman:"-"`. Newman busca `newman.yaml` desde el directorio
+de `main` hacia arriba, hasta la raíz del módulo. Estas son las reglas que
+escribe `netman init` para el módulo `example.com/app`.
 
 ```yaml
 version: 1
 rules:
   - structs: "*Controller"
+    packages: "example.com/app/internal/*/api"
     lifetime: auto
-  - structs: "*Service"
+  - structs: "*UseCase"
+    packages: "example.com/app/internal/*/usecase"
     lifetime: auto
   - structs: "*Repository"
+    packages: "example.com/app/internal/*/data"
     lifetime: auto
-  - structs: "*Guard"
-    lifetime: auto
-  - structs: "*Middleware"
-    lifetime: auto
+  - structs: "*DataSource"
+    packages: "example.com/app/internal/*/data/datasource"
+    lifetime: singleton
 ```
+
+Si agregas guards o middlewares como módulos, añade una regla cuando tengas
+el primer tipo correspondiente. Por ejemplo, para el `AdminGuard` del
+ejemplo, puedes añadir `structs: "*Guard"` con `lifetime: auto`. Para
+middlewares, usa `structs: "*Middleware"` con `lifetime: singleton`.
 
 Con `lifetime: auto`, un controller es singleton salvo que dependa de algo de
 la petición (un módulo `Scoped`, como uno que lee `*http.Request`): entonces
-newman crea uno por petición. Mientras ningún tipo lleve el sufijo de una
-regla, newman lo avisa (NM603) y genera igual. Si a un tipo le falta su regla,
-quien lo pide no lo encuentra: `no provider for *users.UsersService` (NM401).
+newman crea uno por petición. Si una regla por capa no encuentra ningún tipo
+que coincida con su sufijo y su paquete, newman avisa (NM603) y genera igual.
+Por ejemplo, la regla de `*DataSource` avisa si todavía no hay fuentes en
+`internal/*/data/datasource`. Si falta la regla de `*UseCase` y
+`HelloController` pide un `*usecase.GreetUseCase`, newman informa
+`no provider for *usecase.GreetUseCase` (NM401).
 
 ### Directivas
 

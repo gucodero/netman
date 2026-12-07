@@ -114,21 +114,21 @@ func TestGenerate(t *testing.T) {
 	expect := func(what string, wantCode int, wantReport string, args ...string) string {
 		t.Helper()
 		code, stdout, stderr := netman(dir, args...)
-		if code != wantCode || stderr != wantReport {
+		if code != wantCode || filepath.ToSlash(stderr) != filepath.ToSlash(wantReport) {
 			t.Fatalf("%s: netman %s exited with %d and printed\n%swant %d and\n%s", what, strings.Join(args, " "), code, stderr, wantCode, wantReport)
 		}
 		return stdout
 	}
 
 	// A missing file is written, and nothing else is reported.
-	generated := read("netman_gen.go")
-	if err := os.Remove(path("netman_gen.go")); err != nil {
+	generated := read("cmd/server/netman_gen.go")
+	if err := os.Remove(path("cmd/server/netman_gen.go")); err != nil {
 		t.Fatal(err)
 	}
-	if out := expect("a missing file", 0, "netman: written netman_gen.go\n", "./..."); out != "" {
+	if out := expect("a missing file", 0, "netman: written cmd/server/netman_gen.go\n", "./..."); out != "" {
 		t.Errorf("stdout of a run that writes: %s", out)
 	}
-	if read("netman_gen.go") != generated {
+	if read("cmd/server/netman_gen.go") != generated {
 		t.Error("netman_gen.go is not what netman init generated")
 	}
 	expect("up to date", 0, "", "generate", "-check", "-tags", "one, two", "./...")
@@ -139,20 +139,20 @@ func TestGenerate(t *testing.T) {
 	// application (NT009).
 	const oldSpec = "{\"x-generator\": \"netman\"}\n"
 	header, _, _ := strings.Cut(generated, "\n")
-	spec, client := read("openapi.json"), read("netman_gen_test.go")
-	write("openapi.json", oldSpec)
-	if err := os.Remove(path("netman_gen_test.go")); err != nil {
+	spec, client := read("cmd/server/openapi.json"), read("cmd/server/netman_gen_test.go")
+	write("cmd/server/openapi.json", oldSpec)
+	if err := os.Remove(path("cmd/server/netman_gen_test.go")); err != nil {
 		t.Fatal(err)
 	}
-	write("hello/netman_gen.go", header+"\n\npackage hello\n")
-	stale := "netman: openapi.json is out-of-date; run go generate\n" +
-		"netman: netman_gen_test.go is missing; run go generate\n" +
-		"netman: " + filepath.FromSlash("hello/netman_gen.go") + " is stale; run go generate\n"
+	write("internal/hello/api/netman_gen.go", header+"\n\npackage api\n")
+	stale := "netman: cmd/server/openapi.json is out-of-date; run go generate\n" +
+		"netman: cmd/server/netman_gen_test.go is missing; run go generate\n" +
+		"netman: " + filepath.FromSlash("internal/hello/api/netman_gen.go") + " is stale; run go generate\n"
 	expect("-check", 1, stale, "-check", "./...")
 
 	// -dry-run prints the files and leaves the directory as it is.
 	out := expect("-dry-run", 0, "", "-dry-run", "./...")
-	for _, name := range []string{"netman_gen.go", "openapi.json", "netman_gen_test.go", "netman_scope_gen.go", "newman_gen.go", "hello/tagman_gen.go"} {
+	for _, name := range []string{"cmd/server/netman_gen.go", "cmd/server/openapi.json", "cmd/server/netman_gen_test.go", "cmd/server/netman_scope_gen.go", "cmd/server/newman_gen.go", "internal/hello/api/tagman_gen.go"} {
 		if !strings.Contains(out, "// netman: "+path(name)+"\n\n") {
 			t.Errorf("-dry-run does not print %s", name)
 		}
@@ -160,22 +160,22 @@ func TestGenerate(t *testing.T) {
 	if !strings.Contains(out, generated) || !strings.Contains(out, spec) || !strings.Contains(out, client) {
 		t.Error("-dry-run does not print the sources of netman")
 	}
-	if strings.Contains(out, path("hello/netman_gen.go")) {
+	if strings.Contains(out, path("internal/hello/api/netman_gen.go")) {
 		t.Error("-dry-run prints a file that is not generated")
 	}
-	if read("openapi.json") != oldSpec || exists("netman_gen_test.go") || !exists("hello/netman_gen.go") {
+	if read("cmd/server/openapi.json") != oldSpec || exists("cmd/server/netman_gen_test.go") || !exists("internal/hello/api/netman_gen.go") {
 		t.Error("-dry-run changed the files")
 	}
 	expect("-check after -dry-run", 1, stale, "-check", "./...")
 
 	// Without flags, it writes the two files and removes the third.
-	expect("writing", 0, "netman: written openapi.json\nnetman: written netman_gen_test.go\nnetman: removed "+filepath.FromSlash("hello/netman_gen.go")+"\n", "./...")
-	if read("openapi.json") != spec || read("netman_gen_test.go") != client || exists("hello/netman_gen.go") {
+	expect("writing", 0, "netman: written cmd/server/openapi.json\nnetman: written cmd/server/netman_gen_test.go\nnetman: removed "+filepath.FromSlash("internal/hello/api/netman_gen.go")+"\n", "./...")
+	if read("cmd/server/openapi.json") != spec || read("cmd/server/netman_gen_test.go") != client || exists("internal/hello/api/netman_gen.go") {
 		t.Error("the files are not those of netman init")
 	}
 
 	// And then there is nothing to do: no file is written again.
-	before, err := os.Stat(path("netman_gen.go"))
+	before, err := os.Stat(path("cmd/server/netman_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestGenerate(t *testing.T) {
 		t.Fatalf("a second time: exit %d: %s", code, stderr)
 	}
 	var res jsonOutcome
-	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 7 || len(res.Diagnostics) != 0 {
+	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 10 || len(res.Diagnostics) != 0 {
 		t.Fatalf("%v: %s", err, out)
 	}
 	checkJSONShape(t, out)
@@ -193,21 +193,21 @@ func TestGenerate(t *testing.T) {
 			t.Errorf("%s is %s after generating", f.File, f.Status)
 		}
 	}
-	if after, err := os.Stat(path("netman_gen.go")); err != nil || !after.ModTime().Equal(before.ModTime()) {
+	if after, err := os.Stat(path("cmd/server/netman_gen.go")); err != nil || !after.ModTime().Equal(before.ModTime()) {
 		t.Errorf("netman_gen.go was written again: %v", err)
 	}
 
 	// A generated file that cannot be read stops netman, as it stops
 	// -check: it does not write over what it could not compare.
 	if os.Geteuid() > 0 { // not root, which reads it anyway, nor Windows
-		if err := os.Chmod(path("openapi.json"), 0); err != nil {
+		if err := os.Chmod(path("cmd/server/openapi.json"), 0); err != nil {
 			t.Fatal(err)
 		}
-		expect("a file that cannot be read", 1, "netman: open "+path("openapi.json")+": permission denied\n", "./...")
-		if info, err := os.Stat(path("openapi.json")); err != nil || info.Mode().Perm() != 0 {
+		expect("a file that cannot be read", 1, "netman: open "+path("cmd/server/openapi.json")+": permission denied\n", "./...")
+		if info, err := os.Stat(path("cmd/server/openapi.json")); err != nil || info.Mode().Perm() != 0 {
 			t.Errorf("netman wrote over the file that it could not read: %v", err)
 		}
-		if err := os.Chmod(path("openapi.json"), 0o644); err != nil {
+		if err := os.Chmod(path("cmd/server/openapi.json"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		expect("readable again", 0, "", "-check", "./...")

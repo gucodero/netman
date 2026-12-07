@@ -16,6 +16,8 @@ func TestCallsRun(t *testing.T) {
 		want      bool
 	}{
 		{"import", `import "github.com/gucodero/netman"; func main() { netman.Run() }`, true},
+		{"reference", `import "github.com/gucodero/netman"; var run = netman.Run`, false},
+		{"parenthesized call", `import "github.com/gucodero/netman"; func main() { (netman.Run)() }`, true},
 		{"alias", `import nm "github.com/gucodero/netman"; func main() { nm.Run() }`, true},
 		{"name of the package with an alias", `import nm "github.com/gucodero/netman"; func main() { netman.Run() }`, false},
 		{"blank import", `import _ "github.com/gucodero/netman"; func main() { netman.Run() }`, false},
@@ -30,8 +32,8 @@ func TestCallsRun(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		if got := callsRun(file); got != c.want {
-			t.Errorf("%s: callsRun = %t, want %t", c.name, got, c.want)
+		if got := CallsRun(file); got != c.want {
+			t.Errorf("%s: CallsRun = %t, want %t", c.name, got, c.want)
 		}
 	}
 }

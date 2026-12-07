@@ -45,7 +45,7 @@ func TestInitUndoFailure(t *testing.T) {
 	dir := t.TempDir()
 	testmod.Prepare(t, dir)
 	tidy := errors.New("tidy failed")
-	main := filepath.Join(dir, "main.go")
+	main := filepath.Join(dir, "cmd", "server", "main.go")
 	err := Init(context.Background(), Options{Dir: dir, goCmd: func(ctx context.Context, dir string, args ...string) ([]byte, error) {
 		if !slices.Equal(args, []string{"mod", "tidy"}) {
 			return runGo(ctx, dir, args...)
@@ -70,7 +70,11 @@ func TestInit(t *testing.T) {
 	}
 	dir := t.TempDir()
 	testmod.Prepare(t, dir)
-	files := append(Files(), "netman_gen.go", "netman_gen_test.go", "netman_scope_gen.go", "openapi.json", "newman_gen.go", "hello/newman_structs_gen.go", "hello/tagman_gen.go")
+	files := append(Files(), "cmd/server/netman_gen.go", "cmd/server/netman_gen_test.go",
+		"cmd/server/netman_scope_gen.go", "cmd/server/openapi.json", "cmd/server/newman_gen.go",
+		"internal/hello/api/newman_structs_gen.go", "internal/hello/api/tagman_gen.go",
+		"internal/hello/usecase/newman_structs_gen.go", "internal/hello/data/newman_structs_gen.go",
+		"internal/hello/data/datasource/newman_structs_gen.go")
 
 	// An Init that fails at its last step takes back what it wrote, and
 	// nothing else, so that it can run again.
@@ -87,7 +91,7 @@ func TestInit(t *testing.T) {
 	if !errors.Is(err, tidy) || !strings.Contains(err.Error(), "run it again") {
 		t.Fatalf("Init with a go mod tidy that fails: %v", err)
 	}
-	for _, f := range append(files, "hello") {
+	for _, f := range append(files, "internal/hello", "cmd/server") {
 		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
 			t.Errorf("%s is left after an Init that failed", f)
 		}
@@ -107,17 +111,23 @@ func TestInit(t *testing.T) {
 			t.Errorf("missing %s: %v", f, err)
 		}
 	}
+	attrs, err := os.ReadFile(filepath.Join(dir, ".gitattributes"))
+	const wantAttrs = "*_gen.go linguist-generated\n*_gen_test.go linguist-generated\ncmd/server/openapi.json linguist-generated\n"
+	if err != nil || string(attrs) != wantAttrs {
+		t.Fatalf(".gitattributes: %q, %v", attrs, err)
+	}
 	// What the README and AGENTS.md say to run next: the generator through
 	// `go run`, which needs in go.sum the modules that only it imports.
 	for _, args := range [][]string{
 		{"generate", "./..."},
-		{"run", Tool, "-check", "./..."},
+		{"tool", "netman", "-check", "./..."},
+		{"vet", "./..."},
 		{"mod", "tidy", "-diff"},
 		{"test", "./..."},
 	} {
 		cmd := exec.Command("go", args...)
 		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 && (args[0] == "generate" || args[0] == "tool") {
 			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
@@ -138,34 +148,10 @@ func TestInit(t *testing.T) {
 	if diags := generate(); len(diags) > 0 {
 		t.Errorf("the new application generates with diagnostics:\n%s", diags.Format(dir))
 	}
-	// The rules that newman.yaml has commented out are rules: uncommented,
-	// each one warns only because the application has no type for it yet.
-	yaml, err := os.ReadFile(filepath.Join(dir, "newman.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	all := strings.NewReplacer("  # - structs:", "  - structs:", "  #   lifetime:", "    lifetime:").Replace(string(yaml))
-	if err := os.WriteFile(filepath.Join(dir, "newman.yaml"), []byte(all), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	diags := generate()
-	var rules []string
-	for _, d := range diags {
-		if d.Code != "NM603" || d.IsError() {
-			t.Fatalf("with every rule of newman.yaml:\n%s", diags.Format(dir))
-		}
-		rules = append(rules, d.Message[strings.Index(d.Message, `"`):strings.LastIndex(d.Message, `"`)+1])
-	}
-	if want := []string{`"*Service"`, `"*Repository"`, `"*Guard"`, `"*Middleware"`}; !slices.Equal(rules, want) {
-		t.Errorf("the rules commented out in newman.yaml are %s, want %s", rules, want)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "newman.yaml"), yaml, 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	// A second time, it writes nothing.
 	err = Init(context.Background(), Options{Dir: dir})
-	if err == nil || !strings.Contains(err.Error(), "already has AGENTS.md, hello/hello.go, main.go") {
+	if err == nil || !strings.Contains(err.Error(), "already has .gitattributes, AGENTS.md, cmd/server/main.go") {
 		t.Errorf("second init: %v", err)
 	}
 
@@ -186,7 +172,7 @@ func TestInit(t *testing.T) {
 	// keeps netman_scope_gen.go, without NewmanScope. go generate reads the
 	// files of the package after main.go, where it runs netman, and stops
 	// on one that netman removed.
-	mainSrc, err := os.ReadFile(path("main.go"))
+	mainSrc, err := os.ReadFile(path("cmd/server/main.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,35 +184,35 @@ func TestInit(t *testing.T) {
 )
 
 func NewmanScope(ctx context.Context, r *http.Request) {}`, 1)
-	if err := os.WriteFile(path("main.go"), []byte(withScope), 0o644); err != nil {
+	if err := os.WriteFile(path("cmd/server/main.go"), []byte(withScope), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out := goCmd(dir, "generate", "./..."); !strings.Contains(out, "(NT010)") {
 		t.Errorf("go generate with the NewmanScope of the application:\n%s", out)
 	}
-	if _, err := os.Stat(path("netman_scope_gen.go")); err != nil {
+	if _, err := os.Stat(path("cmd/server/netman_scope_gen.go")); err != nil {
 		t.Errorf("netman_scope_gen.go: %v", err)
 	}
 	goCmd(dir, "build", "./...")
-	if err := os.WriteFile(path("main.go"), mainSrc, 0o644); err != nil {
+	if err := os.WriteFile(path("cmd/server/main.go"), mainSrc, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	// main moves to cmd/app, and netman runs from the root: it removes
-	// what it and newman generated in the root, which would be a package
+	// what it and newman generated in cmd/server, which would be a package
 	// main without func main.
 	if err := os.MkdirAll(path("cmd/app"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"main.go", "main_test.go"} {
-		if err := os.Rename(path(f), path("cmd/app/"+f)); err != nil {
+		if err := os.Rename(path("cmd/server/"+f), path("cmd/app/"+f)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	goCmd(dir, "run", Tool, "./...")
 	for _, f := range []string{"netman_gen.go", "netman_gen_test.go", "netman_scope_gen.go", "openapi.json", "newman_gen.go"} {
-		if _, err := os.Stat(path(f)); err == nil {
-			t.Errorf("%s is left in the root after main moved to cmd/app", f)
+		if _, err := os.Stat(path("cmd/server/" + f)); err == nil {
+			t.Errorf("%s is left in cmd/server after main moved to cmd/app", f)
 		}
 		if _, err := os.Stat(path("cmd/app/" + f)); err != nil {
 			t.Errorf("cmd/app/%s: %v", f, err)
@@ -234,6 +220,68 @@ func NewmanScope(ctx context.Context, r *http.Request) {}`, 1)
 	}
 	goCmd(dir, "build", "./...")
 	goCmd(dir, "run", Tool, "-check", "./...")
+}
+
+func TestInitRejectsExistingFilesAndEntries(t *testing.T) {
+	for _, c := range []struct {
+		file, src, want string
+	}{
+		{".gitattributes", "*.txt linguist-generated\n", "already has .gitattributes"},
+		{"cmd", "a regular file\n", "cmd has an unexpected file type"},
+		{"cmd/server/go.mod", "module example.com/server\n", "cmd/server is a nested module"},
+		{"internal/hello/data/go.mod", "module example.com/data\n", "internal/hello/data is a nested module"},
+		{"server.go", "package main\nfunc main() {}\n", "already declares main in server.go"},
+		{"cmd/other/server.go", "package main\nimport nm \"github.com/gucodero/netman\"\nfunc main() { nm.Run() }\n", "already calls netman.Run in cmd/other/server.go"},
+		{"internal/other/server.go", "package other\nimport \"github.com/gucodero/netman\"\nfunc Serve() { netman.Run() }\n", "already calls netman.Run in internal/other/server.go"},
+	} {
+		t.Run(c.file, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, filepath.FromSlash(c.file))
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(c.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := Init(t.Context(), Options{
+				Dir: dir, Module: "example.com/app",
+				goCmd: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+					t.Fatalf("init called go %v before rejecting %s", args, c.file)
+					return nil, nil
+				},
+			})
+			if err == nil || !strings.Contains(err.Error(), filepath.FromSlash(c.want)) {
+				t.Fatalf("init with %s: %v", c.file, err)
+			}
+			if got, err := os.ReadFile(file); err != nil || string(got) != c.src {
+				t.Fatalf("init changed %s: %q, %v", c.file, got, err)
+			}
+		})
+	}
+}
+
+func TestInitAllowsRunReference(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "package main\nimport \"github.com/gucodero/netman\"\nvar run = netman.Run\n"
+	if err := os.WriteFile(filepath.Join(dir, "other", "app.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reachedModuleSetup := errors.New("reached module setup")
+	err := Init(t.Context(), Options{
+		Dir: dir, Module: "example.com/app",
+		goCmd: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if !slices.Equal(args, []string{"env", "GOMOD"}) {
+				t.Fatalf("unexpected go command: %v", args)
+			}
+			return nil, reachedModuleSetup
+		},
+	})
+	if !errors.Is(err, reachedModuleSetup) {
+		t.Fatalf("init with a reference to netman.Run: %v", err)
+	}
 }
 
 func TestInitModule(t *testing.T) {

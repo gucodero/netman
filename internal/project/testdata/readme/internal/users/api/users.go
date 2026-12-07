@@ -1,13 +1,11 @@
-// Package users declares what the first example of the README names and
+// Package api declares what the first example of the README names and
 // does not declare. TestREADMEExample adds the example to this package.
-package users
+package api
 
 import (
 	"context"
 	"net/http"
 )
-
-type UsersService struct{}
 
 type CreateUserBody struct {
 	Name string `json:"name" validate:"required"`

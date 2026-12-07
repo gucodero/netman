@@ -86,7 +86,7 @@ func Select(fset *token.FileSet, roots []*packages.Package, read func(string) []
 					scopes = append(scopes, scope{p, fset.Position(fd.Name.Pos())})
 				}
 			}
-			if p.Name == "main" && callsRun(file) {
+			if p.Name == "main" && CallsRun(file) {
 				calls = true
 			}
 		}
@@ -159,10 +159,10 @@ func reportAppScope(l *diag.List, pos token.Position, pkg string) {
 	l.Report(diag.AppScope, pos, "NewmanScope is declared by netman, in netman_scope_gen.go; delete this one").Details = details
 }
 
-// callsRun reports whether file names Run of the runtime of netman, by the
-// name with which it imports the runtime: a selector on that name, when the
+// CallsRun reports whether file calls Run of the runtime of netman, by the
+// name with which it imports the runtime: a call on that selector, when the
 // file does not declare it. A blank or dot import does not count.
-func callsRun(file *ast.File) bool {
+func CallsRun(file *ast.File) bool {
 	names := make(map[string]bool)
 	for _, imp := range file.Imports {
 		if path, err := strconv.Unquote(imp.Path.Value); err != nil || path != runtimePath {
@@ -177,7 +177,11 @@ func callsRun(file *ast.File) bool {
 	}
 	found := false
 	ast.Inspect(file, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return !found
+		}
+		if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" {
 			if x, ok := sel.X.(*ast.Ident); ok && x.Obj == nil && names[x.Name] {
 				found = true
 			}

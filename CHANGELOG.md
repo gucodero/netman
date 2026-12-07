@@ -29,6 +29,11 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ### Cambiado
 
+- `netman init` crea el servidor en `cmd/server` y el saludo en
+  `internal/hello`, con las reglas por capa de newman activas para
+  reutilizarlas con `netman new`. Marca los generados como
+  `linguist-generated` para que GitHub los colapse en los pull requests.
+
 - **Incompatible:** netman requiere newman v0.9.0, que sube con él (v0.8.0
   trae el cambio incompatible; v0.9.0 agrega lo que usa `netman new`). Si dos
   módulos tienen el mismo nombre base y están en capas de
@@ -38,6 +43,12 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
   colisión, o fuera de esas capas, los nombres no cambian. Al actualizar,
   vuelve a generar con `go generate ./...` y corrige las llamadas que el
   compilador marque.
+
+### Arreglado
+
+- `netman init` detecta destinos bloqueados y módulos anidados antes de
+  modificar `go.mod`. Las referencias a `netman.Run` son válidas, y para
+  identificar la entrada se exige una llamada.
 
 ## [0.5.0] - 2026-12-06
 
