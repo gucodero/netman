@@ -3,7 +3,7 @@ module github.com/gucodero/netman
 go 1.26.0
 
 require (
-	github.com/gucodero/newman v0.7.0
+	github.com/gucodero/newman v0.8.0
 	github.com/gucodero/tagman v0.3.0
 	golang.org/x/tools v0.53.0
 )
