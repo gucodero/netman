@@ -113,7 +113,7 @@ func testStandalone(t *testing.T, service string, start func(http.Handler) http.
 		return h
 	}
 	var current atomic.Pointer[http.Handler]
-	var unreachable, removeBeforeDispatch atomic.Bool
+	var unreachable, refuseAPI, removeBeforeDispatch atomic.Bool
 	setA := func(h http.Handler) { current.Store(&h) }
 	setA(buildA("write", false, pinned))
 	transport := start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +123,9 @@ func testStandalone(t *testing.T, service string, start func(http.Handler) http.
 		if unreachable.Load() && r.URL.Path == "/mcp" {
 			<-r.Context().Done()
 			return nil, r.Context().Err()
+		}
+		if r.URL.Path != "/mcp" && refuseAPI.Load() {
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 		}
 		if r.URL.Path != "/mcp" && removeBeforeDispatch.Swap(false) {
 			setA(buildA("write_current", true, pinned))
@@ -203,7 +206,14 @@ func testStandalone(t *testing.T, service string, start func(http.Handler) http.
 	if failure.Message != "guard denied" || failure.Recovery == nil || failure.Recovery.RetryAfter != float64(7) {
 		t.Fatalf("incorrect API Problem translation: %+v", failure)
 	}
-	toolFailure(t, call(t, connectHTTP(t, h, "mcp-only"), "write_current", args), "access_denied")
+	denial := denied(t, bob, "write_current", args)
+	missingCredential := denied(t, connectHTTP(t, h, "mcp-only"), "write_current", args)
+	refuseAPI.Store(true)
+	refused := denied(t, alice, "write_current", args)
+	refuseAPI.Store(false)
+	if missingCredential != denial || refused != denial {
+		t.Fatalf("direct denial = %q, missing credential = %q, dial failure = %q", denial, missingCredential, refused)
+	}
 	oauth := oauthConfig(t, pinned, second)
 	oauth.Remote = remote
 	hOAuth, err := oauth.Compose(nil)

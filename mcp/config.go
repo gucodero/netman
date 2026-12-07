@@ -22,6 +22,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -35,6 +36,7 @@ type Principal struct{ Actor, Tenant string }
 type Operation struct {
 	Kind             string // "route", "tool", "prompt", "resource" or "resource_template"
 	ID, Name, Target string
+	Service          string // configured service for a gateway route
 	Action           string // "list" or "call"
 	Arguments        json.RawMessage
 }
@@ -142,6 +144,7 @@ type Config struct {
 	Limits          Limits
 	MapProblem      ProblemMapper
 	Telemetry       func(Event)
+	gateway         []GatewayService
 	routes          []Route
 	tools           []Tool
 	prompts         []prompt
@@ -233,6 +236,9 @@ func (c *Config) Remove(pattern string) error {
 func (c *Config) AddTool(t Tool) error {
 	if !toolName.MatchString(t.Name) || t.Handler == nil || t.Authorize == nil {
 		return fmt.Errorf("netman/mcp: composed tool %q requires a valid name, handler and authorizer", t.Name)
+	}
+	if c.gateway != nil && strings.Contains(t.Name, ".") {
+		return fmt.Errorf("netman/mcp: gateway composed tool %q must have a name without dots", t.Name)
 	}
 	for _, other := range c.tools {
 		if other.Name == t.Name {

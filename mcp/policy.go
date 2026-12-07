@@ -65,7 +65,7 @@ func decodePolicy(data []byte, dest any) error {
 }
 
 func (s *server) servePolicy(w http.ResponseWriter, r *http.Request) {
-	if s.remote != nil {
+	if s.gateway || len(s.remotes) != 0 {
 		http.NotFound(w, r)
 		return
 	}

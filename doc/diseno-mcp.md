@@ -481,9 +481,14 @@ se configuran por servicio, fuera de los argumentos. En B, la URL base
 de la API y la del montaje MCP comparten origen (esquema, host y puerto).
 Ambas usan HTTPS salvo en loopback (`localhost`, `127.0.0.0/8` y `::1`).
 
-En C, previsto para el PR siguiente, cada entrada del gateway fija su
-contrato. Podrá usar una copia local o un artefacto con digest e importar
-OpenAPI con opt-in por operación y bindings compatibles.
+En C, `netman mcp gateway init <dir>` crea un módulo independiente.
+Cada entrada en `gateway.yaml` fija una copia local del manifiesto.
+`netman mcp gateway generate [-check]` compila los descriptores y guarda
+los SHA-256 de la configuración y de cada manifiesto en la salida.
+El comando funciona sin red. `url` fija la base de la API y admite una
+referencia completa a una variable de entorno que se resuelve al arrancar.
+La política se consulta en `/mcp` bajo esa base por defecto y su path
+se puede ajustar en el hook de configuración.
 
 ```yaml
 services:
@@ -499,8 +504,14 @@ exportables, con sus esquemas, anotaciones y bindings. Las funciones
 Go, scopes, compuestas, prompts y recursos locales se implementan
 en el proceso que los sirve. Si se quiere compartir una compuesta
 del servicio, puede ofrecerse como ruta HTTP marcada y protegida.
-El gateway puede declarar en `tools.go` su propia compuesta que
-orqueste varios servicios con autorización y plazos por salto.
+El gateway puede declarar en `tools.go` su propia compuesta mediante
+`AddTool`. El handler usa `mcp.CallGatewayRoute` con el nombre del servicio,
+el ID y un plazo por salto. Cada salto usa el mismo despacho con política
+vigente, autorización del gateway y delegación. Un fallo de disponibilidad
+previo al envío se informa como `route_unavailable` en una compuesta. En
+una llamada directa de B o C recibe la misma respuesta que una ruta
+denegada. Cuando el transporte pudo haber enviado la petición, se
+conserva el tratamiento de los errores de despacho.
 
 La unidad de identidad que cruza el manifiesto, la política vigente y
 el gateway es `routeId`, con alcance de servicio. Es inmutable para
@@ -511,8 +522,9 @@ handler. Un ID explícito admite de 1 a 128 caracteres ASCII entre letras,
 dígitos, punto, guion y guion bajo. El generador rechaza IDs repetidos
 entre rutas exportadas. En C, los patrones `include` y `exclude`
 operan sobre ese ID dentro del servicio, con precedencia de `exclude`.
-El nombre que invoca el cliente MCP es el nombre vigente de la
-herramienta, con el prefijo del gateway cuando corresponda.
+En C, cada servicio requiere un prefijo único con la gramática
+`[a-z0-9_-]+`. El nombre público usa `<prefix>.<nombre vigente>` y
+el nombre vigente debe cumplir la gramática de A sin puntos.
 
 Todo cambio del contrato de una operación exige volver a fijar el
 manifiesto. La confirmación compara el hash de método, patrón, bindings,
@@ -521,8 +533,8 @@ deja la operación fuera del listado y bloquea el despacho. Por
 `routeId`, el servicio aporta el nombre, descripción y anotaciones
 efectivos de su registro, incluidas las sobrescrituras aplicadas por
 `NetmanMCP`. B y C usan esos metadatos para listar y resolver la llamada.
-Un renombre retira el nombre anterior. El prefijo se aplica después del
-renombre y una colisión impide exponer las herramientas afectadas.
+Un renombre retira el nombre anterior. El prefijo se aplica al nombre
+vigente de cada servicio.
 
 En cada listado y cada llamada, la vista efectiva es la intersección
 de operaciones del contrato fijado, exposición vigente del servicio y,
@@ -539,7 +551,8 @@ que el router seleccione su patrón. Una baja que ya esté aplicada en
 el receptor bloquea el despacho. Los guards son la barrera final para
 la autorización al ejecutar.
 
-Una importación OpenAPI usa un ID explícito por operación y requiere
+La importación OpenAPI queda para el PR 4. El diseño usa un ID explícito
+por operación y requiere
 una política vigente equivalente, aportada por el operador responsable
 del servicio cuando éste carezca de `NetmanMCP`. Esa política aporta
 altas y bajas, metadatos efectivos y decisiones por actor y tenant.
@@ -569,14 +582,18 @@ El nombre y la descripción se omiten cuando están vacíos.
 `allowed` depende de `Authorize`. Para `call` exige además el nombre
 actual y que coincidan los selectores de tenant configurados en A.
 
-B comprueba el principal devuelto, la versión, el estado HTTP y cada
+B y C comprueban el principal devuelto, la versión, el estado HTTP y cada
 confirmación. Un ID ausente, una respuesta inválida, un fallo o un plazo
 vencido dejan las rutas afectadas fuera. La respuesta usa
 `Cache-Control: private, no-store`. B vuelve a consultar para cada
 listado, página y llamada. El plazo de política se limita a la mitad del
 tiempo restante de la operación. Solo conserva durante 250 ms fallos de
 transporte o respuestas 503 por credencial de política. Ninguna
-confirmación positiva sobrevive a la petición en curso.
+confirmación positiva sobrevive a la petición en curso. C consulta en paralelo
+a los servicios para listar. Para una llamada, separa el nombre por el
+primer punto, resuelve solo en el servicio dueño del prefijo y le envía
+los argumentos con el nombre vigente para confirmar el despacho. Cada servicio tiene su propio plazo y
+registro de fallos. Las rutas de los demás siguen disponibles.
 
 ### Delegación
 
@@ -590,7 +607,10 @@ intercambio de tokens con su proveedor. Si no obtiene una credencial,
 la consulta o el despacho se deniegan. Un bearer OAuth recibido en B
 exige una credencial distinta para la API aunque el verificador de
 audiencia acepte varios recursos. El cliente HTTP no sigue redirecciones
-ni usa un almacén de cookies.
+ni usa un almacén de cookies. En C, cada servicio configura sus propios
+adaptadores y el destino incluye `Service`, además de `Kind` y `URL`.
+El bearer OAuth del gateway requiere una credencial delegada distinta
+tanto para la política como para la API.
 
 El servicio de política verifica la identidad de su propio receptor y B
 comprueba que coincida con el actor y tenant entrantes. La API verifica
@@ -662,7 +682,7 @@ severidad acordado siguen en v0.7.0 según
 |---|---|---|
 | 1. Comentarios y esquemas | v0.7.0 | OpenAPI mejora por sí solo. Goldens de handler, controller, campos, tipos importados del mismo módulo y ausencia de descripción en tipos de otros módulos o sin comentario. Probar campos embebidos y nombres JSON. Mantener el retiro de `serve()` como cambio independiente dentro de la versión |
 | 2. MCP embebido | v0.8.0 | Opt-in, manifiesto, extensión, ejemplos y guía. Con cliente del SDK, dos actores ven conjuntos distintos y paginación coherente. Probar llamada directa a herramienta oculta, revocación entre listado y llamada, acceso a otro tenant y denegación de recursos, prompts y compuestas. Las denegaciones no llegan al caso de uso. Verificar reenvío de `Authorization`, guards, middlewares, Problem y `Retry-After`, límites y esquemas con 204, arrays y JSON incompatible. Probar un error con datos de recuperación usando un cliente que conozca el esquema de éxito. Comprobar límite HTTP, origen, versión, cancelación y separación de los dos recorridos. Probar argumentos ausentes y ceros explícitos, diagnóstico de cookies, regeneración, retirada de generados, rechazo de JSON ajeno, `-check`, aplicación sin MCP y preservación de la extensión |
-| 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y servicio OpenAPI con opt-in y política vigente. Incluir prueba de integración en loopback |
+| 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y una prueba de integración en loopback. La importación OpenAPI con opt-in y política vigente queda para el PR 4 |
 | 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings y proyectos sin capas |
 | 5. MCP de desarrollo | v0.11.0 | Cliente sobre stdio, búsqueda local, consultas y comandos reutilizados. Probar salida estándar limpia, borrador de `new` sin escrituras, escritura explícita, colisiones y confinamiento al módulo |
 
