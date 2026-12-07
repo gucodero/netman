@@ -60,6 +60,13 @@ func composeNetmanMCP(api netmanHTTP.Handler) (netmanHTTP.Handler, error) {
 		fmt.Fprintf(&src, "%s, err := newmanInstance.%s()\nif err != nil { return nil, err }\n", name, param.Method)
 		args = append(args, name)
 	}
-	fmt.Fprintf(&src, "if err := NetmanMCP(%s); err != nil { return nil, err }\nreturn cfg.Compose(api)\n}\n", strings.Join(args, ", "))
+	fmt.Fprintf(&src, "if err := NetmanMCP(%s); err != nil { return nil, err }\nreturn cfg.ComposeWithRoutes(api", strings.Join(args, ", "))
+	for _, route := range prog.Routes {
+		fmt.Fprintf(&src, ", %q", route.Pattern)
+	}
+	if prog.API.OpenAPI != "" {
+		fmt.Fprintf(&src, ", %q", prog.API.OpenAPI)
+	}
+	src.WriteString(")\n}\n")
 	return format.Source(src.Bytes())
 }

@@ -6,9 +6,12 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -24,18 +27,39 @@ func (s *server) httpHandler() http.Handler {
 			s.observe(Event{Stage: "decoded", RequestID: requestIdentity(ctx).requestID, Method: methodLabel(summary.Method)})
 		},
 	})
-	protected := http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var authenticated http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := requestIdentity(r.Context())
-		auth := r.Header.Values("Authorization")
-		if len(auth) > 1 {
-			http.Error(w, "ambiguous authorization", http.StatusBadRequest)
-			return
+		var p Principal
+		var credential string
+		var incomingToken string
+		if s.oauth != nil {
+			p = auth.TokenInfoFromContext(r.Context()).Extra["principal"].(Principal)
+			if s.cfg.Authenticate != nil {
+				incomingToken = strings.Fields(r.Header.Get("Authorization"))[1]
+				id.principal = p
+				r = r.WithContext(context.WithValue(r.Context(), identityKey{}, id))
+			}
 		}
-		p, credential, err := s.cfg.Authenticate(r)
-		if err != nil || p.Actor == "" {
-			w.Header().Set("WWW-Authenticate", s.cfg.Challenge)
-			http.Error(w, "authentication required", http.StatusUnauthorized)
-			return
+		if hook := s.cfg.Authenticate; hook != nil {
+			hookPrincipal, forwarded, err := hook(r)
+			switch {
+			case s.oauth != nil && (err != nil || hookPrincipal != p):
+				http.Error(w, "access denied", http.StatusForbidden)
+				return
+			case s.oauth == nil && (err != nil || hookPrincipal.Actor == ""):
+				w.Header().Set("WWW-Authenticate", s.cfg.Challenge)
+				http.Error(w, "authentication required", http.StatusUnauthorized)
+				return
+			}
+			if s.oauth != nil {
+				fields := strings.Fields(forwarded)
+				if len(fields) == 2 && strings.EqualFold(fields[0], "Bearer") && fields[1] == incomingToken {
+					slog.ErrorContext(r.Context(), "netman/mcp: authenticate returned the incoming oauth bearer token for the api", "request_id", id.requestID)
+					http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+					return
+				}
+			}
+			p, credential = hookPrincipal, forwarded
 		}
 		id.principal, id.authorization = p, credential
 		r = r.WithContext(context.WithValue(r.Context(), identityKey{}, id))
@@ -45,8 +69,28 @@ func (s *server) httpHandler() http.Handler {
 			}
 		}
 		transport.ServeHTTP(w, r)
+	})
+	if s.oauth != nil {
+		authenticated = s.oauth.requireBearer(authenticated)
+	}
+	protected := http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.oauth != nil {
+			if malformedBearer(r.Header.Values("Authorization")) {
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_request", resource_metadata="`+s.oauth.metadataURL.String()+`"`)
+				http.Error(w, "invalid authorization", http.StatusBadRequest)
+				return
+			}
+		} else if len(r.Header.Values("Authorization")) > 1 {
+			http.Error(w, "ambiguous authorization", http.StatusBadRequest)
+			return
+		}
+		authenticated.ServeHTTP(w, r)
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.oauth != nil && (r.URL.Path == resourceMetadataPath || r.URL.Path == s.oauth.metadataURL.Path) {
+			s.oauth.metadata.ServeHTTP(w, r)
+			return
+		}
 		if r.URL.Path != s.cfg.Path {
 			if s.api == nil {
 				http.NotFound(w, r)

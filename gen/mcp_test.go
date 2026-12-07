@@ -77,6 +77,22 @@ func TestMCPGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// OAuth metadata conflicts must be checked against HTTP-only routes too.
+	withMetadata := bytes.Replace(src, []byte("//netman:mcp /mcp\n"),
+		[]byte("//netman:openapi /spec\n//netman:mcp /mcp\n"), 1)
+	withMetadata = append(withMetadata, []byte(`
+//netman:delete /.well-known/oauth-protected-resource
+func (*OrdersController) Metadata(_ context.Context, _ struct{}) (OrderOut, error) {
+	return OrderOut{}, nil
+}
+`)...)
+	cfg.Overlay = map[string][]byte{mainFile: withMetadata}
+	generated := string(file(t, run(), analysis.MCPFilename).Source)
+	_, composition, found := strings.Cut(generated, "return cfg.ComposeWithRoutes(api,")
+	if !found || !strings.Contains(composition, `"/.well-known/oauth-protected-resource"`) ||
+		!strings.Contains(composition, `"/spec"`) {
+		t.Fatalf("compose does not check all HTTP routes:\n%s", generated)
+	}
 	// Keep the named selection without a transport.
 	src = bytes.ReplaceAll(src, []byte("//netman:mcp /mcp\n"), nil)
 	cfg.Overlay = map[string][]byte{mainFile: src}

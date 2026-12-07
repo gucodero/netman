@@ -337,7 +337,8 @@ excluye un método. Documenta el handler con un comentario de Go.
 En el paquete de salida crea `mcp.go` con
 `func NetmanMCP(m *mcp.Config, deps...) error`, donde `mcp` importa
 `github.com/gucodero/netman/mcp`. Las dependencias son singletons de
-newman. Configura `Authenticate` y `Authorize`. El autenticador devuelve
+newman. Configura `Authorize` y elige `Authenticate`, `OAuth` o ambos.
+El autenticador devuelve
 actor, tenant y el valor verificado de `Authorization` que reciben los
 guards. Registra las cabeceras reservadas y los campos que puedan elegir un
 tenant con `ReservedHeaders` y `SetTenantSelectors`. Los guards comprueban
@@ -345,6 +346,20 @@ el acceso al recurso. Un error del hook o del registro impide arrancar.
 Después de crear `mcp.go`, ejecuta `go mod tidy` en la raíz de la
 aplicación y luego `go generate ./...`. El servidor anuncia la versión
 de netman que lleva enlazada en `serverInfo.version`.
+
+Con `m.OAuth`, el montaje publica metadatos de recurso protegido
+y verifica la audiencia, expiración y scopes del token antes del transporte.
+Si `Authenticate` devuelve una credencial para los guards después de verificar
+el mismo actor y tenant, debe estar destinada a la API. Reutilizar el bearer
+de MCP devuelve 500 y deja un error en el log. Una cabecera Bearer
+malformada o una cabecera `Authorization` repetida devuelve 400 con
+`invalid_request`.
+
+OAuth reserva para todos los métodos `/.well-known/oauth-protected-resource`
+y la variante que añade el path de la URL pública de MCP. Un patrón de la
+API que alcance alguno de esos paths impide el arranque. Al componer un
+`http.Handler` propio, reserva ambos paths y usa `ComposeWithRoutes` si
+puedes aportar todos los patrones de ruta.
 
 El [ejemplo orders](examples/orders) añade una herramienta compuesta y
 prueba el transporte con el cliente del SDK. El adaptador despacha las

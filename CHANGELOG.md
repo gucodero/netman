@@ -9,6 +9,15 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- OAuth opcional para el MCP embebido, con descubrimiento de recurso
+  protegido, desafíos Bearer y verificación de audiencia, expiración y
+  scopes. La aplicación verifica los tokens y puede suministrar una credencial
+  separada para los guards de la API. El montaje rechaza el reenvío del bearer
+  de MCP, las rutas HTTP que coinciden con los paths de metadatos y las
+  cabeceras Bearer malformadas o `Authorization` repetidas.
+
 ## [0.8.0] - 2026-12-07
 
 ### Agregado

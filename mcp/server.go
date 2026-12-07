@@ -24,6 +24,7 @@ import (
 
 type server struct {
 	cfg          Config
+	oauth        *oauthMount
 	api          http.Handler
 	protocol     *sdk.Server
 	slots        chan struct{}
@@ -71,9 +72,28 @@ func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 // suitable for netman.App.Compose. api must already be wrapped by
 // netman.Handler around the application's ServeMux.
 func (c *Config) Compose(api http.Handler) (http.Handler, error) {
+	return c.ComposeWithRoutes(api)
+}
+
+// ComposeWithRoutes also checks the API's HTTP path patterns against the
+// reserved OAuth metadata paths. Pass every ServeMux path pattern, without
+// its method or host, including routes that are not exposed as MCP tools.
+func (c *Config) ComposeWithRoutes(api http.Handler, patterns ...string) (http.Handler, error) {
 	s, err := c.build(api)
 	if err != nil {
 		return nil, err
+	}
+	if s.oauth != nil {
+		for _, pattern := range patterns {
+			if err := s.oauth.checkAPIPattern(pattern); err != nil {
+				return nil, err
+			}
+		}
+		for _, route := range s.cfg.routes {
+			if err := s.oauth.checkAPIPattern(route.Pattern); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return s.httpHandler(), nil
 }
@@ -87,8 +107,15 @@ func (c *Config) build(api http.Handler) (*server, error) {
 		strings.ContainsAny(mount, "{}# \t\r\n") {
 		return nil, fmt.Errorf("netman/mcp: invalid mount path %q", mount)
 	}
-	if cfg.Authenticate == nil || cfg.Authorize == nil {
+	if (cfg.Authenticate == nil && cfg.OAuth == nil) || cfg.Authorize == nil {
 		return nil, errors.New("netman/mcp: authenticate and authorize policies are required")
+	}
+	var oauth *oauthMount
+	if cfg.OAuth != nil {
+		oauth, err = buildOAuth(*cfg.OAuth, mount)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if cfg.Challenge == "" {
 		cfg.Challenge = "Bearer"
@@ -112,7 +139,7 @@ func (c *Config) build(api http.Handler) (*server, error) {
 		return nil, errors.New("netman/mcp: routes require a wrapped API handler")
 	}
 	s := &server{
-		cfg: cfg, api: api, slots: make(chan struct{}, cfg.Limits.MaxConcurrent),
+		cfg: cfg, oauth: oauth, api: api, slots: make(chan struct{}, cfg.Limits.MaxConcurrent),
 		cursorKey: make([]byte, 32), tools: make(map[string]registeredTool),
 		prompts: make(map[string]*sdk.Prompt), resources: make(map[string]*sdk.Resource),
 		templates: make(map[string]registeredTemplate), wireOverhead: wireOverhead,
