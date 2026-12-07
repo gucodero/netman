@@ -1,0 +1,54 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/gucodero/netman"
+	"github.com/gucodero/netman/mcp"
+)
+
+//go:generate go run github.com/gucodero/netman/cmd/netman mcp generate .
+
+func NetmanMCP(c *mcp.Config) error {
+	c.Remote = &mcp.RemoteConfig{
+		APIBaseURL: os.Getenv("NETMAN_API_URL"),
+		PolicyURL:  os.Getenv("NETMAN_POLICY_URL"),
+	}
+	// Set Authenticate or OAuth, Authorize, and the remote audience verifier
+	// or delegation adapter using the application's identity provider.
+	return errors.New("configure the standalone MCP authentication and delegation")
+}
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("netman: the server stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	routes, err := pinnedRoutes()
+	if err != nil {
+		return err
+	}
+	cfg := mcp.NewConfig("/mcp", routes...)
+	if err := NetmanMCP(cfg); err != nil {
+		return err
+	}
+	handler, err := cfg.Compose(nil)
+	if err != nil {
+		return err
+	}
+	addr := os.Getenv("NETMAN_MCP_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8081"
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return netman.Serve(ctx, netman.Config{Addr: addr}, handler)
+}

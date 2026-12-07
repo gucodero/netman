@@ -332,7 +332,9 @@ montar Streamable HTTP. El montaje reserva ese path para todos los métodos
 HTTP. También se rechazan los patrones de ruta con comodines o prefijos
 que alcanzan ese path. En el método de una ruta o sobre el tipo del
 controller, añade `//netman:mcp` para exponerla. `//netman:mcp -`
-excluye un método. Documenta el handler con un comentario de Go.
+excluye un método. `//netman:mcp id=OrdersControllerCreate` conserva el
+ID de una operación publicada cuando cambia su nombre en Go. Documenta
+el handler con un comentario de Go.
 
 En el paquete de salida crea `mcp.go` con
 `func NetmanMCP(m *mcp.Config, deps...) error`, donde `mcp` importa
@@ -366,8 +368,8 @@ prueba el transporte con el cliente del SDK. El adaptador despacha las
 rutas por el handler HTTP con sus guards y middlewares.
 
 `mcp.json` describe las rutas seleccionadas aunque se omita el montaje.
-Usa el ID de operación de OpenAPI como `routeId`. El nombre base elimina
-el sufijo `Controller` del tipo, separa el método con un guion bajo y
+El `routeId` toma por defecto el ID de operación de OpenAPI. El nombre
+base elimina el sufijo `Controller` del tipo, separa el método con un guion bajo y
 convierte CamelCase a snake case, agrupando las siglas y reduciendo los
 guiones bajos consecutivos a uno. Conserva los prefijos de paquete y
 sufijos numéricos que lleve el ID. Por ejemplo,
@@ -380,6 +382,28 @@ Las cookies y cabeceras de seguridad quedan fuera del contrato.
 El éxito devuelve `{"data": …}` o `{"status":204}`. La guía
 [MCP](https://gucodero.github.io/netman/guias/mcp/) cubre las políticas,
 las herramientas compuestas y los límites del transporte.
+
+### MCP en un binario aparte
+
+Desde la raíz del módulo, genera primero el contrato del servidor y crea el
+segundo comando con `netman mcp init ./cmd/mcp`. El comando copia
+`cmd/server/mcp.json` a `cmd/mcp/mcp.pinned.json` y genera el cliente HTTP.
+`-manifest` permite fijar otro archivo local. Configura en el segundo binario
+su autenticación, autorización, URL de API, URL del montaje MCP de A y
+delegación por destino. Ambas URLs deben compartir esquema, host y puerto
+y usar HTTPS, salvo en loopback (`localhost`, `127.0.0.0/8` y `::1`).
+A confirma en vivo la exposición, la decisión para
+el actor y tenant y los metadatos efectivos. Los guards de la API vuelven a
+autorizar cada petición. `Remove` compara patrones con el `routeId` y
+devuelve error si no coincide con ninguna ruta. La cabecera reservada
+`Netman-Route` permite a A comprobar que B sigue apuntando a la ruta
+expuesta y al patrón que eligió el router.
+
+Para actualizar el contrato, reemplaza la copia fijada con el manifiesto
+revisado y ejecuta `netman mcp generate ./cmd/mcp`. En CI usa
+`netman mcp generate -check ./cmd/mcp` para comprobar la copia y el generado
+sin acceder al servicio. La guía [MCP](https://gucodero.github.io/netman/guias/mcp/#un-binario-aparte)
+detalla la configuración.
 
 ## Generador
 
@@ -449,7 +473,7 @@ Cada directiva va en el comentario de lo que describe, y ocupa toda su línea:
 | `//netman:title Users API` | el paquete de `main` | título de la API en `openapi.json` |
 | `//netman:version 1.2.0` | el paquete de `main` | versión de la API en `openapi.json` |
 | `//netman:openapi /openapi.json` | el paquete de `main` | ruta en la que la aplicación sirve `openapi.json` |
-| `//netman:mcp /mcp` | un método, el tipo del controller o el paquete de `main` | selecciona rutas, excluye con `-` en el método o monta el transporte con una ruta como `/mcp` en el paquete |
+| `//netman:mcp /mcp` | un método, el tipo del controller o el paquete de `main` | selecciona rutas, excluye con `-` o fija el ID con `id=RouteID` en el método, o monta el transporte en el paquete |
 
 Con `//netman:prefix /users`, `//netman:get /{id}` es `GET /users/{id}`, y
 `//netman:get /` es `GET /users`. El prefijo puede tener wildcards, como
@@ -781,6 +805,9 @@ netman [generate] [flags] [packages]
               muestra qué significa un código de netman y termina
 ```
 
+`netman mcp init [-manifest file] ./cmd/mcp` crea el segundo binario y
+`netman mcp generate [-check] [directory]` genera o comprueba su cliente HTTP.
+
 `netman init [-dir d] [module path]` crea la app y
 `netman dev [-addr a] [-tags t] [packages] [-- args]` la sirve con recarga.
 
@@ -788,8 +815,8 @@ netman [generate] [flags] [packages]
 `-check` también escriben los archivos generados. Para consultar las rutas sin
 escribir nada, `netman -inspect -check ./...`. `-dry-run` no se combina con
 `-check`, `-json` ni `-inspect`: netman termina con 2 sin hacer nada.
-`netman -h`, `netman init -h`, `netman new -h` y `netman dev -h` imprimen la ayuda de cada
-comando y terminan con 0.
+`netman -h`, `netman init -h`, `netman new -h`, `netman mcp -h` y
+`netman dev -h` imprimen la ayuda de cada comando y terminan con 0.
 
 Sin paquetes, `netman` analiza solo `.`, el paquete del directorio actual,
 como el comando `go`; `netman dev` y `netman init` usan `./...`. Si un paquete

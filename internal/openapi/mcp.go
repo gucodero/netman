@@ -91,7 +91,7 @@ func MCP(prog *analysis.Program, rules *tagman.Program) ([]MCPRoute, []byte, err
 		}
 		readOnly := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
 		routes = append(routes, MCPRoute{
-			RouteID: r.Func, Method: r.Method, Path: r.Pattern, Status: r.Status, Bindings: bindings,
+			RouteID: r.MCPRouteID, Method: r.Method, Path: r.Pattern, Status: r.Status, Bindings: bindings,
 			Tool: MCPTool{Name: r.MCPName, Description: r.Doc, InputSchema: in, OutputSchema: out,
 				Annotations: map[string]bool{"readOnlyHint": readOnly, "destructiveHint": !readOnly,
 					"idempotentHint": r.Method == http.MethodPut || r.Method == http.MethodDelete}},

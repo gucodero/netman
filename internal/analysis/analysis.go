@@ -139,7 +139,9 @@ type Route struct {
 	Doc string
 	// MCPName is the static tool name, or empty when the route is excluded.
 	MCPName string
-	mcp     token.Position
+	// MCPRouteID is the stable contract identity of an exposed route.
+	MCPRouteID string
+	mcp        token.Position
 }
 
 // Access is how the output package reaches a module of newman:

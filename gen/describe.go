@@ -104,7 +104,7 @@ func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program) *Pro
 			Client: "netmanClient." + r.Func,
 		}
 		if r.MCPName != "" {
-			d.MCP = &MCPSelection{RouteID: r.Func, Name: r.MCPName}
+			d.MCP = &MCPSelection{RouteID: r.MCPRouteID, Name: r.MCPName}
 		}
 		for _, q := range r.Params {
 			d.Params = append(d.Params, Param{Field: q.Name, In: q.In, Name: q.Key, Type: str(q.Type)})

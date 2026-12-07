@@ -17,6 +17,27 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
   separada para los guards de la API. El montaje rechaza el reenvío del bearer
   de MCP, las rutas HTTP que coinciden con los paths de metadatos y las
   cabeceras Bearer malformadas o `Authorization` repetidas.
+- MCP en un binario aparte con `netman mcp init`, un cliente HTTP generado
+  desde un manifiesto local fijado y comprobación con
+  `netman mcp generate -check`. La política autenticada del servicio confirma
+  en vivo la exposición y los metadatos por actor y tenant. La aplicación
+  verifica la audiencia o delega credenciales por destino.
+- `//netman:mcp id=RouteID` permite conservar el identificador publicado
+  al refactorizar el código Go.
+
+### Cambiado
+
+- **Incompatible:** `Config.Remove` compara el patrón con los IDs de ruta
+  y devuelve error si no hay coincidencias. Los nombres públicos pueden
+  cambiar con `Rename` y ya no determinan la baja.
+- El binario MCP aparte exige un origen común y HTTPS salvo en loopback.
+  La política confirma también los esquemas y el estado HTTP de éxito.
+- El binario generado usa el apagado ordenado y el logging de netman.
+
+### Arreglado
+
+- El despacho remoto solo alcanza el patrón del ID confirmado cuando
+  ese ID sigue expuesto en el montaje MCP de la API.
 
 ## [0.8.0] - 2026-12-07
 

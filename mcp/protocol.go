@@ -155,12 +155,18 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 		}
 
 		p := id.principal
+		var called registeredTool
 		switch req := req.(type) {
 		case *sdk.CallToolRequest:
 			if req.Params == nil {
 				return nil, unavailable()
 			}
-			item, ok := s.tools[req.Params.Name]
+			catalog := s.tools
+			if s.remote != nil {
+				catalog = s.remoteTools(ctx, "call", req.Params.Arguments, req.Params.Name)
+			}
+			item, ok := catalog[req.Params.Name]
+			called = item
 			event.Tool = "unknown"
 			if ok {
 				event.Tool = item.op.Name
@@ -210,9 +216,13 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 			if req.Params != nil {
 				cursor = req.Params.Cursor
 			}
-			items := visible(ctx, s, s.tools, func(item registeredTool) Operation { return item.op })
+			catalog := s.tools
+			if s.remote != nil {
+				catalog = s.remoteTools(ctx, "list", nil, "")
+			}
+			items := visible(ctx, s, catalog, func(item registeredTool) Operation { return item.op })
 			result, err = page(s, p, method, cursor, items, limit, func(names []string, next string) sdk.Result {
-				return &sdk.ListToolsResult{Tools: project(names, s.tools, func(t registeredTool) *sdk.Tool { return t.info }),
+				return &sdk.ListToolsResult{Tools: project(names, catalog, func(t registeredTool) *sdk.Tool { return t.info }),
 					NextCursor: next, Cacheable: privateCache()}
 			})
 		case *sdk.ListPromptsRequest:
@@ -252,7 +262,7 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 					NextCursor: next, Cacheable: privateCache()}
 			})
 		case *sdk.CallToolRequest:
-			result, err = s.tools[req.Params.Name].run(ctx, req)
+			result, err = called.run(ctx, req)
 		default:
 			result, err = next(ctx, method, req)
 		}

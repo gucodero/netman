@@ -469,17 +469,21 @@ tenant y cargas de negocio.
 | B | `netman mcp init ./cmd/mcp`, segundo binario en el módulo | Cliente HTTP generado a partir del contrato, API en `cmd/server` |
 | C | `netman mcp gateway init mcp-gateway`, módulo propio con `gateway.yaml` | Clientes HTTP hacia los servicios configurados y registro local de compuestas |
 
-B y C consumen el manifiesto fijado al generar. Fijar un archivo local
-o un artefacto identificado por digest mediante una actualización
-explícita y verificar su integridad antes de generar. Respecto de la
-propuesta, `-check` detecta deriva de las salidas contra esas entradas
-fijadas. Comparar con el manifiesto publicado pasa a un control opcional
-de CI. Esto hace reproducible la generación y permite una comprobación
-local sin red si las entradas fijadas están disponibles. El arranque usa
-el contrato compilado. Aceptar OpenAPI con opt-in por operación y
-bindings compatibles. Diagnosticar esquemas incompatibles y colisiones
-tras renombrar o aplicar prefijos. Las URLs base, transporte y credenciales se configuran
-por servicio, fuera de los argumentos.
+B fija una copia local del manifiesto v1. Desde la raíz del módulo,
+`netman mcp init ./cmd/mcp` copia `cmd/server/mcp.json` al nuevo
+paquete y genera el cliente HTTP. `-manifest` selecciona otro archivo
+local. `netman mcp generate [-check] ./cmd/mcp` opera sobre esa copia.
+El generado incluye su SHA-256. El arranque usa el contrato compilado y
+`-check` verifica las salidas contra las entradas fijadas sin consultar al
+servicio. Comparar la copia con el manifiesto publicado puede ser un
+control adicional de CI. Las URLs base, el transporte y las credenciales
+se configuran por servicio, fuera de los argumentos. En B, la URL base
+de la API y la del montaje MCP comparten origen (esquema, host y puerto).
+Ambas usan HTTPS salvo en loopback (`localhost`, `127.0.0.0/8` y `::1`).
+
+En C, previsto para el PR siguiente, cada entrada del gateway fija su
+contrato. Podrá usar una copia local o un artefacto con digest e importar
+OpenAPI con opt-in por operación y bindings compatibles.
 
 ```yaml
 services:
@@ -501,13 +505,19 @@ orqueste varios servicios con autorización y plazos por salto.
 La unidad de identidad que cruza el manifiesto, la política vigente y
 el gateway es `routeId`, con alcance de servicio. Es inmutable para
 una misma operación publicada y no se reasigna tras una baja. El ejemplo
-usa el `operationId` inicial. Mantener el ID si se cambia el nombre
-MCP o se refactoriza Go. En C, los patrones `include` y `exclude`
+usa el `operationId` inicial por defecto. Al refactorizar Go, se fija
+el ID anterior con `//netman:mcp id=OrdersControllerCreate` en el
+handler. Un ID explícito admite de 1 a 128 caracteres ASCII entre letras,
+dígitos, punto, guion y guion bajo. El generador rechaza IDs repetidos
+entre rutas exportadas. En C, los patrones `include` y `exclude`
 operan sobre ese ID dentro del servicio, con precedencia de `exclude`.
 El nombre que invoca el cliente MCP es el nombre vigente de la
 herramienta, con el prefijo del gateway cuando corresponda.
 
-El manifiesto fija los bindings, esquemas y metadatos base. Por
+Todo cambio del contrato de una operación exige volver a fijar el
+manifiesto. La confirmación compara el hash de método, patrón, bindings,
+esquemas de entrada y salida y estado HTTP de éxito. Una diferencia
+deja la operación fuera del listado y bloquea el despacho. Por
 `routeId`, el servicio aporta el nombre, descripción y anotaciones
 efectivos de su registro, incluidas las sobrescrituras aplicadas por
 `NetmanMCP`. B y C usan esos metadatos para listar y resolver la llamada.
@@ -521,8 +531,13 @@ puede restringir más esa vista. B y C exigen una confirmación vigente
 del servicio por ID antes de listar o despachar. Una baja en
 `NetmanMCP` retira el ID de esa confirmación. El manifiesto antiguo,
 un cursor o una vista en caché no pueden reponerlo. Una política
-ausente o inaccesible deja la operación fuera. El backend sigue
-aplicando sus guards al ejecutar.
+ausente o inaccesible deja la operación fuera. Entre la confirmación y
+el despacho pueden cambiar la exposición o los permisos. B envía el
+ID confirmado en la cabecera reservada `Netman-Route`. El montaje MCP
+receptor comprueba que sigue expuesto y el middleware de la API exige
+que el router seleccione su patrón. Una baja que ya esté aplicada en
+el receptor bloquea el despacho. Los guards son la barrera final para
+la autorización al ejecutar.
 
 Una importación OpenAPI usa un ID explícito por operación y requiere
 una política vigente equivalente, aportada por el operador responsable
@@ -530,15 +545,57 @@ del servicio cuando éste carezca de `NetmanMCP`. Esa política aporta
 altas y bajas, metadatos efectivos y decisiones por actor y tenant.
 El opt-in de importación fija el conjunto máximo que puede exponerse.
 
-Antes de publicar B/C, definir la delegación de actor y tenant. Usar
-una credencial destinada al servicio receptor, ligada al principal
-y con alcance suficiente para esa operación. Si la credencial
-entrante sirve para el destinatario, comprobar su audiencia antes
-de reenviarla. Para otra audiencia, usar el mecanismo de delegación
-de la aplicación. El backend verifica actor, tenant y audiencia, y
-aplica sus guards. Comprobar ausencia de una vía con credencial
-general del gateway que se salte las restricciones del actor.
-El manifiesto transporta contratos, mientras que las decisiones de
+### Consulta de política v1
+
+A sirve un POST en el path de su montaje MCP con
+`Content-Type: application/vnd.netman.mcp-policy+json`. Pasa por la
+misma autenticación HTTP que Streamable HTTP, incluida la verificación
+OAuth del recurso, y está sujeto a los límites de entrada, salida,
+concurrencia y plazo. El actor y tenant se obtienen de la credencial
+verificada.
+
+El JSON de entrada contiene `version: 1`, `routeIds` (IDs del contrato
+fijado) y `action` (`list` o `call`). Para `call` incluye `name` y
+puede incluir `arguments` con los argumentos MCP. Consultar varios IDs
+en el mismo POST permite comprobar colisiones en una sola consulta. La
+respuesta 200 usa el mismo tipo de contenido e incluye `version: 1`,
+`principal` (con las propiedades `Actor` y `Tenant`) y `routes`, un
+objeto por ID con `exposed`, `allowed`, `name`, `description`,
+`annotations` y `contractHash`. Este último es el SHA-256 hexadecimal
+del JSON compacto según `encoding/json` de Go, con las claves `Method`,
+`Pattern`, `Bindings`, `Input`, `Output` y `Status` en ese orden. Los
+mapas de bindings y los objetos de los esquemas se ordenan por clave.
+El nombre y la descripción se omiten cuando están vacíos.
+`allowed` depende de `Authorize`. Para `call` exige además el nombre
+actual y que coincidan los selectores de tenant configurados en A.
+
+B comprueba el principal devuelto, la versión, el estado HTTP y cada
+confirmación. Un ID ausente, una respuesta inválida, un fallo o un plazo
+vencido dejan las rutas afectadas fuera. La respuesta usa
+`Cache-Control: private, no-store`. B vuelve a consultar para cada
+listado, página y llamada. El plazo de política se limita a la mitad del
+tiempo restante de la operación. Solo conserva durante 250 ms fallos de
+transporte o respuestas 503 por credencial de política. Ninguna
+confirmación positiva sobrevive a la petición en curso.
+
+### Delegación
+
+B resuelve por separado las credenciales del montaje de política y de
+la API. La aplicación configura `RemoteConfig.AcceptAudience` para
+verificar que la credencial entrante corresponde al destino y al
+principal, o `RemoteConfig.Delegate` para obtener un valor de
+`Authorization` destinado a ese receptor. El adaptador recibe el
+actor, el tenant, el destino y el valor entrante, y puede aplicar
+intercambio de tokens con su proveedor. Si no obtiene una credencial,
+la consulta o el despacho se deniegan. Un bearer OAuth recibido en B
+exige una credencial distinta para la API aunque el verificador de
+audiencia acepte varios recursos. El cliente HTTP no sigue redirecciones
+ni usa un almacén de cookies.
+
+El servicio de política verifica la identidad de su propio receptor y B
+comprueba que coincida con el actor y tenant entrantes. La API verifica
+audiencia, actor y tenant con sus guards y aplica el alcance efectivo al
+recurso. El manifiesto transporta el contrato. Las decisiones de
 identidad y autorización pertenecen al entorno de ejecución.
 
 ## 7. Catálogo y MCP de desarrollo
@@ -632,18 +689,15 @@ herramientas de desarrollo y los cinco tramos.
    `operationId` y probarla antes de publicar el manifiesto v1.
    Recomiendo la convención `OrdersControllerCreate` → `orders_create`
    y un diagnóstico para cualquier colisión.
-2. **Proyección y consulta de política en B y C.** En el tramo 3,
-   definir cómo se declara y conserva `routeId`, el formato de la
-   proyección, el protocolo que entrega exposición vigente y metadatos
-   efectivos, y la integración equivalente para OpenAPI. Recomiendo
-   una proyección declarativa versionada y una consulta autenticada por
-   ID que entregue la decisión vigente y los metadatos del registro
-   efectivo, incluidas las bajas de `NetmanMCP`. Probar una baja y un
-   renombre con un manifiesto antiguo, también entre listado y llamada.
-3. **OAuth y delegación.** Recomiendo interfaces que acepten el recurso
-   y audiencia esperados y un adaptador de la aplicación para adquirir
-   la credencial por destino. Fijar los flujos disponibles antes de
-   anunciar clientes remotos con descubrimiento.
+2. **Proyección y consulta de política en B y C.** Resuelto en §6
+   con IDs estables, manifiesto v1 fijado y POST autenticado que
+   confirma exposición, metadatos y decisión por actor y tenant. C
+   reutilizará el protocolo e integrará la política equivalente para
+   importaciones OpenAPI.
+3. **OAuth y delegación.** Resuelto para A y B en §4 y §6. Los tokens
+   OAuth se verifican para el recurso MCP y la aplicación suministra la
+   delegación por destino. La API recibe una credencial propia y vuelve
+   a verificar los permisos.
 4. **Límites iniciales.** Recomiendo medir los valores propuestos con
    resultados grandes y llamadas concurrentes antes de declararlos
    valores públicos por defecto.

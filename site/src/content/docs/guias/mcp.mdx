@@ -1,6 +1,6 @@
 ---
 title: MCP
-description: Expón rutas de la API como herramientas MCP en el mismo servidor.
+description: Expón rutas de la API como herramientas MCP en el servidor o en un binario aparte.
 ---
 
 ## Primer servidor
@@ -187,7 +187,10 @@ al endpoint `/mcp` del ejemplo.
 ## Extensión y escrituras
 
 En el mismo hook puedes retirar, renombrar y describir herramientas, ajustar
-sus anotaciones y añadir prompts, recursos y operaciones compuestas. Por
+sus anotaciones y añadir prompts, recursos y operaciones compuestas.
+Para retirar una ruta usa su ID, por ejemplo `m.Remove("OrdersControllerCreate")`.
+`Remove` admite patrones de `path.Match` y devuelve error si ninguno de
+los IDs coincide. Por
 ejemplo, `orders_review` comprueba stock y calcula una vista previa. Una
 compuesta declara esquemas, handler y autorización propios. Si necesita
 módulos por llamada, su handler abre y cierra el scope explícitamente.
@@ -220,3 +223,51 @@ anunciada requiere más espacio para devolver un error con su ID de
 correlación. Configura `Limits` según el servicio. El transporte rechaza
 lotes JSON-RPC y aplica protección de origen. El despacho conserva
 también los límites propios del handler HTTP.
+
+
+## Un binario aparte
+
+Genera la API con el montaje MCP del primer ejemplo. Desde la raíz del
+módulo, ejecuta estos comandos una vez que exista `cmd/server/mcp.json`.
+
+```sh
+netman mcp init ./cmd/mcp
+go mod tidy
+```
+
+El comando copia el contrato a `cmd/mcp/mcp.pinned.json` y genera el cliente HTTP.
+Usa `-manifest ruta/mcp.json` si el manifiesto se generó en otro paquete.
+Para actualizar el contrato, revisa y reemplaza esa copia, ejecuta
+`netman mcp generate ./cmd/mcp` y sube ambos archivos. En CI, compruébalos
+con `netman mcp generate -check ./cmd/mcp`, que funciona con la copia local.
+
+Completa `NetmanMCP` en `cmd/mcp/main.go`. El archivo inicial pide
+`NETMAN_API_URL` para la base de la API y `NETMAN_POLICY_URL` para la URL
+exacta del montaje MCP de la API, por ejemplo `https://api.example.com/mcp`.
+Configura `Authenticate` u `OAuth` y `Authorize` para el nuevo servidor.
+Las dos URLs deben compartir origen (esquema, host y puerto).
+Se exige HTTPS salvo en loopback (`localhost`, `127.0.0.0/8` y `::1`).
+
+- `Remote.AcceptAudience` verifica que la credencial entrante sirve para
+  el destino indicado y para el actor y tenant autenticados.
+- `Remote.Delegate` pide al proveedor de la aplicación una credencial para
+  ese destino y ese principal. Recibe destinos separados para consultar la
+  política y para llamar a la API. Con OAuth del MCP, la llamada a la API
+  siempre exige esta delegación.
+- `Limits` y `Remote.PolicyTimeout` ajustan los límites y plazos. Si la
+  política del servidor no confirma una ruta, desaparece del listado y la
+  llamada queda bloqueada. Las peticiones que llegan a la API pasan por
+  sus guards y middlewares. La cabecera reservada `Netman-Route` permite
+  comprobar que el ID sigue expuesto y corresponde al patrón seleccionado.
+  Los guards siguen tomando la decisión final de acceso.
+
+Arranca la API y luego ejecuta `go run ./cmd/mcp`. Por defecto el nuevo
+servidor escucha en `127.0.0.1:8081` y monta el transporte en `/mcp`.
+Al recibir SIGINT o SIGTERM, deja de aceptar peticiones y da hasta 10 segundos
+a las peticiones en curso con la configuración inicial.
+Si el servidor de API modifica el nombre, la descripción, las anotaciones
+o da de baja una ruta con `NetmanMCP`, el binario aparte aplica el cambio en
+la siguiente consulta. Para conservar el ID al renombrar un handler en Go,
+usa `//netman:mcp id=IDOriginal` en el método. Un cambio de método,
+patrón, bindings, esquemas o estado de éxito exige volver a fijar el
+manifiesto para que B vuelva a ofrecer la operación.

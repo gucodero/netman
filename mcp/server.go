@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gucodero/netman"
+	"github.com/gucodero/netman/internal/dispatch"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -26,6 +27,8 @@ type server struct {
 	cfg          Config
 	oauth        *oauthMount
 	api          http.Handler
+	remote       *remoteService
+	routesByID   map[string]Route
 	protocol     *sdk.Server
 	slots        chan struct{}
 	cursorKey    []byte
@@ -52,6 +55,7 @@ type identity struct {
 	principal     Principal
 	authorization string
 	requestID     string
+	incoming      string
 }
 
 type identityKey struct{}
@@ -68,9 +72,9 @@ func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 	return id.principal, ok
 }
 
-// Compose builds the embedded server and mounts it around api. It is
-// suitable for netman.App.Compose. api must already be wrapped by
-// netman.Handler around the application's ServeMux.
+// Compose builds the MCP server. With embedded routes, api must be the
+// application's ServeMux wrapped by netman.Handler. A standalone server
+// configures Remote and can pass nil for api.
 func (c *Config) Compose(api http.Handler) (http.Handler, error) {
 	return c.ComposeWithRoutes(api)
 }
@@ -89,9 +93,11 @@ func (c *Config) ComposeWithRoutes(api http.Handler, patterns ...string) (http.H
 				return nil, err
 			}
 		}
-		for _, route := range s.cfg.routes {
-			if err := s.oauth.checkAPIPattern(route.Pattern); err != nil {
-				return nil, err
+		if s.remote == nil {
+			for _, route := range s.cfg.routes {
+				if err := s.oauth.checkAPIPattern(route.Pattern); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -135,11 +141,15 @@ func (c *Config) build(api http.Handler) (*server, error) {
 	if err := defaults(&cfg.Limits, max(minOutputBytes, len(failure)+wireOverhead)); err != nil {
 		return nil, err
 	}
-	if len(cfg.routes) != 0 && api == nil {
+	if len(cfg.routes) != 0 && api == nil && cfg.Remote == nil {
 		return nil, errors.New("netman/mcp: routes require a wrapped API handler")
 	}
+	remote, err := cfg.Remote.build()
+	if err != nil {
+		return nil, err
+	}
 	s := &server{
-		cfg: cfg, oauth: oauth, api: api, slots: make(chan struct{}, cfg.Limits.MaxConcurrent),
+		cfg: cfg, oauth: oauth, api: api, remote: remote, routesByID: make(map[string]Route), slots: make(chan struct{}, cfg.Limits.MaxConcurrent),
 		cursorKey: make([]byte, 32), tools: make(map[string]registeredTool),
 		prompts: make(map[string]*sdk.Prompt), resources: make(map[string]*sdk.Resource),
 		templates: make(map[string]registeredTemplate), wireOverhead: wireOverhead,
@@ -233,6 +243,10 @@ func (s *server) register() error {
 		}
 		reserved[textproto.CanonicalMIMEHeaderKey(name)] = true
 	}
+	mount := s.cfg.Path
+	if s.remote != nil {
+		mount = ""
+	}
 	ids := make(map[string]bool)
 	for _, route := range s.cfg.routes {
 		if route.RouteID == "" || ids[route.RouteID] {
@@ -248,9 +262,10 @@ func (s *server) register() error {
 		if err := json.Unmarshal(data, &route); err != nil {
 			return err
 		}
-		if err := validateRoute(route, s.cfg.Path, reserved); err != nil {
+		if err := validateRoute(route, mount, reserved); err != nil {
 			return fmt.Errorf("netman/mcp: route %q: %w", route.RouteID, err)
 		}
+		s.routesByID[route.RouteID] = route
 		op := Operation{Kind: "route", ID: route.RouteID, Name: route.Name}
 		if err := s.registerTool(op, route.Description, route.InputSchema, route.OutputSchema, routeAnnotations(route),
 			func(ctx context.Context, op Operation, args map[string]any, out *jsonschema.Schema) (*sdk.CallToolResult, error) {
@@ -258,9 +273,15 @@ func (s *server) register() error {
 				if !tenantMatches(args, id.principal.Tenant, route.TenantSelectors) {
 					return nil, unavailable()
 				}
+				if s.remote != nil {
+					id.authorization = ""
+				}
 				req, err := route.request(ctx, args, op.Arguments, id)
 				if err != nil {
 					return toolError("invalid_arguments", "The arguments do not match the route bindings."), nil
+				}
+				if s.remote != nil {
+					return s.dispatchRemote(ctx, op, route, req, out), nil
 				}
 				if req.URL.Path == s.cfg.Path {
 					return nil, unavailable()
@@ -269,7 +290,7 @@ func (s *server) register() error {
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
-				s.api.ServeHTTP(w, req)
+				s.api.ServeHTTP(w, dispatch.ForRoute(req, route.Method+" "+route.Pattern))
 				return s.routeResult(ctx, op, route, w, out), nil
 			}); err != nil {
 			return err
@@ -327,6 +348,7 @@ func (s *server) registerTool(op Operation, desc string, in, out json.RawMessage
 	// distinguish an unavailable tool from a name absent from the catalog.
 	s.tools[op.Name] = registeredTool{info: info, op: op, run: func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		op := op
+		op.Name = req.Params.Name
 		op.Action, op.Arguments = "call", req.Params.Arguments
 		if len(op.Arguments) == 0 {
 			op.Arguments = json.RawMessage("{}")
