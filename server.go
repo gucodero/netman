@@ -75,7 +75,7 @@ func (c Config) withDefaults() Config {
 func serveApplication(cfg Config, h http.Handler) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := Serve(ctx, cfg, h); err != nil {
+	if err := serveHandler(ctx, cfg, h); err != nil {
 		cfg.withDefaults().Logger.Error("netman: the server stopped", "err", err)
 		return 1
 	}
@@ -95,6 +95,10 @@ const ListenerEnv = "NETMAN_LISTENER_FD"
 // stops taking requests and waits up to cfg.ShutdownTimeout for those in
 // progress: it returns an error if they are not done by then.
 func Serve(ctx context.Context, cfg Config, h http.Handler) error {
+	return serveHandler(ctx, cfg, Handler(cfg, h))
+}
+
+func serveHandler(ctx context.Context, cfg Config, h http.Handler) error {
 	cfg = cfg.withDefaults()
 	ctx, stop, err := withParent(ctx, cfg.Logger)
 	if err != nil {
@@ -170,7 +174,7 @@ func watchParent(ctx context.Context, pipe *os.File, log *slog.Logger) (context.
 // see withDefaults.
 func serve(ctx context.Context, cfg Config, ln net.Listener, h http.Handler) error {
 	srv := &http.Server{
-		Handler:           Handler(cfg, h),
+		Handler:           h,
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
 		ReadTimeout:       cfg.ReadTimeout,
 		WriteTimeout:      cfg.WriteTimeout,

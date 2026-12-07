@@ -19,7 +19,8 @@
   exportables.
 - En A, la aplicación autentica `/mcp`, resuelve actor y tenant,
   filtra `tools/list` y reautoriza cada llamada. El despacho reenvía
-  `Authorization` a los guards de la ruta. El tenant se deriva de
+  el valor verificado de `Authorization` que devuelve el autenticador,
+  si lo hay, a los guards de la ruta. El tenant se deriva de
   la identidad o se verifica contra ella en cada operación.
 - El equipo puede ajustar herramientas, agregar operaciones compuestas
   y escribir instrucciones, prompts y recursos en `NetmanMCP`.
@@ -231,13 +232,16 @@ El ID identifica la ruta aunque cambie su nombre público.
 `DestructiveHint: false` describe una creación que no modifica pedidos
 existentes. El hook de autorización decide por actor y tenant, y se
 aplica tanto a rutas como a compuestas. La autenticación HTTP, instalada
-en el montaje exterior, entrega el principal verificado a este hook.
+en el montaje exterior, devuelve el principal verificado para la política
+y el valor verificado de `Authorization` para el despacho. Un valor vacío
+omite la cabecera. La compuesta aplica además su propia política.
 
 ```go
 func NetmanMCP(m *netmanmcp.Config, orders *OrdersMCP) error {
 	if err := m.SetDestructiveHint("OrdersControllerCreate", false); err != nil {
 		return err
 	}
+	m.Authenticate = orders.Authenticate
 	m.Authorize = orders.Authorize
 	return m.AddTool(netmanmcp.Tool{
 		Name:         "orders_review",
@@ -245,13 +249,15 @@ func NetmanMCP(m *netmanmcp.Config, orders *OrdersMCP) error {
 		InputSchema:  orders.ReviewInputSchema(),
 		OutputSchema: orders.ReviewOutputSchema(),
 		Annotations:  netmanmcp.Annotations{ReadOnlyHint: true},
+		Authorize:    orders.AuthorizeReview,
 		Handler:      orders.Review,
 	})
 }
 ```
 
 `orders.Authorize` recibe el principal y la operación, y en la llamada
-puede evaluar sus argumentos. `orders.Review` combina consulta de stock
+puede evaluar sus argumentos. `orders.AuthorizeReview` autoriza la
+operación compuesta. `orders.Review` combina consulta de stock
 y cálculo de la vista previa con las comprobaciones de negocio de ambas
 operaciones. Los esquemas forman parte de su registro local.
 
@@ -299,10 +305,12 @@ transporte. El handler de ruta cierra el scope antes de responder
    el handler declara su autorización y conserva las comprobaciones de
    negocio de sus operaciones.
 4. Formar la petición desde método y ruta del registro, con el contexto
-   y plazo de la llamada. Reenviar la cabecera `Authorization`
-   autenticada. Si hay un selector de tenant en path, query o cuerpo,
-   obtenerlo del principal o rechazar cualquier discrepancia antes
-   del despacho. Los guards del servicio vuelven a comprobar el acceso
+   y plazo de la llamada. Reenviar el valor de `Authorization` que
+   devuelve el autenticador, si lo hay. Reservar las cabeceras de seguridad
+   de la aplicación en el registro. Declarar todos los campos de path,
+   query y cuerpo que puedan seleccionar un tenant y rechazar cualquier
+   discrepancia con el principal antes del despacho. Los guards del servicio
+   vuelven a comprobar el acceso
    efectivo. Transportar identidad en contexto o por un mecanismo
    autenticado del servicio, con precedencia sobre datos del usuario.
 

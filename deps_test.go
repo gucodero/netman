@@ -18,7 +18,7 @@ func TestDependencies(t *testing.T) {
 	}
 	const self, tagman = "github.com/gucodero/netman", "github.com/gucodero/tagman"
 	for _, pkg := range strings.Fields(string(out)) {
-		if pkg != self && pkg != tagman && !strings.HasPrefix(pkg, tagman+"/") {
+		if pkg != self && pkg != self+"/internal/dispatch" && pkg != tagman && !strings.HasPrefix(pkg, tagman+"/") {
 			t.Errorf("the runtime imports %s: it may only import the standard library and tagman", pkg)
 		}
 	}

@@ -325,6 +325,24 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   `WriteError`, que el código generado también llama, sirve además para que
   un middleware responda con un `*netman.Problem` propio.
 
+### MCP embebido
+
+El paquete `github.com/gucodero/netman/mcp` monta herramientas MCP por
+Streamable HTTP a partir de descriptores Go. La aplicación aporta la
+autenticación y la autorización por actor y tenant. `Authenticate` devuelve
+el principal y el valor verificado de `Authorization` que se entregará al
+guard. Un valor vacío omite esa cabecera. Declara en `ReservedHeaders` las
+cabeceras de seguridad de la aplicación, como las de identidad, tenant o
+API key. Un binding sobre una cabecera reservada impide el arranque.
+Declara en `TenantSelectors` todos los campos de path, query y cuerpo que
+pueden seleccionar un tenant. Los guards deben comprobar el acceso efectivo
+al tenant y al recurso. El montaje despacha las rutas por el handler HTTP
+de netman. También admite
+herramientas compuestas, prompts y recursos. El [ejemplo del paquete](mcp/example_test.go)
+muestra el registro manual. `Limits.MaxOutputBytes` tiene un mínimo de 288
+bytes para que los errores internos puedan incluir el ID de correlación. La
+exposición por directivas llega con el generador.
+
 ## Generador
 
 `go run github.com/gucodero/netman/cmd/netman ./...` corre en memoria tagman
@@ -1038,6 +1056,9 @@ Es API, y un cambio incompatible en ella se anota:
   (`Param`, `Register`, `App` y los demás) cambia junto con el código
   que la llama, y se vuelve a generar al actualizar; un cambio incompatible
   en ella también se anota;
+- el paquete `netman/mcp`, incluidos los tipos del SDK de MCP que usa en su
+  API de prompts, recursos, plantillas y conexiones en memoria. netman fija
+  la versión de ese SDK en `go.mod`;
 - las directivas `//netman:` y los nombres del código generado que usa una
   aplicación: `netmanHandler` y `newNetmanClient`;
 - la salida de `-json` e `-inspect`, que lleva
