@@ -9,45 +9,42 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.9.0] - 2026-12-07
+
 ### Agregado
 
-- Gateway MCP de varios servicios con `netman mcp gateway init` y
-  `netman mcp gateway generate [-check]`. Usa manifiestos locales fijados,
-  prefijos obligatorios y únicos, filtros por ID, política vigente y delegación
-  por servicio. Los saltos devuelven `route_unavailable` ante fallos de disponibilidad
-  previos al envío a la API. Las llamadas remotas directas devuelven el
-  mismo error que una ruta ausente o denegada.
-  Las compuestas del gateway pueden invocar esos servicios con
+- OAuth opcional para el MCP embebido (`Config.OAuth`): metadatos de recurso
+  protegido (RFC 9728), desafíos Bearer y verificación de audiencia exacta,
+  expiración y scopes. La aplicación verifica los tokens. El bearer de MCP
+  nunca llega a la API; `Authenticate` puede aportar otra credencial para los
+  guards. Una ruta de la API que alcance las rutas de metadatos es un error de
+  arranque.
+- MCP en un binario aparte con `netman mcp init ./cmd/mcp` y
+  `netman mcp generate [-check]`, con un cliente HTTP generado desde un
+  manifiesto fijado. En cada listado y llamada, la política del servicio
+  confirma en vivo la exposición, los metadatos y la decisión por actor y
+  tenant; un cambio de contrato deja la herramienta fuera hasta volver a
+  fijarlo. La API solo ejecuta la ruta confirmada (`Netman-Route`). La
+  credencial entrante llega a la API solo si `Remote.AcceptAudience` la
+  acepta; si no, la obtiene `Remote.Delegate`. API y política comparten
+  origen y usan HTTPS salvo en loopback.
+- Gateway de varios servicios con `netman mcp gateway init` y
+  `netman mcp gateway generate [-check]`: `gateway.yaml` con manifiestos
+  fijados, prefijos obligatorios y únicos y filtros por ID. Cada llamada se
+  resuelve solo en el servicio dueño del prefijo, con la política y la
+  delegación de ese servicio. Las compuestas llaman a varios servicios con
   `mcp.CallGatewayRoute` y un plazo por salto.
-- OAuth opcional para el MCP embebido, con descubrimiento de recurso
-  protegido, desafíos Bearer y verificación de audiencia, expiración y
-  scopes. La aplicación verifica los tokens y puede suministrar una credencial
-  separada para los guards de la API. El montaje rechaza el reenvío del bearer
-  de MCP, las rutas HTTP que coinciden con los paths de metadatos y las
-  cabeceras Bearer malformadas o `Authorization` repetidas.
-- MCP en un binario aparte con `netman mcp init`, un cliente HTTP generado
-  desde un manifiesto local fijado y comprobación con
-  `netman mcp generate -check`. La política autenticada del servicio confirma
-  en vivo la exposición y los metadatos por actor y tenant. La aplicación
-  verifica la audiencia o delega credenciales por destino.
-- `//netman:mcp id=RouteID` permite conservar el identificador publicado
-  al refactorizar el código Go.
+- `//netman:mcp id=RouteID` conserva el ID publicado al refactorizar el
+  código Go.
 
 ### Cambiado
 
-- **Incompatible:** `Config.Remove` compara el patrón con los IDs de ruta
-  y devuelve error si no hay coincidencias. Los nombres públicos pueden
-  cambiar con `Rename` y ya no determinan la baja.
-- El binario MCP aparte exige un origen común y HTTPS salvo en loopback.
-  La política confirma también los esquemas y el estado HTTP de éxito.
-- El binario generado usa el apagado ordenado y el logging de netman.
+- **Incompatible:** `Config.Remove` compara el patrón con los IDs de ruta,
+  como el resto de métodos, y devuelve error si no hay coincidencias.
 
 ### Arreglado
 
-- El arranque identifica explícitamente los esquemas ausentes de las
-  herramientas compuestas y las variables de URL del gateway sin valor.
-- El despacho remoto solo alcanza el patrón del ID confirmado cuando
-  ese ID sigue expuesto en el montaje MCP de la API.
+- `AddTool` nombra el esquema ausente en lugar de informar JSON inválido.
 
 ## [0.8.0] - 2026-12-07
 
@@ -524,7 +521,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.8.0...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/gucodero/netman/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/gucodero/netman/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/gucodero/netman/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/gucodero/netman/compare/v0.5.0...v0.6.0
