@@ -11,6 +11,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"path"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -92,7 +93,19 @@ func (c *Config) build(api http.Handler) (*server, error) {
 	if cfg.Challenge == "" {
 		cfg.Challenge = "Bearer"
 	}
-	if err := defaults(&cfg.Limits); err != nil {
+	info, _ := debug.ReadBuildInfo()
+	impl := &sdk.Implementation{Name: "netman-mcp", Version: netmanVersion(info)}
+	// The SDK adds server info and the result type after receiving middleware.
+	// Reserve room for both fields on the new protocol, including a separator.
+	fields, _ := json.Marshal(map[string]any{
+		"_meta": sdk.Meta{sdk.MetaKeyServerInfo: impl}, "resultType": "input_required",
+	})
+	wireOverhead := len(fields) - 1
+	// A long module version also increases the size of the smallest error
+	// response that must carry our correlation ID.
+	ctx := context.WithValue(context.Background(), identityKey{}, identity{requestID: rand.Text()})
+	failure, _ := json.Marshal(internalError(ctx))
+	if err := defaults(&cfg.Limits, max(minOutputBytes, len(failure)+wireOverhead)); err != nil {
 		return nil, err
 	}
 	if len(cfg.routes) != 0 && api == nil {
@@ -102,20 +115,13 @@ func (c *Config) build(api http.Handler) (*server, error) {
 		cfg: cfg, api: api, slots: make(chan struct{}, cfg.Limits.MaxConcurrent),
 		cursorKey: make([]byte, 32), tools: make(map[string]registeredTool),
 		prompts: make(map[string]*sdk.Prompt), resources: make(map[string]*sdk.Resource),
-		templates: make(map[string]registeredTemplate),
+		templates: make(map[string]registeredTemplate), wireOverhead: wireOverhead,
 	}
 	rand.Read(s.cursorKey)
 	capabilities := &sdk.ServerCapabilities{}
 	if len(cfg.routes)+len(cfg.tools) != 0 {
 		capabilities.Tools = &sdk.ToolCapabilities{}
 	}
-	impl := &sdk.Implementation{Name: "netman-mcp", Version: "0.8.0"}
-	// The SDK adds server info and the result type after receiving middleware.
-	// Reserve room for both fields on the new protocol, including a separator.
-	fields, _ := json.Marshal(map[string]any{
-		"_meta": sdk.Meta{sdk.MetaKeyServerInfo: impl}, "resultType": "input_required",
-	})
-	s.wireOverhead = len(fields) - 1
 	s.protocol = sdk.NewServer(impl, &sdk.ServerOptions{
 		Instructions: cfg.Instructions,
 		Capabilities: capabilities,
@@ -130,13 +136,35 @@ func (c *Config) build(api http.Handler) (*server, error) {
 	return s, nil
 }
 
-// minOutputBytes leaves room for internalError with a request ID and the SDK fields.
+// netmanVersion reports the version linked into the application.
+func netmanVersion(info *debug.BuildInfo) string {
+	const module = "github.com/gucodero/netman"
+	if info != nil {
+		if info.Main.Path == module && info.Main.Version != "" {
+			return info.Main.Version
+		}
+		for _, dep := range info.Deps {
+			if dep.Path == module {
+				if dep.Replace != nil {
+					dep = dep.Replace
+				}
+				if dep.Version != "" {
+					return dep.Version
+				}
+				break
+			}
+		}
+	}
+	return "(devel)"
+}
+
+// minOutputBytes is the lower bound for the limit, even in a development build.
 const minOutputBytes = 288
 
-func defaults(l *Limits) error {
-	if l.MaxRequestBodyBytes < 0 || (l.MaxOutputBytes != 0 && l.MaxOutputBytes < minOutputBytes) || l.MaxConcurrent < 0 ||
+func defaults(l *Limits, minOutput int) error {
+	if l.MaxRequestBodyBytes < 0 || (l.MaxOutputBytes != 0 && l.MaxOutputBytes < minOutput) || l.MaxConcurrent < 0 ||
 		l.Timeout < 0 || l.PageSize < 0 {
-		return fmt.Errorf("netman/mcp: limits must be positive and output must allow at least %d bytes", minOutputBytes)
+		return fmt.Errorf("netman/mcp: limits must be positive and output must allow at least %d bytes", minOutput)
 	}
 	if l.MaxRequestBodyBytes == 0 {
 		l.MaxRequestBodyBytes = 1 << 20

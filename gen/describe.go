@@ -27,8 +27,10 @@ type Program struct {
 
 // Route is a route and the handler that serves it.
 type Route struct {
-	Method  string `json:"method"`
-	Pattern string `json:"pattern"`
+	// MCP is the static selection before the application configures the server.
+	MCP     *MCPSelection `json:"mcp,omitempty"`
+	Method  string        `json:"method"`
+	Pattern string        `json:"pattern"`
 	// Handler is the method, with the controller type and its full package
 	// path: (*example.com/app/users.UsersController).Get.
 	Handler string `json:"handler"`
@@ -53,6 +55,12 @@ type Route struct {
 	Client string `json:"client"`
 }
 
+// MCPSelection identifies a statically selected MCP tool.
+type MCPSelection struct {
+	RouteID string `json:"routeId"`
+	Name    string `json:"name"`
+}
+
 // API describes the application, in openapi.json.
 type API struct {
 	Title       string `json:"title"`
@@ -60,6 +68,7 @@ type API struct {
 	Description string `json:"description,omitempty"`
 	// OpenAPI is the path that serves openapi.json, if any.
 	OpenAPI string `json:"openapi,omitempty"`
+	MCP     string `json:"mcp,omitempty"`
 }
 
 // Server is the NetmanConfig of the application, which configures the
@@ -82,7 +91,7 @@ type Param struct {
 
 func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program) *Program {
 	p := &Program{Package: prog.Out.Path(), Routes: []Route{}, Newman: n, Tagman: t,
-		API: API{Title: prog.API.Title, Version: prog.API.Version, Description: prog.API.Description, OpenAPI: prog.API.OpenAPI}}
+		API: API{Title: prog.API.Title, Version: prog.API.Version, Description: prog.API.Description, OpenAPI: prog.API.OpenAPI, MCP: prog.API.MCP}}
 	str := func(t types.Type) string { return types.TypeString(t, nil) }
 	if c := prog.Config; c != nil {
 		p.Server = &Server{File: c.Pos.Filename, Line: c.Pos.Line, Column: c.Pos.Column, Params: c.Types}
@@ -93,6 +102,9 @@ func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program) *Pro
 			File: r.Pos.Filename, Line: r.Pos.Line, Column: r.Pos.Column, Doc: r.Doc,
 			In: str(r.In), Out: str(r.Out), Status: r.Status, Validate: r.Validate || r.BodyValidate,
 			Client: "netmanClient." + r.Func,
+		}
+		if r.MCPName != "" {
+			d.MCP = &MCPSelection{RouteID: r.Func, Name: r.MCPName}
 		}
 		for _, q := range r.Params {
 			d.Params = append(d.Params, Param{Field: q.Name, In: q.In, Name: q.Key, Type: str(q.Type)})

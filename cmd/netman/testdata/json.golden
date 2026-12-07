@@ -23,6 +23,9 @@ program: object, optional
 program.package: string
 program.routes: array
 program.routes[]: object
+program.routes[].mcp: object, optional
+program.routes[].mcp.routeId: string
+program.routes[].mcp.name: string
 program.routes[].method: string
 program.routes[].pattern: string
 program.routes[].handler: string
@@ -55,6 +58,7 @@ program.api.title: string
 program.api.version: string
 program.api.description: string, optional
 program.api.openapi: string, optional
+program.api.mcp: string, optional
 program.server: object, optional
 program.server.file: string
 program.server.line: number

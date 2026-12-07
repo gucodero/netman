@@ -1,0 +1,1 @@
+main.go:22:31: netman: parameter request of NetmanMCP: *PerRequest is scoped, but the server is configured once, before the first request (NT506)

@@ -63,6 +63,10 @@ mismo.
 | `-dry-run` con `-check`, `-json` o `-inspect` | no hace nada y termina con 2: `netman: -dry-run does not go with -check, -json or -inspect` |
 | `-explain` con cualquier otro flag | solo explica el código: no genera |
 
+Con MCP, `-check` comprueba también `mcp_gen.go` y `mcp.json`.
+`-inspect` incluye la ruta de montaje y la selección estática de
+herramientas con su ID y nombre base. Consulta la [guía MCP](/netman/guias/mcp/).
+
 La forma del JSON de `-json` e `-inspect` está en
 [Salida JSON](/netman/referencia/json/).
 

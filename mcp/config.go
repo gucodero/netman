@@ -97,8 +97,8 @@ type Limits struct {
 	// MaxOutputBytes caps captured HTTP bodies and serialized MCP results,
 	// including initialization, discovery and pagination. It excludes the
 	// JSON-RPC envelope, transport framing and JSON-RPC error responses.
-	// It defaults to 1 MiB and must be at least 288 bytes to fit an internal error
-	// with its request ID and protocol fields.
+	// It defaults to 1 MiB. The minimum is 288 bytes or the size of an internal
+	// error with its request ID and protocol fields, whichever is greater.
 	MaxOutputBytes int
 	MaxConcurrent  int           // 16 operations
 	Timeout        time.Duration // 30 seconds

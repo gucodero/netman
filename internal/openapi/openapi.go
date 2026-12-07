@@ -37,22 +37,7 @@ type object = map[string]any
 // document describes the last of them, and the diagnostics say which ones
 // it leaves out.
 func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, diag.List, error) {
-	g := &generator{
-		out:     prog.Out,
-		docs:    prog.Descriptions,
-		schemas: object{"Problem": problemSchema()},
-		taken:   map[string]bool{"Problem": true},
-		rules:   make(map[string]map[string]tagman.Check),
-	}
-	if rules != nil {
-		for _, s := range rules.Structs {
-			fields := make(map[string]tagman.Check)
-			for _, f := range s.Fields {
-				fields[f.Name] = f.Check
-			}
-			g.rules[s.Package+"."+s.Name] = fields
-		}
-	}
+	g := operationGenerator(prog, rules)
 	var diags diag.List
 	paths := object{}
 	described := make(map[string]*analysis.Route) // by method and path
@@ -91,6 +76,26 @@ func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, diag.List,
 		return nil, nil, err
 	}
 	return buf.Bytes(), diags, nil
+}
+
+func operationGenerator(prog *analysis.Program, rules *tagman.Program) *generator {
+	g := &generator{
+		out:     prog.Out,
+		docs:    prog.Descriptions,
+		schemas: object{"Problem": problemSchema()},
+		taken:   map[string]bool{"Problem": true},
+		rules:   make(map[string]map[string]tagman.Check),
+	}
+	if rules != nil {
+		for _, s := range rules.Structs {
+			fields := make(map[string]tagman.Check)
+			for _, f := range s.Fields {
+				fields[f.Name] = f.Check
+			}
+			g.rules[s.Package+"."+s.Name] = fields
+		}
+	}
+	return g
 }
 
 // info is the info object of the description.

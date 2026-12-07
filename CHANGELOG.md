@@ -13,14 +13,27 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 - Runtime MCP embebido con registro manual de rutas, herramientas compuestas,
   prompts y recursos. Aplica la autenticación y la política de la aplicación
-  y despacha las rutas por el handler HTTP de netman. La exposición por
-  directivas llega con el generador. El autenticador indica qué valor verificado
+  y despacha las rutas por el handler HTTP de netman. El autenticador indica qué valor verificado
   de `Authorization` llega a los guards y la aplicación puede reservar sus
   cabeceras de seguridad. El runtime valida los números JSON sin redondearlos,
   aplica el límite de salida también al negociar el protocolo y comprueba el
   plazo tras la autorización y justo antes de entrar al mux. El límite
   de salida se aplica también a los errores por pánico y admite un mínimo
   de 288 bytes para conservar el código de error y el ID de correlación.
+
+- Exposición MCP por directivas, contrato `mcp.json`, montaje por
+  `mcp_gen.go` y extensión de arranque `NetmanMCP`. `-check` verifica
+  las salidas y `-inspect` muestra la selección estática.
+
+### Arreglado
+
+- Si faltan entradas en `go.sum`, el generador emite un solo error con
+  `go mod tidy` como solución.
+- El servidor MCP anuncia la versión de netman enlazada en el binario.
+
+- El montaje MCP rechaza rutas HTTP que alcanzan el path reservado,
+  incluidos los patrones con comodines y prefijos. Un handler de
+  `Compose.MCP` puede coexistir con el montaje.
 
 ## [0.7.0] - 2026-12-07
 

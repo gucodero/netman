@@ -1,0 +1,4 @@
+main.go:1:1: netman: mcp mount /mcp conflicts with HTTP route GET /mcp (NT502)
+main.go:1:1: netman: an mcp mount requires NetmanMCP to configure authentication and authorization (NT506)
+../newman.yaml:3:5: newman: warning: rule structs: "*Controller" of newman.yaml matches no type of the scanned packages (NM603)
+netman: warning: no method has a //netman:get, post, put, patch or delete directive; no HTTP operation can be exposed as an mcp tool (NT006)

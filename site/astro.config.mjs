@@ -65,6 +65,7 @@ export default defineConfig({
 						'guias/errores',
 						'guias/pruebas',
 						'guias/openapi',
+						'guias/mcp',
 						'guias/proyecto-existente',
 					],
 				},

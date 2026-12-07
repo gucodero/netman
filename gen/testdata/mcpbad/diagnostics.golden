@@ -1,0 +1,4 @@
+main.go:1:1: netman: an mcp mount requires NetmanMCP to configure authentication and authorization (NT506)
+main.go:2:1: netman: the output package has two //netman:mcp directives (NT501)
+main.go:9:1: netman: //netman:mcp goes on the output package, a controller or a route method (NT501)
+../newman.yaml:3:5: newman: warning: rule structs: "*Controller" of newman.yaml matches no type of the scanned packages (NM603)

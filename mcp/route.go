@@ -58,7 +58,7 @@ func validateRoute(r Route, mount string, reserved map[string]bool) error {
 		for property, name := range entries.keys {
 			if entries.group == "headers" {
 				name = textproto.CanonicalMIMEHeaderKey(name)
-				if reserved[name] || !functionalHeader(name) {
+				if reserved[name] || !dispatch.FunctionalHeader(name) {
 					return fmt.Errorf("invalid functional header %q", name)
 				}
 			}
@@ -100,17 +100,6 @@ func checkPattern(pattern string) (err error) {
 	}()
 	http.NewServeMux().Handle(pattern, http.NotFoundHandler())
 	return nil
-}
-
-func functionalHeader(name string) bool {
-	name = textproto.CanonicalMIMEHeaderKey(name)
-	switch name {
-	case "Authorization", "Proxy-Authorization", "Cookie", "Cookie2", "Host",
-		"Connection", "Content-Length", "Content-Type", "Transfer-Encoding",
-		"Trailer", "Upgrade", "Te", "Expect", "Forwarded", "X-Request-Id":
-		return false
-	}
-	return httpToken.MatchString(name) && !strings.HasPrefix(name, "X-Forwarded-")
 }
 
 // tenantMatches runs before dispatch. Every

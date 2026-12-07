@@ -12,44 +12,51 @@ type Code string
 // The codes, by stage: NT0xx the program, NT1xx routes and handlers, NT2xx
 // request structs, and NT205 whatever the generated code cannot name (a
 // handler, a type, a field or a middleware that is not exported), NT3xx
-// guards and middlewares, NT4xx layers, NT9xx bugs in netman. Diagnostics of tagman
+// guards and middlewares, NT4xx layers, NT5xx MCP, NT9xx bugs in netman. Diagnostics of tagman
 // (TMxxx) and newman (NMxxx) keep their codes.
 const (
-	CompileError   Code = "NT001"
-	NoPackages     Code = "NT002"
-	NoScope        Code = "NT003"
-	HasApplication Code = "NT004"
-	Reserved       Code = "NT005"
-	NoRoutes       Code = "NT006"
-	BadConfig      Code = "NT007"
-	NotAnalyzed    Code = "NT008"
-	ForeignSpec    Code = "NT009"
-	AppScope       Code = "NT010"
-	ServeCalled    Code = "NT011"
-	NoOutput       Code = "NT012"
-	ScopeElsewhere Code = "NT013"
-	OwnRegister    Code = "NT014"
-	BadDirective   Code = "NT101"
-	BadRoute       Code = "NT102"
-	RouteConflict  Code = "NT103"
-	BadHandler     Code = "NT104"
-	NotModule      Code = "NT105"
-	BadStatus      Code = "NT106"
-	SameOperation  Code = "NT107"
-	TagConflict    Code = "NT108"
-	BadSource      Code = "NT201"
-	PathMismatch   Code = "NT202"
-	BadParamType   Code = "NT203"
-	BodyNotAllowed Code = "NT204"
-	Unexported     Code = "NT205"
-	NoMarshalText  Code = "NT206"
-	UncalledText   Code = "NT207"
-	UnknownGuard   Code = "NT301"
-	NotGuard       Code = "NT302"
-	ScopedWrapper  Code = "NT303"
-	LayerImport    Code = "NT401"
-	DomainTag      Code = "NT402"
-	Internal       Code = "NT901"
+	CompileError     Code = "NT001"
+	NoPackages       Code = "NT002"
+	NoScope          Code = "NT003"
+	HasApplication   Code = "NT004"
+	Reserved         Code = "NT005"
+	NoRoutes         Code = "NT006"
+	BadConfig        Code = "NT007"
+	NotAnalyzed      Code = "NT008"
+	ForeignSpec      Code = "NT009"
+	AppScope         Code = "NT010"
+	ServeCalled      Code = "NT011"
+	NoOutput         Code = "NT012"
+	ScopeElsewhere   Code = "NT013"
+	OwnRegister      Code = "NT014"
+	BadDirective     Code = "NT101"
+	BadRoute         Code = "NT102"
+	RouteConflict    Code = "NT103"
+	BadHandler       Code = "NT104"
+	NotModule        Code = "NT105"
+	BadStatus        Code = "NT106"
+	SameOperation    Code = "NT107"
+	TagConflict      Code = "NT108"
+	BadSource        Code = "NT201"
+	PathMismatch     Code = "NT202"
+	BadParamType     Code = "NT203"
+	BodyNotAllowed   Code = "NT204"
+	Unexported       Code = "NT205"
+	NoMarshalText    Code = "NT206"
+	UncalledText     Code = "NT207"
+	UnknownGuard     Code = "NT301"
+	NotGuard         Code = "NT302"
+	ScopedWrapper    Code = "NT303"
+	LayerImport      Code = "NT401"
+	DomainTag        Code = "NT402"
+	BadMCPDirective  Code = "NT501"
+	MCPMountConflict Code = "NT502"
+	BadMCPName       Code = "NT503"
+	BadMCPBinding    Code = "NT504"
+	MCPNoDoc         Code = "NT505"
+	BadMCPHook       Code = "NT506"
+	ForeignMCP       Code = "NT507"
+	Internal         Code = "NT901"
 )
 
 // DocURL is the address of the documentation of the codes: the heading of
@@ -100,6 +107,13 @@ var registry = []Info{
 	{ScopedWrapper, Error, "Un middleware se construye con el router: no puede ser scoped"},
 	{LayerImport, Warning, "Una capa importa un paquete fuera de sus límites"},
 	{DomainTag, Warning, "Un modelo de dominio declara un tag de transporte o persistencia"},
+	{BadMCPDirective, Error, "Directiva MCP inválida o fuera de lugar"},
+	{MCPMountConflict, Error, "El montaje MCP entra en conflicto con una ruta HTTP"},
+	{BadMCPName, Error, "Nombre de herramienta MCP inválido o repetido"},
+	{BadMCPBinding, Error, "Parámetro sin binding MCP compatible"},
+	{MCPNoDoc, Warning, "Una ruta MCP carece de comentario"},
+	{BadMCPHook, Error, "La extensión NetmanMCP falta o tiene una firma inválida"},
+	{ForeignMCP, Error, "Un destino MCP está ocupado por un archivo ajeno"},
 	{Internal, Error, "Error interno de netman"},
 }
 

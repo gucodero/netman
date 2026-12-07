@@ -1,0 +1,2 @@
+main.go:12:2: netman: mcp cannot bind cookie parameter "session" on OrdersControllerGet (NT504)
+main.go:17:26: netman: warning: mcp tool "orders_get" has no handler comment; describe what the operation does (NT505)

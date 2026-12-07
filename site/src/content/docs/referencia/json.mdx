@@ -76,6 +76,10 @@ Con `-check`, un archivo que ya no se genera y ya no existe sale
 
 Solo con `-inspect`. Describe lo que netman generó.
 
+`program.api.mcp` contiene la ruta de montaje si está habilitada.
+Cada ruta seleccionada incluye `mcp` con `routeId` y `name`. Son los
+metadatos estáticos previos a la extensión `NetmanMCP`.
+
 | Campo | Tipo | Qué trae |
 |---|---|---|
 | `package` | string | la ruta de importación del [paquete de salida](/netman/referencia/cli/#el-paquete-de-salida), el paquete `main` que llama a `netman.Run`, que recibe `netman_gen.go` |

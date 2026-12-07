@@ -1,7 +1,7 @@
 {
 	"$comment": "Generado por site/tools/diagnostics.mjs (npm run diagnostics): no editar a mano.",
 	"source": "netman -explain",
-	"version": "v0.6.0",
+	"version": "v0.7.0",
 	"docUrl": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos",
 	"codes": [
 		{
@@ -207,6 +207,48 @@
 			"severity": "warning",
 			"title": "Un modelo de dominio declara un tag de transporte o persistencia",
 			"group": "Arquitectura"
+		},
+		{
+			"code": "NT501",
+			"severity": "error",
+			"title": "Directiva MCP inválida o fuera de lugar",
+			"group": "MCP"
+		},
+		{
+			"code": "NT502",
+			"severity": "error",
+			"title": "El montaje MCP entra en conflicto con una ruta HTTP",
+			"group": "MCP"
+		},
+		{
+			"code": "NT503",
+			"severity": "error",
+			"title": "Nombre de herramienta MCP inválido o repetido",
+			"group": "MCP"
+		},
+		{
+			"code": "NT504",
+			"severity": "error",
+			"title": "Parámetro sin binding MCP compatible",
+			"group": "MCP"
+		},
+		{
+			"code": "NT505",
+			"severity": "warning",
+			"title": "Una ruta MCP carece de comentario",
+			"group": "MCP"
+		},
+		{
+			"code": "NT506",
+			"severity": "error",
+			"title": "La extensión NetmanMCP falta o tiene una firma inválida",
+			"group": "MCP"
+		},
+		{
+			"code": "NT507",
+			"severity": "error",
+			"title": "Un destino MCP está ocupado por un archivo ajeno",
+			"group": "MCP"
 		},
 		{
 			"code": "NT901",

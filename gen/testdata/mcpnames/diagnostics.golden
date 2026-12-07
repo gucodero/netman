@@ -1,0 +1,2 @@
+main.go:18:1: netman: OrdersControllerGet and OrdersGet produce the same mcp tool name "orders_get" (NT503)
+main.go:26:1: netman: ÉController.Get produces an invalid mcp tool name "é_get" (NT503)

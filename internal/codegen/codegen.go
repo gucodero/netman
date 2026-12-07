@@ -229,12 +229,16 @@ func (g *generator) typ(t types.Type) string {
 // the binary, and netman.Register panics when it is called twice.
 func (g *generator) register() {
 	netman := g.pkg("github.com/gucodero/netman", "netman")
+	compose := ""
+	if g.prog.API.MCP != "" {
+		compose = ", Compose: composeNetmanMCP"
+	}
 	g.printf(`// init registers the application: main runs it with netman.Run().
 func init() {
-	%[1]s.Register(%[1]s.App{Start: newmanStart, Close: newmanClose, Config: netmanConfig, Router: netmanRouter})
+	%[1]s.Register(%[1]s.App{Start: newmanStart, Close: newmanClose, Config: netmanConfig, Router: netmanRouter%[2]s})
 }
 
-`, netman)
+`, netman, compose)
 }
 
 // config writes netmanConfig, which calls NetmanConfig if the application

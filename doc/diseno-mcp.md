@@ -70,9 +70,10 @@ selecciona rutas. `//netman:mcp -` en el método excluye ese método,
 aun cuando el controller esté marcado. La selección de rutas también
 puede alimentar el manifiesto con A desactivado. Diagnosticar directivas
 fuera de lugar, duplicadas o incompatibles y colisiones del montaje con
-otras rutas, incluido OpenAPI. Validar con las reglas del mux que se
-usará en ejecución. La ruta del MCP se reserva una sola vez para los
-métodos del transporte.
+otras rutas, incluido OpenAPI. El selector exterior intercepta el path
+del montaje antes de entrar al mux, para cualquier método HTTP. Validar
+con las reglas del mux si una ruta literal, un comodín o un prefijo
+alcanza ese path.
 
 En `internal/orders/api`, el campo `SKU` describe cómo identificar el
 artículo. El mismo comentario llega a OpenAPI y al esquema de la

@@ -1,0 +1,102 @@
+{
+  "routes": [
+    {
+      "routeId": "OrdersControllerCreate",
+      "method": "POST",
+      "path": "/orders/{tenant}",
+      "status": 201,
+      "bindings": {
+        "body": "json",
+        "path": {
+          "tenant": "tenant"
+        },
+        "query": {
+          "dryRun": "dryRun"
+        }
+      },
+      "tool": {
+        "name": "orders_create",
+        "description": "Create records an order after checking stock for the item.",
+        "inputSchema": {
+          "$defs": {
+            "CreateOrderBody": {
+              "additionalProperties": false,
+              "properties": {
+                "sku": {
+                  "description": "SKU identifies the item whose stock is checked.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sku"
+              ],
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/CreateOrderBody"
+            },
+            "path": {
+              "additionalProperties": false,
+              "properties": {
+                "tenant": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tenant"
+              ],
+              "type": "object"
+            },
+            "query": {
+              "additionalProperties": false,
+              "properties": {
+                "dryRun": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "type": "object"
+        },
+        "outputSchema": {
+          "$defs": {
+            "OrderOut": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/OrderOut"
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "type": "object"
+        },
+        "annotations": {
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "readOnlyHint": false
+        }
+      }
+    }
+  ],
+  "version": 1,
+  "x-generator": "netman"
+}
