@@ -197,6 +197,14 @@ func TestNewPieces(t *testing.T) {
 					strings.Index(repo, "r.http.Find") >= strings.Index(repo, "r.cache.Find") {
 					t.Fatal(repo)
 				}
+				code, out, msg := netman(cwd, "new", "repository", "--source", "http,cache", "orders", "Product")
+				if code != 0 || strings.Contains(msg, "NM603") || strings.Contains(out, "updated newman.yaml") {
+					t.Fatalf("second repository: exit %d\n%s\n%s", code, out, msg)
+				}
+				second := newSnapshot(t, dir)
+				if second["newman.yaml"] != after["newman.yaml"] || second["internal/orders/data/product_repository.go"] == "" {
+					t.Fatal("expected the second repository to reuse the original rules")
+				}
 			}
 			if c.name == "ProductLinux" {
 				model := after["internal/orders/domain/product_linux_model.go"]
@@ -286,15 +294,12 @@ func TestNewFailures(t *testing.T) {
 		{"nested config", "shadows", func(t *testing.T, dir string) {
 			newWrite(t, dir, "cmd/server/newman.yaml", "version: 1\n")
 		}},
-		{"invalid yaml", "reading YAML", func(t *testing.T, dir string) {
+		{"invalid yaml", "NM601", func(t *testing.T, dir string) {
 			newWrite(t, dir, "newman.yaml", "rules: [\n")
 		}},
-		{"overlap", "match", func(t *testing.T, dir string) {
-			newWrite(t, dir, "newman.yaml", "# exact bytes\r\nversion: 1\r\nrules:\r\n  - structs: 'OrdersController' # overlaps the layer rule\r\n    lifetime: auto")
-			// A manually created equivalent feature can lack the api directory.
-			if err := os.RemoveAll(filepath.Join(dir, "internal/orders/api")); err != nil {
-				t.Fatal(err)
-			}
+		{"overlap", "NM602", func(t *testing.T, dir string) {
+			newWrite(t, dir, "newman.yaml", "# exact bytes\r\nversion: 1\r\nrules:\r\n  - structs: 'LegacyController' # overlaps the rule to be added\r\n    lifetime: auto")
+			newWrite(t, dir, "internal/orders/api/legacy_controller.go", "package api\n\ntype LegacyController struct{}\n")
 		}},
 		{"route collision", "NT103", func(t *testing.T, dir string) {
 			newWrite(t, dir, "newman.yaml", "version: 1\nrules:\n  - structs: '*Controller'\n    packages: example.com/app/internal/*/api\n    lifetime: auto\n")
@@ -325,6 +330,12 @@ type LegacyIn struct {
 			dir := newApp(t, "cmd/server")
 			c.prepare(t, dir)
 			before := newSnapshot(t, dir)
+			if c.name == "overlap" {
+				code, out, msg := netman(dir, "new", "controller", "-dry-run", "orders", "Orders")
+				if code != 0 || msg != "" || !strings.Contains(out, `+  - structs: "*Controller"`) {
+					t.Fatalf("expected a rule insertion: exit %d\n%s\n%s", code, out, msg)
+				}
+			}
 			code, out, msg := netman(dir, "new", "controller", "orders", "Orders")
 			if code != 1 || out != "" || !strings.Contains(msg, c.want) || strings.Contains(msg, "name the packages") {
 				t.Fatalf("exit %d, stdout %q, stderr %s", code, out, msg)
@@ -338,6 +349,29 @@ type LegacyIn struct {
 				t.Fatal("failure changed the module")
 			}
 		})
+	}
+}
+
+func TestNewRepositoryPartialCoverage(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads application packages")
+	}
+	dir := newApp(t, "cmd/server")
+	newWrite(t, dir, "newman.yaml", "version: 1\nrules:\n  # cover only HTTP\n  - structs: 'StockHTTPDataSource'\n    lifetime: factory\n")
+	before := newSnapshot(t, dir)
+	for _, flags := range [][]string{nil, {"-dry-run"}} {
+		args := append([]string{"new", "repository"}, flags...)
+		args = append(args, "--source", "http,cache", "orders", "Stock")
+		code, out, msg := netman(dir, args...)
+		if code != 1 || out != "" ||
+			!strings.Contains(msg, "StockHTTPDataSource matched by ") || !strings.Contains(msg, "newman.yaml:4") ||
+			!strings.Contains(msg, "no rule for StockCacheDataSource") ||
+			!strings.Contains(msg, `use one rule that covers all these types, such as structs: "*DataSource" with packages: "example.com/app/internal/*/data/datasource"`) {
+			t.Fatalf("%v: exit %d, stdout %q, stderr %s", args, code, out, msg)
+		}
+		if !reflect.DeepEqual(before, newSnapshot(t, dir)) {
+			t.Fatalf("%v changed the module", args)
+		}
 	}
 }
 
@@ -366,35 +400,49 @@ func TestNewRepositoryBuildConstraints(t *testing.T) {
 
 func TestNewYAMLValidation(t *testing.T) {
 	if testing.Short() {
-		t.Skip("loads application packages and runs the generators")
+		t.Skip("loads application packages")
 	}
 	dir := newApp(t, "cmd/server")
 	for _, tc := range []struct {
-		name, yaml, want string
-		dryOK            bool
+		name, yaml, want, position string
 	}{
-		{"syntax", "rules: [\n", "reading YAML", false},
-		{"schema", "version: 1\nrules:\n  - structs: '*Service'\n    lifetime: invalid\n", "unknown lifetime", true},
+		{"syntax", "rules: [\n", "invalid YAML", "newman.yaml:"},
+		{"schema", "version: 1\nrules:\n  - structs: '*Service'\n    lifetime: invalid\n", "unknown lifetime", "newman.yaml:4:"},
+		{"structs list", "version: 1\nrules:\n  - structs: []\n    lifetime: auto\n", "is not a valid pattern", "newman.yaml:3:"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			newWrite(t, dir, "newman.yaml", tc.yaml)
 			before := newSnapshot(t, dir)
-			code, out, msg := netman(dir, "new", "controller", "-dry-run", "orders", "Orders")
-			if tc.dryOK {
-				if code != 0 || !strings.Contains(out, "+++ b/newman.yaml") || msg != "" {
-					t.Fatalf("dry-run: exit %d, stdout %q, stderr %s", code, out, msg)
+			for _, args := range [][]string{
+				{"new", "controller", "-dry-run", "orders", "Orders"},
+				{"new", "controller", "orders", "Orders"},
+			} {
+				code, out, msg := netman(dir, args...)
+				if code != 1 || out != "" || !strings.Contains(msg, "NM601") ||
+					!strings.Contains(msg, tc.want) || !strings.Contains(msg, tc.position) {
+					t.Fatalf("%v: exit %d, stdout %q, stderr %s", args, code, out, msg)
 				}
-			} else if code != 1 || out != "" || !strings.Contains(msg, tc.want) {
-				t.Fatalf("dry-run: exit %d, stdout %q, stderr %s", code, out, msg)
-			}
-			if !reflect.DeepEqual(before, newSnapshot(t, dir)) {
-				t.Fatal("dry-run changed the module")
-			}
-			code, out, msg = netman(dir, "new", "controller", "orders", "Orders")
-			if code != 1 || out != "" || !strings.Contains(msg, tc.want) ||
-				tc.dryOK && !strings.Contains(msg, "newman:") || !reflect.DeepEqual(before, newSnapshot(t, dir)) {
-				t.Fatalf("apply: exit %d, stdout %q, stderr %s", code, out, msg)
+				if !reflect.DeepEqual(before, newSnapshot(t, dir)) {
+					t.Fatalf("%v changed the module", args)
+				}
 			}
 		})
+	}
+}
+
+func TestNewControllerReusesGlob(t *testing.T) {
+	if testing.Short() {
+		t.Skip("loads application packages and runs the generators")
+	}
+	dir := newApp(t, "cmd/server")
+	const config = "version: 1\nrules:\n  - structs: 'Orders?ontroller'\n    lifetime: auto\n"
+	newWrite(t, dir, "newman.yaml", config)
+	code, out, msg := netman(dir, "new", "controller", "orders", "Orders")
+	if code != 0 || msg != "" || strings.Contains(out, "updated newman.yaml") {
+		t.Fatalf("new controller: exit %d, stdout %q, stderr %s", code, out, msg)
+	}
+	after := newSnapshot(t, dir)
+	if after["newman.yaml"] != config || after["internal/orders/api/orders_controller.go"] == "" {
+		t.Fatal("expected the controller and the original newman.yaml")
 	}
 }

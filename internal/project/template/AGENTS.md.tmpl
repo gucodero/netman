@@ -18,11 +18,16 @@ reflection.
 - Use `go tool netman new feature orders` to scaffold the five layer packages.
 - Add pieces with `go tool netman new usecase orders CreateOrder`,
   `go tool netman new repository --source postgres,http orders Stock` or
-  `go tool netman new controller orders Orders`. These add the missing rules
-  to the root `newman.yaml` and regenerate. They reuse an active rule with
-  the same structs pattern if it covers the package. Keep `newman.yaml` at
-  the module root. Put `-dry-run` before the feature name to preview files and
-  rule changes. Newman validates the configuration during generation.
+  `go tool netman new controller orders Orders`. For each layer, the command
+  adds a layer rule to the root `newman.yaml` when no new type is covered and
+  reuses existing rules when every new type is covered. It never adds exact
+  rules for individual types. With partial coverage, it exits with status 1
+  before writing, including in `-dry-run`. The error names the covered types
+  and the matching rules by file and line, lists the uncovered types, and asks
+  for one rule that covers them all. Keep `newman.yaml` at the module root.
+  Put `-dry-run` before the feature name to preview files and rule changes.
+  Newman validates the original and edited configuration before writing or
+  previewing changes and checks for overlapping rules during generation.
   Keep the feature name in lower case and reserve `platform` for shared
   infrastructure. Write acronyms as in `HttpClient` and omit the piece
   suffix from the PascalCase name.

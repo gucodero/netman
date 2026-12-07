@@ -14,8 +14,8 @@ rules:
     packages: example.com/app/internal/*/usecase
     lifetime: factory
 `
-	rules := rulesFor("example.com/app", "orders", "usecase")
-	if got, err := addRules([]byte(exact), rules); got != nil || err != nil {
+	rules := rulesFor("example.com/app", NewRequest{Feature: "orders", Kind: "usecase", Name: "CreateOrder"})
+	if got, err := addRules("newman.yaml", []byte(exact), rules); got != nil || err != nil {
 		t.Fatalf("exact rule should not be replaced: %q, %v", got, err)
 	}
 	for _, c := range []struct {
@@ -27,7 +27,7 @@ rules:
 		{"flow", "version: 1\nrules: [{structs: '*Controller', lifetime: auto}] # keep", "{structs: '*Controller', lifetime: auto}] # keep"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := addRules([]byte(c.before), rules)
+			got, err := addRules("newman.yaml", []byte(c.before), rules)
 			if err != nil || !strings.Contains(string(got), c.preserved) {
 				t.Fatalf("insert: %q, %v", got, err)
 			}
@@ -45,7 +45,7 @@ rules:
 		"", "version: 1\nrules: true", "version: 1\nversion: 1",
 		"version: 1\n---\nversion: 1", "{version: 1}",
 	} {
-		if got, err := addRules([]byte(bad), rules); got != nil || err == nil {
+		if got, err := addRules("newman.yaml", []byte(bad), rules); got != nil || err == nil {
 			t.Errorf("invalid input %q yielded %q, %v", bad, got, err)
 		}
 	}
@@ -53,7 +53,7 @@ rules:
 
 func TestNewmanRuleCoverage(t *testing.T) {
 	for _, kind := range []string{"usecase", "repository", "controller"} {
-		for _, rule := range rulesFor("example.com/app", "orders", kind) {
+		for _, rule := range rulesFor("example.com/app", NewRequest{Feature: "orders", Kind: kind, Name: "Stock", Sources: []string{"http", "cache"}}) {
 			for _, c := range []struct {
 				packages string
 				covered  bool
@@ -68,11 +68,24 @@ func TestNewmanRuleCoverage(t *testing.T) {
 				if c.packages != "" {
 					before += "    packages: '" + c.packages + "'\n"
 				}
-				got, err := addRules([]byte(before), []layerRule{rule})
+				got, err := addRules("newman.yaml", []byte(before), []layerRule{rule})
 				if err != nil || (got == nil) != c.covered {
 					t.Errorf("%s with packages %q: got %q, %v", rule.structs, c.packages, got, err)
 				}
 			}
 		}
+	}
+}
+
+func TestNewmanPartialDataSourceCoverage(t *testing.T) {
+	rules := rulesFor("example.com/app", NewRequest{
+		Feature: "orders", Kind: "repository", Name: "Stock", Sources: []string{"http", "cache"},
+	})
+	before := []byte("version: 1\nrules:\n  - structs: 'StockHTTP*'\n    lifetime: factory\n")
+	got, err := addRules("newman.yaml", before, rules)
+	if got != nil || err == nil ||
+		!strings.Contains(err.Error(), "StockHTTPDataSource matched by newman.yaml:3") ||
+		!strings.Contains(err.Error(), "no rule for StockCacheDataSource") {
+		t.Fatalf("partial coverage: %s, %v", got, err)
 	}
 }

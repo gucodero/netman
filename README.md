@@ -699,10 +699,15 @@ netman añade `_usecase` o `_model` al nombre de archivo.
 `new feature` crea los cinco paquetes con `doc.go` bajo `internal/<feature>`
 (`domain`, `usecase`, `data`, `data/datasource` y `api`). Las piezas
 requieren los paquetes `domain` y `usecase` y una única entrada que llame a
-`netman.Run()`. Añaden a `newman.yaml` de la raíz las reglas por capa que
-faltan, conservan las reglas y comentarios existentes, y regeneran el
-módulo. Si una regla activa tiene el mismo patrón de `structs` y cubre
-el paquete de la pieza, se reutiliza esa regla. Los comandos de pieza
+`netman.Run()`. Para cada capa de la pieza, añaden una regla por capa a
+`newman.yaml` de la raíz si ningún tipo nuevo está cubierto. Si todos están
+cubiertos por reglas activas, las conservan con sus tiempos de vida y
+comentarios. Si solo algunos están cubiertos, el comando sale con 1 antes
+de escribir, también con `-dry-run`. El mensaje indica el archivo y la línea
+de las reglas que cubren cada tipo, enumera los tipos sin regla y pide usar
+una regla que los cubra a todos. `netman new` nunca añade reglas exactas
+por tipo. Al regenerar, newman comprueba los solapamientos (NM602).
+Los comandos de pieza
 rechazan un `newman.yaml` en el directorio de la entrada o en cualquier
 directorio entre la entrada y la raíz. El esqueleto solo escribe sus cinco
 archivos.
@@ -711,9 +716,9 @@ El repositorio prueba las fuentes indicadas en orden y pasa a la
 siguiente al recibir `domain.ErrNotFound`. Usa el modelo que ya declare
 `domain` o crea uno mínimo. El controller publica `GET /<nombre>/{id}`
 y responde 501 hasta que conectes la operación. `-dry-run` imprime los
-destinos, su contenido y el diff de YAML sin escribir ni generar. Para
-preparar el diff comprueba la sintaxis YAML y que se puedan insertar las
-reglas. Newman valida la configuración durante la generación.
+destinos, su contenido y el diff de YAML sin escribir ni generar. Newman
+valida la configuración original y el resultado de la edición antes de
+escribir o mostrar el plan.
 
 Si la generación falla, netman retira los archivos nuevos y restaura el
 YAML. Si falla la escritura de los generados, conserva la pieza y el YAML

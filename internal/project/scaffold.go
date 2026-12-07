@@ -34,6 +34,10 @@ var sourceTypes = map[string]sourceType{
 	"cache":    {"Cache", "Entry", "entry"},
 }
 
+func dataSourceName(name, source string) string {
+	return name + sourceTypes[source].Type + "DataSource"
+}
+
 type scaffoldData struct {
 	Import, Feature, Name, Slug, Private string
 	Layer, Purpose                       string
@@ -94,7 +98,7 @@ func scaffold(dir, module string, r NewRequest, domainFiles []string) ([]newFile
 			for _, source := range r.Sources {
 				t := sourceTypes[source]
 				data.Source = source
-				data.DataSource = r.Name + t.Type + "DataSource"
+				data.DataSource = dataSourceName(r.Name, source)
 				data.Representation = data.Private + t.Type + t.Representation
 				prefix := "data/datasource/" + stem + "_" + source
 				add(prefix+".go", "datasource", false)

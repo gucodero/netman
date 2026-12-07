@@ -175,6 +175,7 @@ func planNew(ctx context.Context, cwd string, r NewRequest) (newPlan, error) {
 	if err != nil || !filepath.IsLocal(rel) {
 		return p, fmt.Errorf("entry %s is outside module %s", entryDir, dir)
 	}
+	// Reject even a dangling symlink that could later shadow the root.
 	for d := entryDir; d != dir; d = filepath.Dir(d) {
 		f := filepath.Join(d, newmanYAML)
 		if _, err := os.Lstat(f); err == nil {
@@ -197,11 +198,8 @@ func planNew(ctx context.Context, cwd string, r NewRequest) (newPlan, error) {
 			return p, err
 		}
 	}
-	p.yamlAfter, err = addRules(p.yamlBefore, rulesFor(mod.Path, r.Feature, r.Kind))
-	if err != nil {
-		return p, fmt.Errorf("%s: %w", filepath.Join(dir, newmanYAML), err)
-	}
-	return p, nil
+	p.yamlAfter, err = addRules(filepath.Join(dir, newmanYAML), p.yamlBefore, rulesFor(mod.Path, r))
+	return p, err
 }
 
 // existingPath walks components without following symlinks. On

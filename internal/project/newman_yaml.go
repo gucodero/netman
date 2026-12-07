@@ -1,120 +1,117 @@
 package project
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
-	"path"
-	"slices"
 	"strings"
 
+	newman "github.com/gucodero/newman/gen"
 	"go.yaml.in/yaml/v3"
 )
 
 type layerRule struct {
 	structs, packages, lifetime string
 	targetPackage               string
+	types                       []string
 }
 
-func rulesFor(module, feature, kind string) []layerRule {
-	rule := func(structs, layer, lifetime string) layerRule {
-		return layerRule{structs, module + "/internal/*/" + layer, lifetime, module + "/internal/" + feature + "/" + layer}
+func rulesFor(module string, r NewRequest) []layerRule {
+	rule := func(structs, layer, lifetime string, types ...string) layerRule {
+		return layerRule{
+			structs, module + "/internal/*/" + layer, lifetime,
+			module + "/internal/" + r.Feature + "/" + layer, types,
+		}
 	}
-	switch kind {
+	name := r.Name + pieceSuffix[r.Kind]
+	switch r.Kind {
 	case "usecase":
-		return []layerRule{rule("*UseCase", "usecase", "auto")}
+		return []layerRule{rule("*UseCase", "usecase", "auto", name)}
 	case "controller":
-		return []layerRule{rule("*Controller", "api", "auto")}
+		return []layerRule{rule("*Controller", "api", "auto", name)}
 	default:
+		var sources []string
+		for _, source := range r.Sources {
+			sources = append(sources, dataSourceName(r.Name, source))
+		}
 		return []layerRule{
-			rule("*Repository", "data", "auto"),
-			rule("*DataSource", "data/datasource", "singleton"),
+			rule("*Repository", "data", "auto", name),
+			rule("*DataSource", "data/datasource", "singleton", sources...),
 		}
 	}
 }
 
-func yamlFields(node *yaml.Node) (map[string]*yaml.Node, error) {
-	if node.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("line %d: expected a mapping", node.Line)
-	}
-	out := make(map[string]*yaml.Node, len(node.Content)/2)
-	for i := 0; i < len(node.Content); i += 2 {
-		key, value := node.Content[i], node.Content[i+1]
-		if out[key.Value] != nil {
-			return nil, fmt.Errorf("line %d: key %q appears twice", key.Line, key.Value)
+func missingRules(existing []newman.Rule, rules []layerRule) ([]layerRule, error) {
+	var missing []layerRule
+	for _, rule := range rules {
+		var covered, uncovered []string
+		for _, name := range rule.types {
+			var positions []string
+			for _, active := range existing {
+				if active.MatchesStruct(name, rule.targetPackage) {
+					pos := active.Position
+					positions = append(positions, fmt.Sprintf("%s:%d", pos.File, pos.Line))
+				}
+			}
+			if len(positions) == 0 {
+				uncovered = append(uncovered, name)
+			} else {
+				covered = append(covered, name+" matched by "+strings.Join(positions, ", "))
+			}
 		}
-		out[key.Value] = value
+		switch {
+		case len(uncovered) == 0:
+		case len(covered) == 0:
+			missing = append(missing, rule)
+		default:
+			return nil, fmt.Errorf("partial rule coverage in %s: %s; no rule for %s; use one rule that covers all these types, such as structs: %q with packages: %q",
+				rule.targetPackage, strings.Join(covered, "; "), strings.Join(uncovered, ", "), rule.structs, rule.packages)
+		}
 	}
-	return out, nil
+	return missing, nil
 }
 
-func addRules(before []byte, rules []layerRule) ([]byte, error) {
+func addRules(path string, before []byte, rules []layerRule) ([]byte, error) {
+	var after []byte
 	if before == nil {
-		return []byte("version: 1\nrules:\n" + ruleLines(rules, "  ", "\n")), nil
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(before))
-	var doc, extra yaml.Node
-	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("reading YAML: %w", err)
-	}
-	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		after = []byte("version: 1\nrules:\n" + ruleLines(rules, "  ", "\n"))
+	} else {
+		config, ds := newman.ParseConfig(path, before)
+		if ds.HasErrors() {
+			return nil, errors.New(ds.Format(""))
+		}
+		var err error
+		rules, err = missingRules(config.Rules, rules)
 		if err != nil {
 			return nil, err
 		}
-		return nil, errors.New("expected one YAML document")
-	}
-	root := doc.Content[0]
-	fields, err := yamlFields(root)
-	if err != nil {
-		return nil, err
-	}
-	rules = slices.Clone(rules)
-	seq := fields["rules"]
-	if seq != nil {
-		if seq.Kind != yaml.SequenceNode {
-			return nil, errors.New("rules must be a list")
+		if len(rules) == 0 {
+			return nil, nil
 		}
-		for _, item := range seq.Content {
-			r, err := yamlFields(item)
-			if err != nil {
-				return nil, err
-			}
-			if st, pkg := r["structs"], r["packages"]; st != nil && st.Kind == yaml.ScalarNode {
-				rules = slices.DeleteFunc(rules, func(want layerRule) bool {
-					if st.Value != want.structs {
-						return false
-					}
-					return pkg == nil || pkg.Kind == yaml.ScalarNode && matchesPackage(pkg.Value, want.targetPackage)
-				})
+		body, bom := strings.CutPrefix(string(before), "\ufeff")
+		var doc yaml.Node
+		if err := yaml.Unmarshal(before, &doc); err != nil {
+			return nil, fmt.Errorf("%s: reading YAML for insertion: %w", path, err)
+		}
+		root := doc.Content[0]
+		var seq *yaml.Node
+		for i := 0; i < len(root.Content); i += 2 {
+			if root.Content[i].Value == "rules" {
+				seq = root.Content[i+1]
+				break
 			}
 		}
+		after, err = spliceRules(body, root, seq, rules)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if bom {
+			after = append([]byte("\ufeff"), after...)
+		}
 	}
-	if len(rules) == 0 {
-		return nil, nil
-	}
-	body, bom := strings.CutPrefix(string(before), "\ufeff")
-	after, err := spliceRules(body, root, seq, rules)
-	if err != nil {
-		return nil, err
-	}
-	var updated yaml.Node
-	if err := yaml.Unmarshal(after, &updated); err != nil {
-		return nil, fmt.Errorf("cannot insert rules: %w", err)
-	}
-	if bom {
-		after = append([]byte("\ufeff"), after...)
+	if _, ds := newman.ParseConfig(path, after); ds.HasErrors() {
+		return nil, errors.New(ds.Format(""))
 	}
 	return after, nil
-}
-
-// matchesPackage follows newman's package patterns for scoped rules.
-func matchesPackage(pattern, pkg string) bool {
-	if dir, ok := strings.CutSuffix(pattern, "/..."); ok {
-		return pkg == dir || strings.HasPrefix(pkg, dir+"/")
-	}
-	ok, _ := path.Match(pattern, pkg)
-	return ok
 }
 
 func ruleLines(rules []layerRule, indent, eol string) string {

@@ -380,15 +380,19 @@ rules:
     lifetime: singleton
 ```
 
-Al crear el primer tipo de una capa, el comando de pieza añade la regla
-activa correspondiente si falta. `new usecase` añade la de `*UseCase`,
-`new controller` la de `*Controller` y `new repository` las de
+Para cada capa de la pieza, el comando añade la regla correspondiente si
+ningún tipo nuevo de esa capa está cubierto. `new usecase` usa `*UseCase`,
+`new controller` usa `*Controller` y `new repository` usa
 `*Repository` y `*DataSource`, porque crea tipos en ambos paquetes.
 `new feature` deja intacto `newman.yaml`, incluso si todavía no existe.
 Así cada regla nueva tiene tipos desde su primera generación y evita
-NM603 por capas vacías. Si una regla activa tiene el mismo patrón de
-`structs` y cubre el paquete de la pieza, se reutiliza con su tiempo de
-vida. Esto incluye la regla general de controllers que escribe `init`.
+NM603 por capas vacías. Si las reglas activas cubren todos los tipos nuevos
+de una capa por nombre y paquete, se reutilizan con sus tiempos de vida,
+incluida la regla general de controllers de `init`. Con cobertura parcial,
+el comando sale con 1 antes de escribir, también con `-dry-run`. El mensaje
+indica qué regla cubre cada tipo, con archivo y línea de `Rule.Position`,
+enumera los tipos sin regla y pide usar una regla que los cubra a todos,
+como la de la capa. El comando nunca añade reglas exactas por tipo.
 Newman compara `structs` y `packages` con patrones de
 ruta y rechaza dos reglas que coincidan en un tipo
 (`newman v0.7.0 internal/config/config.go:95`, `:106`;
@@ -397,8 +401,9 @@ ruta y rechaza dos reglas que coincidan en un tipo
 Cuando haga falta añadir reglas, leer el YAML y localizar `rules` para
 insertar las entradas sin reescribir las existentes ni sus comentarios.
 Crear el archivo si falta, añadir la clave si está ausente y expandir
-`rules: []` cuando corresponda. Si el YAML es inválido o su forma impide
-la inserción, indicar el archivo y el problema. Al regenerar, newman
+`rules: []` cuando corresponda. Validar la configuración original y la editada con newman al preparar
+el plan, también con `-dry-run`. Si la forma del YAML impide insertar
+una regla, indicar el archivo y el problema. Al regenerar, newman
 detecta las reglas que se solapan sobre tipos nuevos o preexistentes.
 El diagnóstico indica qué reglas debe acotar el autor.
 
