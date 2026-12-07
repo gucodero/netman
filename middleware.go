@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/gucodero/netman/internal/dispatch"
 )
 
 // Middleware wraps a handler: it runs code before and after the requests
@@ -39,6 +41,24 @@ type Wrapper interface {
 // does not take what it got for the whole response.
 func Handler(cfg Config, h http.Handler) http.Handler {
 	cfg = cfg.withDefaults()
+	router := h
+	mux, _ := router.(*http.ServeMux)
+	h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if expected, ok := dispatch.ExpectedRoute(r); ok {
+			if mux != nil {
+				if _, matched := mux.Handler(r); matched == expected {
+					if r.Context().Err() != nil {
+						return
+					}
+					mux.ServeHTTP(w, r)
+					return
+				}
+			}
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+		router.ServeHTTP(w, r)
+	})
 	for i := len(cfg.Middlewares) - 1; i >= 0; i-- {
 		h = cfg.Middlewares[i](h)
 	}

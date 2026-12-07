@@ -1,6 +1,7 @@
 package netman
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,7 +15,7 @@ type App struct {
 	// Start builds the eager singletons of newman: newmanStart.
 	Start func() error
 	// Close closes the singletons of newman: newmanClose. Run calls it
-	// also when Start, Config or Router fail.
+	// also when Start, Config, Router or Compose fail.
 	Close func() error
 	// Config returns the configuration of the server: netmanConfig, which
 	// calls NetmanConfig if the application declares it.
@@ -22,6 +23,8 @@ type App struct {
 	// Router builds the middlewares and routes each request to its
 	// handler: netmanRouter.
 	Router func() (http.Handler, error)
+	// Compose optionally mounts an outer handler around the wrapped API.
+	Compose func(api http.Handler) (http.Handler, error)
 }
 
 // noApp is what Run logs when nothing called Register.
@@ -63,10 +66,10 @@ func Register(app App) {
 // Run runs the application registered with Register and exits the
 // process: it never returns.
 //
-// Run calls Start, Config and Router of the App, serves the routes until
-// the process gets SIGINT or SIGTERM, and calls Close, also when
-// Start, Config or Router fail. The process exits with 0 after an orderly
-// shutdown, and with 1 if any of those steps fails. The error goes to the
+// Run calls Start, Config, Router and the optional Compose of the App. It
+// serves until the process gets SIGINT or SIGTERM, and calls Close, also
+// when Start, Config, Router or Compose fail. The process exits with 0 after
+// an orderly shutdown, and with 1 if any step fails. The error goes to the
 // default logger of slog. If the server stops with an error, it uses the
 // Logger of the Config. If nothing called Register, Run
 // logs that no application is registered and exits with 1.
@@ -105,6 +108,18 @@ func run(app App) int {
 		slog.Error("netman: building the router", "err", err)
 		closeApp(app)
 		return 1
+	}
+	h = Handler(cfg, h)
+	if app.Compose != nil {
+		h, err = app.Compose(h)
+		if err == nil && h == nil {
+			err = errors.New("the composer returned a nil handler")
+		}
+		if err != nil {
+			slog.Error("netman: composing the server handler", "err", err)
+			closeApp(app)
+			return 1
+		}
 	}
 	code := serveApplication(cfg, h)
 	if !closeApp(app) {

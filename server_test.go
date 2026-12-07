@@ -88,7 +88,7 @@ func stopInFlight(t *testing.T, cfg Config) *inFlight {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	cfg.Logger = slog.New(slog.DiscardHandler)
-	go func() { s.served <- serve(ctx, cfg.withDefaults(), ln, h) }()
+	go func() { s.served <- serve(ctx, cfg.withDefaults(), ln, Handler(cfg, h)) }()
 	go func() {
 		resp, err := http.Get("http://" + ln.Addr().String() + "/")
 		if err != nil {

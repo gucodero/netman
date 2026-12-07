@@ -7,6 +7,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"slices"
@@ -339,5 +340,32 @@ func TestRunExits(t *testing.T) {
 	}
 	if want := "ERROR " + noApp + "\n"; !strings.HasSuffix(string(out), want) {
 		t.Errorf("the process printed %q, want a line that ends with %q", out, want)
+	}
+}
+
+func TestRunCompose(t *testing.T) {
+	f := &fakeApp{}
+	calls := 0
+	f.cfg.Middlewares = []Middleware{func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			next.ServeHTTP(w, r)
+		})
+	}}
+	app := f.app()
+	app.Compose = func(api http.Handler) (http.Handler, error) {
+		_ = f.call("Compose")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		if calls != 1 || w.Header().Get("X-Request-ID") == "" || w.Code != http.StatusNotFound {
+			t.Errorf("composed API had %d middleware calls, headers %v and status %d", calls, w.Header(), w.Code)
+		}
+		return nil, errors.New("composition failed")
+	}
+	if got := run(app); got != 1 {
+		t.Errorf("run exit = %d, want 1", got)
+	}
+	if got := f.calls(); !slices.Equal(got, []string{"Start", "Config", "Router", "Compose", "Close"}) {
+		t.Errorf("calls = %v", got)
 	}
 }

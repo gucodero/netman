@@ -9,6 +9,19 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- Runtime MCP embebido con registro manual de rutas, herramientas compuestas,
+  prompts y recursos. Aplica la autenticación y la política de la aplicación
+  y despacha las rutas por el handler HTTP de netman. La exposición por
+  directivas llega con el generador. El autenticador indica qué valor verificado
+  de `Authorization` llega a los guards y la aplicación puede reservar sus
+  cabeceras de seguridad. El runtime valida los números JSON sin redondearlos,
+  aplica el límite de salida también al negociar el protocolo y comprueba el
+  plazo tras la autorización y justo antes de entrar al mux. El límite
+  de salida se aplica también a los errores por pánico y admite un mínimo
+  de 288 bytes para conservar el código de error y el ID de correlación.
+
 ## [0.7.0] - 2026-12-07
 
 ### Agregado
