@@ -109,7 +109,7 @@ func (s *server) httpHandler() http.Handler {
 			if s.api == nil {
 				http.NotFound(w, r)
 			} else {
-				if len(ids) != 0 && s.remote == nil {
+				if len(ids) != 0 && len(s.remotes) == 0 && !s.gateway {
 					r = dispatch.WithRouteLookup(r, s.routePattern)
 				}
 				s.api.ServeHTTP(w, r)

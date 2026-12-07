@@ -1,0 +1,77 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"github.com/gucodero/netman"
+	"github.com/gucodero/netman/mcp"
+)
+
+//go:generate go run github.com/gucodero/netman/cmd/netman mcp gateway generate
+
+func NetmanMCP(c *mcp.Config, services []mcp.GatewayService) error {
+	// Set Authenticate or OAuth and Authorize for the gateway. Set
+	// Delegate on each service's Remote configuration when using OAuth.
+	// With Authenticate, you can also use AcceptAudience.
+	return errors.New("configure gateway authentication and service delegation")
+}
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("netman: the server stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	pinned, err := pinnedServices()
+	if err != nil {
+		return err
+	}
+	cfg := mcp.NewGateway("/mcp")
+	services := make([]mcp.GatewayService, 0, len(pinned))
+	for _, item := range pinned {
+		base := item.URL
+		if key, ok := strings.CutPrefix(base, "${"); ok && strings.HasSuffix(key, "}") {
+			key = strings.TrimSuffix(key, "}")
+			value, found := os.LookupEnv(key)
+			if !found || strings.TrimSpace(value) == "" {
+				return fmt.Errorf("gateway service %q: environment variable %s is unset or empty", item.Name, key)
+			}
+			base = value
+		}
+		services = append(services, mcp.GatewayService{
+			Name: item.Name, Prefix: item.Prefix, Routes: item.Routes,
+			Remote: mcp.RemoteConfig{APIBaseURL: base, PolicyURL: strings.TrimSuffix(base, "/") + "/mcp"},
+		})
+	}
+	if err := NetmanMCP(cfg, services); err != nil {
+		return err
+	}
+	for _, service := range services {
+		if err := cfg.AddService(service); err != nil {
+			return err
+		}
+	}
+	if err := addTools(cfg); err != nil {
+		return err
+	}
+	handler, err := cfg.Compose(nil)
+	if err != nil {
+		return err
+	}
+	addr := os.Getenv("NETMAN_MCP_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8081"
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return netman.Serve(ctx, netman.Config{Addr: addr}, handler)
+}

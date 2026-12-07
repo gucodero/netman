@@ -11,6 +11,14 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ### Agregado
 
+- Gateway MCP de varios servicios con `netman mcp gateway init` y
+  `netman mcp gateway generate [-check]`. Usa manifiestos locales fijados,
+  prefijos obligatorios y únicos, filtros por ID, política vigente y delegación
+  por servicio. Los saltos devuelven `route_unavailable` ante fallos de disponibilidad
+  previos al envío a la API. Las llamadas remotas directas devuelven el
+  mismo error que una ruta ausente o denegada.
+  Las compuestas del gateway pueden invocar esos servicios con
+  `mcp.CallGatewayRoute` y un plazo por salto.
 - OAuth opcional para el MCP embebido, con descubrimiento de recurso
   protegido, desafíos Bearer y verificación de audiencia, expiración y
   scopes. La aplicación verifica los tokens y puede suministrar una credencial
@@ -36,6 +44,8 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ### Arreglado
 
+- El arranque identifica explícitamente los esquemas ausentes de las
+  herramientas compuestas y las variables de URL del gateway sin valor.
 - El despacho remoto solo alcanza el patrón del ID confirmado cuando
   ese ID sigue expuesto en el montaje MCP de la API.
 

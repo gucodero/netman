@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -162,8 +163,8 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 				return nil, unavailable()
 			}
 			catalog := s.tools
-			if s.remote != nil {
-				catalog = s.remoteTools(ctx, "call", req.Params.Arguments, req.Params.Name)
+			if s.gateway || len(s.remotes) != 0 {
+				catalog = s.remoteCall(ctx, req.Params.Arguments, req.Params.Name)
 			}
 			item, ok := catalog[req.Params.Name]
 			called = item
@@ -173,7 +174,8 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 			}
 			op := item.op
 			op.Action, op.Arguments = "call", req.Params.Arguments
-			if !ok || !s.allowed(ctx, op, item.authorize) {
+			if !ok || !s.allowed(ctx, op, item.authorize) ||
+				(s.gateway && item.remote != nil && !s.confirmGatewayCall(ctx, item, op.Arguments)) {
 				if ctx.Err() != nil {
 					return operationTimeout(method)
 				}
@@ -217,8 +219,8 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 				cursor = req.Params.Cursor
 			}
 			catalog := s.tools
-			if s.remote != nil {
-				catalog = s.remoteTools(ctx, "list", nil, "")
+			if s.gateway || len(s.remotes) != 0 {
+				catalog = s.remoteTools(ctx)
 			}
 			items := visible(ctx, s, catalog, func(item registeredTool) Operation { return item.op })
 			result, err = page(s, p, method, cursor, items, limit, func(names []string, next string) sdk.Result {
@@ -263,6 +265,10 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 			})
 		case *sdk.CallToolRequest:
 			result, err = called.run(ctx, req)
+			if errors.Is(err, errGatewayRouteUnavailable) {
+				event.Outcome = "unavailable"
+				return nil, unavailable()
+			}
 		default:
 			result, err = next(ctx, method, req)
 		}

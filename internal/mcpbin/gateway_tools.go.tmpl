@@ -1,0 +1,21 @@
+package main
+
+import "github.com/gucodero/netman/mcp"
+
+// addTools registers composed tools with their own authorization policies.
+func addTools(c *mcp.Config) error {
+	// To register a tool, import context and encoding/json, then use:
+	//
+	// return c.AddTool(mcp.Tool{
+	//     Name: "summary",
+	//     InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false}`),
+	//     OutputSchema: json.RawMessage(`{"type":"object","properties":{"ready":{"type":"boolean"}},"required":["ready"]}`),
+	//     Authorize: func(_ context.Context, p mcp.Principal, _ mcp.Operation) bool {
+	//         return p.Actor == "operator"
+	//     },
+	//     Handler: func(_ context.Context, _ mcp.Principal, _ json.RawMessage) (any, error) {
+	//         return map[string]bool{"ready": true}, nil
+	//     },
+	// })
+	return nil
+}

@@ -43,24 +43,28 @@ func Init(cwd, target, manifest string) error {
 	if err != nil {
 		return err
 	}
+	return scaffold(dir, []scaffoldFile{
+		{"main.go", []byte(mainSource)},
+		{manifestFile, data},
+		{outputFile, generated},
+	})
+}
+
+type scaffoldFile struct {
+	name string
+	data []byte
+}
+
+func scaffold(dir string, files []scaffoldFile) error {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return err
 	}
 	success := false
 	defer func() {
 		if !success {
-			// Remove only the files this invocation created.
 			_ = os.Remove(dir)
 		}
 	}()
-	files := []struct {
-		name string
-		data []byte
-	}{
-		{"main.go", []byte(mainSource)},
-		{manifestFile, data},
-		{outputFile, generated},
-	}
 	var created []string
 	for _, file := range files {
 		name := filepath.Join(dir, file.name)
@@ -95,7 +99,11 @@ func Generate(cwd, target string, check bool) error {
 	if err != nil {
 		return err
 	}
-	dest := filepath.Join(dir, outputFile)
+	return writeGenerated(dir, outputFile, "netman mcp generate", src, check)
+}
+
+func writeGenerated(dir, file, command string, src []byte, check bool) error {
+	dest := filepath.Join(dir, file)
 	old, err := os.ReadFile(dest)
 	if err == nil && bytes.Equal(old, src) {
 		return nil
@@ -104,7 +112,7 @@ func Generate(cwd, target string, check bool) error {
 		return err
 	}
 	if check {
-		return fmt.Errorf("%s is missing or out of date; run netman mcp generate", dest)
+		return fmt.Errorf("%s is missing or out of date; run %s", dest, command)
 	}
 	if old != nil && !bytes.HasPrefix(old, []byte(header)) {
 		return fmt.Errorf("refusing to overwrite %s", dest)
@@ -185,7 +193,7 @@ type descriptor struct {
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
-func render(data []byte) ([]byte, error) {
+func parseManifest(data []byte) ([]descriptor, error) {
 	var manifest struct {
 		Generator string `json:"x-generator"`
 		Version   int    `json:"version"`
@@ -226,6 +234,14 @@ func render(data []byte) ([]byte, error) {
 			InputSchema: r.Tool.InputSchema, OutputSchema: r.Tool.OutputSchema,
 			Annotations: r.Tool.Annotations,
 		})
+	}
+	return routes, nil
+}
+
+func render(data []byte) ([]byte, error) {
+	routes, err := parseManifest(data)
+	if err != nil {
+		return nil, err
 	}
 	compiled, err := json.Marshal(routes)
 	if err != nil {

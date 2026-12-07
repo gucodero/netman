@@ -271,3 +271,75 @@ la siguiente consulta. Para conservar el ID al renombrar un handler en Go,
 usa `//netman:mcp id=IDOriginal` en el método. Un cambio de método,
 patrón, bindings, esquemas o estado de éxito exige volver a fijar el
 manifiesto para que B vuelva a ofrecer la operación.
+
+## Un gateway
+
+Crea un módulo propio para reunir herramientas HTTP de varios servicios MCP
+embebidos.
+
+```sh
+netman mcp gateway init ./mcp-gateway
+cd mcp-gateway
+```
+
+Guarda una copia revisada de cada `mcp.json` en el módulo del gateway y
+declárala en `gateway.yaml`.
+
+```yaml
+services:
+  - name: orders
+    url: ${ORDERS_URL}
+    manifest: contracts/orders/mcp.json
+    prefix: orders
+    include: ["OrdersController*"]
+    exclude: ["OrdersControllerDelete"]
+  - name: inventory
+    url: https://inventory.example.com
+    manifest: contracts/inventory/mcp.json
+    prefix: inventory
+```
+
+`url` acepta una URL literal o una referencia completa como `${ORDERS_URL}`,
+que se resuelve al arrancar. El nombre de la variable debe cumplir
+`[A-Za-z_][A-Za-z0-9_]*`. Si falta o está vacía, el arranque indica el servicio
+y la variable. La política usa `/mcp` bajo esa base por defecto.
+Si el servicio usa otro montaje, ajusta `Remote.PolicyURL` en `NetmanMCP`.
+La API y la política comparten origen y usan HTTPS salvo en loopback.
+
+`include` y `exclude` comparan patrones de `path.Match` con el `routeId`
+dentro de cada servicio. Sin inclusiones, incluido `include: []`, se
+consideran todos los IDs. La exclusión prevalece. Cada servicio requiere un
+`prefix` único con la gramática `[a-z0-9_-]+`. El prefijo `orders` publica
+el nombre vigente `lookup` como `orders.lookup`. Los nombres vigentes con
+puntos quedan fuera del catálogo. Cada llamada consulta solo al servicio
+dueño del prefijo. Una baja, caída o deriva de contrato retira las rutas
+afectadas.
+
+```sh
+netman mcp gateway generate
+netman mcp gateway generate -check
+go mod tidy
+go run .
+```
+
+Los dos comandos del generador usan los archivos fijados y funcionan sin red.
+Completa `NetmanMCP` en `main.go` antes de arrancar. Configura la autenticación
+y autorización del gateway. Con OAuth, configura `Delegate` en el
+`Remote` de cada servicio para las credenciales de política y API. Con
+`Authenticate` también puedes usar `AcceptAudience` para reenviar la
+credencial entrante si corresponde al receptor y al principal. El destino
+incluye `Service`, `Kind` y `URL`.
+
+En `tools.go`, registra compuestas con `AddTool`. Cada compuesta requiere un
+nombre sin puntos, su propia autorización y esquemas de objeto de entrada y
+salida.
+Desde el handler llama a
+`mcp.CallGatewayRoute(ctx, "inventory", "InventoryControllerCount", args, 2*time.Second)`
+para ejecutar un salto por ID. El salto verifica la política vigente,
+la autorización del gateway y los argumentos, y aplica el menor de
+su plazo y el de la compuesta. Comprueba tanto el error de Go como
+`result.IsError` antes de seguir al siguiente salto. Al propagar el error de un salto
+que falla antes del envío a la API por disponibilidad, el cliente recibe
+`route_unavailable`. Las compuestas
+orquestan las operaciones y conservan sus efectos ya ejecutados si un
+salto posterior falla.

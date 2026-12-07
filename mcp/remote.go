@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"path"
@@ -16,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gucodero/netman/internal/dispatch"
@@ -28,6 +31,8 @@ import (
 type Destination struct {
 	Kind string
 	URL  string
+	// Service is the configured gateway service name, or empty in form B.
+	Service string
 }
 
 // RemoteConfig connects pinned HTTP routes to a live service. Credential hooks
@@ -36,9 +41,12 @@ type RemoteConfig struct {
 	// APIBaseURL and PolicyURL must share an origin and use HTTPS outside loopback.
 	APIBaseURL string
 	PolicyURL  string
-	Client     *http.Client
+	// Client defaults to the standard HTTP client. Custom transports should
+	// emit httptrace connection events to identify failures before dispatch.
+	Client *http.Client
 	// AcceptAudience verifies that incoming is valid for this destination and
-	// principal. The MCP OAuth bearer is never eligible for API passthrough.
+	// principal. An MCP OAuth bearer cannot pass through to an API or from
+	// a gateway to a policy endpoint.
 	AcceptAudience func(ctx context.Context, p Principal, destination Destination, incoming string) bool
 	// Delegate returns a destination Authorization value for the actor and
 	// tenant, or an error if they cannot be delegated. It may use token exchange.
@@ -49,11 +57,14 @@ type RemoteConfig struct {
 }
 
 type remoteService struct {
-	cfg      RemoteConfig
-	api      url.URL
-	client   http.Client
-	mu       sync.Mutex
-	failures map[[32]byte]time.Time
+	name, prefix string
+	tools        map[string]registeredTool
+	contracts    map[string]string
+	cfg          RemoteConfig
+	api          url.URL
+	client       http.Client
+	mu           sync.Mutex
+	failures     map[[32]byte]time.Time
 }
 
 func (c *RemoteConfig) build() (*remoteService, error) {
@@ -142,7 +153,7 @@ func servicePort(u *url.URL) uint64 {
 func (r *remoteService) credential(ctx context.Context, dest Destination, oauth bool) (string, bool) {
 	id := requestIdentity(ctx)
 	cfg := r.cfg
-	blockPassthrough := oauth && dest.Kind == "api"
+	blockPassthrough := oauth && (dest.Kind == "api" || r.name != "")
 	if !blockPassthrough && id.incoming != "" && cfg.AcceptAudience != nil &&
 		cfg.AcceptAudience(ctx, id.principal, dest, id.incoming) {
 		return id.incoming, ctx.Err() == nil
@@ -154,7 +165,7 @@ func (r *remoteService) credential(ctx context.Context, dest Destination, oauth 
 	if err != nil || value == "" || ctx.Err() != nil {
 		return "", false
 	}
-	if sameCredential(value, id.incoming) || blockPassthrough && containsBearer(value, id.incoming) {
+	if sameCredential(value, id.incoming) || (blockPassthrough || r.name != "") && containsCredentialToken(value, id.incoming) {
 		// The adapter must not turn failed audience verification into passthrough.
 		return "", false
 	}
@@ -167,9 +178,9 @@ func sameCredential(a, b string) bool {
 		strings.TrimSpace(a) == strings.TrimSpace(b)
 }
 
-func containsBearer(value, incoming string) bool {
-	bearer := strings.Fields(incoming)
-	return len(bearer) == 2 && slices.Contains(strings.Fields(value), bearer[1])
+func containsCredentialToken(value, incoming string) bool {
+	fields := strings.Fields(incoming)
+	return len(fields) == 2 && slices.Contains(strings.Fields(value), fields[1])
 }
 
 func (s *server) queryPolicy(ctx context.Context, remote *remoteService, q policyQuery) (policyResponse, bool) {
@@ -186,7 +197,7 @@ func (s *server) queryPolicy(ctx context.Context, remote *remoteService, q polic
 		event.Duration = time.Since(start)
 		s.observe(event)
 	}()
-	dest := Destination{Kind: "policy", URL: remote.cfg.PolicyURL}
+	dest := Destination{Kind: "policy", URL: remote.cfg.PolicyURL, Service: remote.name}
 	credential, ok := remote.credential(ctx, dest, s.oauth != nil)
 	if !ok {
 		return response, false
@@ -241,97 +252,84 @@ func (s *server) queryPolicy(ctx context.Context, remote *remoteService, q polic
 	return response, ok
 }
 
-func (s *server) remoteTools(ctx context.Context, action string, args json.RawMessage, name string) map[string]registeredTool {
-	catalog := make(map[string]registeredTool)
-	ids := make([]string, 0, len(s.routesByID))
-	for id := range s.routesByID {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	var decisions policyResponse
-	var ok bool
-	if len(ids) > 0 && (action == "list" || toolName.MatchString(name)) {
-		decisions, ok = s.queryPolicy(ctx, s.remote, policyQuery{Version: policyVersion, RouteIDs: ids, Action: action, Name: name, Arguments: args})
-	}
-	counts := make(map[string]int)
-	if ok {
-		for _, id := range ids {
-			d := decisions.Routes[id]
-			if d.Exposed && toolName.MatchString(d.Name) {
-				counts[d.Name]++
-			}
-		}
-		for _, id := range ids {
-			d := decisions.Routes[id]
-			if !d.Exposed || !d.Allowed || counts[d.Name] != 1 || (action == "call" && d.Name != name) {
-				continue
-			}
-			route := s.routesByID[id]
-			if d.ContractHash != contractHash(route) {
-				continue
-			}
-			item := s.tools[route.Name]
-			info := *item.info
-			annotations := sdk.ToolAnnotations(d.Annotations)
-			info.Name, info.Description, info.Annotations = d.Name, d.Description, &annotations
-			item.info, item.op.Name = &info, d.Name
-			catalog[d.Name] = item
-		}
-	}
-	// Local extensions share the public namespace with effective route names.
-	for name, item := range s.tools {
-		if item.op.Kind == "tool" && counts[name] == 0 {
-			catalog[name] = item
-		} else if item.op.Kind == "tool" {
-			delete(catalog, name)
-		}
-	}
-	return catalog
-}
-
-func (s *server) dispatchRemote(ctx context.Context, op Operation, route Route, req *http.Request, out *jsonschema.Schema) (result *sdk.CallToolResult) {
+func (s *server) dispatchRemote(ctx context.Context, remote *remoteService, op Operation, route Route, req *http.Request, out *jsonschema.Schema) (result *sdk.CallToolResult, err error) {
 	// Keep the complete escaped target, including escaped slash parameters.
-	base := s.remote.api
+	base := remote.api
 	escaped := strings.TrimSuffix(base.EscapedPath(), "/") + req.URL.EscapedPath()
 	for _, segment := range strings.Split(strings.TrimPrefix(escaped, "/"), "/") {
 		value, _ := url.PathUnescape(segment)
 		if value == "." || value == ".." {
-			return toolError("invalid_arguments", "The arguments do not match the route bindings.")
+			return toolError("invalid_arguments", "The arguments do not match the route bindings."), nil
 		}
 	}
 	base.Path, _ = url.PathUnescape(escaped)
 	base.RawPath, base.RawQuery = escaped, req.URL.RawQuery
 	req.URL, req.RequestURI = &base, ""
 	if req.ContentLength > s.cfg.Limits.MaxRequestBodyBytes {
-		return toolError("invalid_arguments", "The request body exceeds the limit.")
+		return toolError("invalid_arguments", "The request body exceeds the limit."), nil
 	}
-	credential, ok := s.remote.credential(ctx, Destination{Kind: "api", URL: s.remote.cfg.APIBaseURL}, s.oauth != nil)
+	if ctx.Err() != nil {
+		return nil, s.remoteUnavailable(ctx, op.Name, "dispatch_deadline")
+	}
+	credential, ok := remote.credential(ctx, Destination{Kind: "api", URL: remote.cfg.APIBaseURL, Service: remote.name}, s.oauth != nil)
+	if ctx.Err() != nil {
+		return nil, s.remoteUnavailable(ctx, op.Name, "dispatch_deadline")
+	}
 	if !ok {
-		return toolError("access_denied", "The API credential is unavailable.")
+		return nil, s.remoteUnavailable(ctx, op.Name, "credential_unavailable")
 	}
 	req.Header.Set("Authorization", credential)
 	req.Header.Set(dispatch.RouteHeader, route.RouteID)
 	start := time.Now()
 	event := Event{Stage: "dispatch", RequestID: requestIdentity(ctx).requestID, Method: "tools/call", Tool: op.Name}
 	defer func() {
-		event.Outcome = "tool_error"
-		if result != nil && !result.IsError {
-			event.Outcome = "ok"
+		if event.Outcome == "" {
+			event.Outcome = "tool_error"
+			if result != nil && !result.IsError {
+				event.Outcome = "ok"
+			}
 		}
 		event.Duration = time.Since(start)
 		s.observe(event)
 	}()
-	res, err := s.remote.client.Do(req)
+	// Once a connection has been handed to the transport, a failed write
+	// may have reached the API. Keep that failure on the post-dispatch path.
+	var connecting, mayHaveSent atomic.Bool
+	markSent := func() { mayHaveSent.Store(true) }
+	trace := &httptrace.ClientTrace{
+		GetConn:              func(string) { connecting.Store(true) },
+		GotConn:              func(httptrace.GotConnInfo) { markSent() },
+		WroteHeaders:         markSent,
+		WroteRequest:         func(httptrace.WroteRequestInfo) { markSent() },
+		GotFirstResponseByte: markSent,
+	}
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+	res, err := remote.client.Do(req)
 	if err != nil {
-		return internalError(ctx)
+		var dialErr *net.OpError
+		if res == nil && !mayHaveSent.Load() &&
+			(connecting.Load() || errors.As(err, &dialErr) && dialErr.Op == "dial") {
+			event.Outcome = "connection_unavailable"
+			if ctx.Err() != nil {
+				event.Outcome = "dispatch_deadline"
+			}
+			return nil, errGatewayRouteUnavailable
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return internalError(ctx), nil
 	}
 	defer res.Body.Close()
 	event.Status = res.StatusCode
 	w := &capture{sent: res.Header, status: res.StatusCode, limit: s.cfg.Limits.MaxOutputBytes, wroteHeader: true}
 	n, err := io.Copy(&w.body, io.LimitReader(res.Body, int64(w.limit)+1))
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
-		return internalError(ctx)
+		return internalError(ctx), nil
 	}
 	w.overflow = n > int64(w.limit)
-	return s.routeResult(ctx, op, route, w, out)
+	return s.routeResult(ctx, op, route, w, out), nil
 }

@@ -405,6 +405,29 @@ revisado y ejecuta `netman mcp generate ./cmd/mcp`. En CI usa
 sin acceder al servicio. La guía [MCP](https://gucodero.github.io/netman/guias/mcp/#un-binario-aparte)
 detalla la configuración.
 
+### MCP como gateway
+
+`netman mcp gateway init ./mcp-gateway` crea un módulo para publicar
+herramientas HTTP de varios servicios MCP. Fija una copia local de sus
+manifiestos en `gateway.yaml` y configura en `NetmanMCP` la autenticación
+del gateway y la delegación por servicio. La política vigente confirma
+cada ruta por `routeId`, actor y tenant. Los filtros `include` y `exclude`
+operan sobre los IDs del servicio. Cada servicio debe tener un `prefix`
+único que cumpla `[a-z0-9_-]+`. El gateway publica `<prefix>.<nombre vigente>`
+cuando el nombre vigente no contiene puntos. Una llamada consulta únicamente
+al servicio dueño de ese prefijo. Con OAuth, configura `Delegate` en cada
+servicio.
+
+`netman mcp gateway generate` compila los contratos locales. En CI,
+`netman mcp gateway generate -check` comprueba la salida sin red. Desde
+una compuesta de `AddTool` en `tools.go`, `mcp.CallGatewayRoute` invoca
+un servicio por nombre e ID con un plazo propio por salto. Cada compuesta
+requiere esquemas de objeto de entrada y salida. Al propagar un fallo de disponibilidad
+previo al envío a la API, incluido el vencimiento del plazo del salto, el
+cliente recibe `route_unavailable`. La guía
+[MCP](https://gucodero.github.io/netman/guias/mcp/#un-gateway) muestra la
+configuración completa.
+
 ## Generador
 
 `go run github.com/gucodero/netman/cmd/netman ./...` corre en memoria tagman
@@ -807,6 +830,9 @@ netman [generate] [flags] [packages]
 
 `netman mcp init [-manifest file] ./cmd/mcp` crea el segundo binario y
 `netman mcp generate [-check] [directory]` genera o comprueba su cliente HTTP.
+`netman mcp gateway init <directory>` crea el módulo del gateway y
+`netman mcp gateway generate [-check] [directory]` compila los contratos
+de `gateway.yaml` o comprueba la salida.
 
 `netman init [-dir d] [module path]` crea la app y
 `netman dev [-addr a] [-tags t] [packages] [-- args]` la sirve con recarga.
