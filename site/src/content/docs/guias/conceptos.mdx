@@ -4,7 +4,6 @@ description: 'Las piezas de netman, cómo recorre una petición y por qué funci
 ---
 
 import { Aside, Steps, LinkCard, CardGrid, Card } from '@astrojs/starlight/components';
-import TutorialCode from '../../../components/TutorialCode.astro';
 import Quiz from '../../../components/Quiz.astro';
 
 Esta guía te da el modelo mental de netman: qué piezas tiene, cómo se reparten
@@ -27,38 +26,52 @@ pruebas y `openapi.json`.
 
 ## Las piezas
 
-Hay cinco conceptos. Cada uno es un struct cuyo nombre termina en un sufijo
-(salvo un middleware, que también puede ser una función). Ese sufijo, con una
-regla de [`newman.yaml`](/netman/guias/modulos/), lo registra como **módulo de
-newman**: newman escribe su constructor y le pasa sus
-dependencias, que son sus campos.
+Las piezas de una feature se registran con las reglas por nombre y paquete
+de [newman.yaml](/netman/guias/modulos/). Newman genera sus constructores y
+les pasa las dependencias que declaran como campos.
 
-| Pieza | Qué hace | Cómo la reconoce netman | En el tutorial |
-|---|---|---|---|
-| **Controller** | atiende las rutas: lee la petición y llama al service | sufijo `Controller` y métodos con `//netman:get`, `//netman:post`… | `TasksController` |
-| **Service** | tiene las reglas del dominio | sufijo `Service` | `TasksService` |
-| **Repository** | guarda y lee los datos | sufijo `Repository` | `TasksRepository` |
-| **Guard** | decide si la petición pasa: `Allow(ctx, r) error` | sufijo `Guard`, nombrado en `//netman:use` | `AuthGuard` |
-| **Middleware** | envuelve la petición: `Wrap(next http.Handler) http.Handler`, o una función `func(http.Handler) http.Handler` | sufijo `Middleware` (el módulo), nombrado en `//netman:use` | `NoStoreMiddleware`, `AllowAnyOrigin` |
+| Pieza | Qué hace | Dónde vive |
+|---|---|---|
+| Controller | recibe `In`, consulta un repositorio o llama a un caso de uso y devuelve `Out` | `internal/<feature>/api` |
+| Caso de uso | ejecuta una operación con modelos y repositorios del dominio | `internal/<feature>/usecase` |
+| Repositorio | implementa la interfaz de `domain` y coordina fuentes | `internal/<feature>/data` |
+| Fuente de datos | integra un sistema externo o local y convierte sus datos en modelos | `internal/<feature>/data/datasource` |
+| Guard | decide si la petición pasa con `Allow(ctx, r) error` | `api` de la feature |
+| Middleware | envuelve el handler con `Wrap` o una función | `api` de la feature o configuración global |
 
-Un controller que depende de un service es, sencillamente, un struct con un
-campo:
+En la app de `init`, el controller tiene un campo para el caso de uso.
+La directiva sobre el método define su ruta:
 
-<TutorialCode step="07-servicios" file="tasks/tasks.go" mark="{15-20}" collapse={['1-13', '21-105']} />
+```go title="internal/hello/api/hello_controller.go"
+package api
 
-Y una ruta es un método con una directiva en su comentario y una sola firma,
-`(ctx, In) (Out, error)`:
+import (
+	"context"
 
-<TutorialCode step="07-servicios" file="tasks/tasks.go" mark="{22-36}" collapse={['1-21', '37-105']} />
+	"example.com/app/internal/hello/usecase"
+)
 
-<Aside type="note" title="Sin @Module: el paquete es el módulo">
-  netman no tiene un equivalente de `@Module` de NestJS. El paquete de Go
-  agrupa lo que va junto (`tasks` tiene su controller, su service, su
-  repository, su guard y sus middlewares) y las reglas de `newman.yaml` valen
-  para todos los paquetes del módulo de Go. Un controller nuevo en otro
-  paquete, como `health` en el
-  [paso 13](/netman/tutorial/13-produccion/), se registra sin tocar nada más.
-</Aside>
+// HelloController greets.
+//
+//netman:prefix /hello
+type HelloController struct {
+	greet *usecase.GreetUseCase
+}
+
+// Greet returns a greeting for name.
+//
+//netman:get /{name}
+func (c *HelloController) Greet(ctx context.Context, in GreetIn) (GreetingOut, error) {
+	greeting, err := c.greet.Execute(ctx, in.toInput())
+	if err != nil {
+		return GreetingOut{}, problem(err)
+	}
+	return c.toOut(greeting), nil
+}
+```
+
+[La guía Estructura](/netman/guias/estructura/) explica dónde van los modelos,
+las interfaces y las conversiones entre capas.
 
 ### Lo que no escribes
 
@@ -79,7 +92,7 @@ Cómo se arma todo eso está en
 
 ## Cómo arranca
 
-`main` llama a `netman.Run()`, que corre lo que registró `netman_gen.go`:
+`cmd/server/main.go` llama a `netman.Run()`, que corre lo que registró `netman_gen.go`:
 construye los singletons eager de newman, llama a tu `NetmanConfig`, arma el
 router con sus middlewares y sirve las rutas hasta SIGINT o SIGTERM. Al
 terminar cierra los singletons y **sale del proceso**: con 0 tras un apagado
@@ -135,7 +148,7 @@ cambia es la forma: decoradores en Nest, directivas y tags en netman.
 | `@HttpCode(201)` | `//netman:status 201` |
 | `@Param('id')`, `@Query('q')`, `@Headers('x-id')` | campos de `In` con `path:"id"`, `query:"q"`, `header:"X-Id"` (y `cookie:"session"`) |
 | `@Body()` | el campo `Body` de `In` |
-| providers `@Injectable()` | services y repositories: módulos de newman desde structs |
+| providers `@Injectable()` | casos de uso y repositorios: módulos de newman desde structs |
 | providers con scope de request | `lifetime: auto`: un módulo que depende de algo de la petición es uno por petición, y esa vida sube por el grafo |
 | guards (`CanActivate`) y `@UseGuards` | un struct con `Allow(ctx, r) error` y `//netman:use` |
 | middleware | un módulo con `Wrap` o una función `netman.Middleware`, con `//netman:use` o en `NetmanConfig` |

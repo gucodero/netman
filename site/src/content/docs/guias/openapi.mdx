@@ -4,8 +4,6 @@ description: 'openapi.json generado desde tus tipos, comentarios y reglas: info,
 ---
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
-import TutorialCode from '../../../components/TutorialCode.astro';
-import TutorialDiff from '../../../components/TutorialDiff.astro';
 import RequestPlayground from '../../../components/RequestPlayground.astro';
 import Terminal from '../../../components/Terminal.astro';
 
@@ -19,7 +17,8 @@ documento sale de tu código.
 `openapi.json` describe la API en **OpenAPI 3.1**. netman lo escribe en el
 directorio del paquete de `main` que llama a `netman.Run()` (el
 [paquete de salida](/netman/guias/generador/#el-paquete-de-salida)), junto a
-`netman_gen.go`, cada vez que genera:
+`netman_gen.go`. En la app de `init`, su ruta es
+`cmd/server/openapi.json`:
 
 - **Se versiona en el repo**, como los demás archivos generados. Así el
   cambio de la API se ve en el mismo diff que el cambio del código.
@@ -28,9 +27,9 @@ directorio del paquete de `main` que llama a `netman.Run()` (el
 
 <Terminal
   commands={['netman -check ./...']}
-  output={`netman: netman_gen.go is out-of-date; run go generate
-netman: openapi.json is out-of-date; run go generate
-netman: netman_gen_test.go is out-of-date; run go generate`}
+  output={`netman: cmd/server/netman_gen.go is out-of-date; run go generate
+netman: cmd/server/openapi.json is out-of-date; run go generate
+netman: cmd/server/netman_gen_test.go is out-of-date; run go generate`}
   title="Una ruta cambiada sin generar"
 />
 
@@ -74,11 +73,24 @@ falla con NT009 para que lo muevas o le cambies el nombre.
 
 ## `info`: el comentario del paquete de `main`
 
-El comentario del paquete de `main` da `info`. Su texto es la descripción, y
+El comentario del paquete de `cmd/server/main.go` da `info`. Su texto es la descripción, y
 tres directivas dan el título, la versión y, si quieres, la ruta en la que se
 sirve el archivo:
 
-<TutorialCode step="12-openapi" file="main.go" mark="{1-7}" />
+```go title="cmd/server/main.go"
+// Tareas tracks tasks. It lists, creates, updates, and deletes them.
+// Write operations require an editor token in the Authorization header.
+//
+//netman:title Tareas API
+//netman:version 1.0.0
+//netman:openapi /openapi.json
+//go:generate go run github.com/gucodero/netman/cmd/netman ../../...
+package main
+
+import "github.com/gucodero/netman"
+
+func main() { netman.Run() }
+```
 
 | Directiva | Da | Sin ella |
 |---|---|---|
@@ -110,7 +122,7 @@ no necesita leerlo del disco.
   `//netman:openapi /tasks`:
 
   ```
-  main.go:7:1: netman: //netman:openapi /tasks conflicts with a route: GET /tasks matches the same requests as GET /tasks (NT103)
+  cmd/server/main.go:7:1: netman: //netman:openapi /tasks conflicts with a route: GET /tasks matches the same requests as GET /tasks (NT103)
   	openapi.json is served at GET /tasks; choose another path
   ```
 
@@ -131,10 +143,8 @@ El `operationId` es también el nombre del método del
 [cliente de pruebas](/netman/guias/pruebas/). netman no quita el nombre del
 método del comentario: escríbelo pensando en quien lee la documentación.
 
-En el tutorial, los comentarios de los handlers se reescriben para la
-documentación:
-
-<TutorialDiff step="12-openapi" file="tasks/tasks.go" context={2} />
+Escribe el resumen y la descripción junto al handler, en el controller
+de `internal/<feature>/api`.
 
 ### Paths: `{path...}` y `{$}`
 

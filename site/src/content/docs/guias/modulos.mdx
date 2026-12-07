@@ -1,62 +1,60 @@
 ---
 title: 'Módulos e inyección: newman.yaml'
-description: 'Controllers, services, repositories, guards y middlewares como módulos de newman: newman.yaml, lifetime auto y el scope de cada petición.'
+description: 'Reglas por capa de newman.yaml, inyección de dependencias y duración de los módulos.'
 ---
 
 import { Aside, LinkCard, CardGrid, Tabs, TabItem } from '@astrojs/starlight/components';
-import TutorialCode from '../../../components/TutorialCode.astro';
-import TutorialDiff from '../../../components/TutorialDiff.astro';
 import RequestPlayground from '../../../components/RequestPlayground.astro';
-import Quiz from '../../../components/Quiz.astro';
-
-En esta guía aprendes cómo netman conecta tus piezas: qué hace a un struct
-un módulo, cómo se escribe `newman.yaml`, cuándo un módulo es singleton y
-cuándo uno por petición, y qué dicen los diagnósticos cuando algo falta.
 
 ## Módulos desde structs
 
-Controllers, services, repositories, guards y middlewares son
-[módulos de newman desde structs](https://github.com/gucodero/newman#módulos-desde-structs-structs):
+Newman registra tipos mediante las reglas de `newman.yaml`. Por ejemplo,
+`GreetUseCase` coincide con `*UseCase` y su paquete con
+`example.com/app/internal/*/usecase`.
 
-- **El sufijo del nombre del tipo lo registra**, con una regla de
-  `newman.yaml`: `TasksService` es un módulo por la regla `structs: "*Service"`.
-- **Cada campo es una dependencia**, salvo los marcados con `newman:"-"`.
-  newman busca un módulo del tipo del campo y se lo pasa al constructor.
-- **No escribes el constructor**: newman lo genera en
-  `newman_structs_gen.go`, en el paquete del tipo.
+Cada campo inyectado es una dependencia, incluso si es privado. Newman
+genera el constructor `New<Tipo>` en `newman_structs_gen.go`, junto al
+tipo. En el ejemplo, el caso de uso recibe una interfaz del dominio.
+Newman la resuelve usando el repositorio con
+`//newman:bind domain.GreetingRepository`.
 
-En el tutorial, el controller depende del service y el service del
-repository. El repository guarda su estado en campos con `newman:"-"`, que no
-son dependencias, y los inicializa en `Init()`:
+```go title="internal/hello/usecase/greet.go"
+package usecase
 
-<Tabs>
-  <TabItem label="Controller">
+import (
+	"context"
 
-    <TutorialCode step="07-servicios" file="tasks/tasks.go" mark="{18-20}" collapse={['1-14', '21-105']} />
+	"example.com/app/internal/hello/domain"
+)
 
-  </TabItem>
-  <TabItem label="Service">
+// GreetInput supplies the name and shout option for a greeting.
+type GreetInput struct {
+	Name  string
+	Shout bool
+}
 
-    <TutorialCode step="07-servicios" file="tasks/service.go" mark="{15-17}" collapse={['18-120']} />
+// GreetUseCase looks up and formats a greeting.
+type GreetUseCase struct {
+	greetings domain.GreetingRepository
+}
 
-  </TabItem>
-  <TabItem label="Repository">
+// Execute returns the greeting with the requested casing.
+func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greeting, error) {
+	greeting, err := u.greetings.Find(ctx, in.Name)
+	if err != nil {
+		return domain.Greeting{}, err
+	}
+	if in.Shout {
+		greeting = greeting.Uppercase()
+	}
+	return greeting, nil
+}
+```
 
-    <TutorialCode step="07-servicios" file="tasks/repository.go" mark="{14-18}" ins={['newman:"-"']} collapse={['40-95']} />
-
-  </TabItem>
-  <TabItem label="Lo que genera newman">
-
-    <TutorialCode step="07-servicios" file="tasks/newman_structs_gen.go" />
-
-  </TabItem>
-</Tabs>
-
-- Si el tipo tiene `Init()` (o `Init() error`), el constructor lo llama una
-  vez asignados los campos; con error, el constructor devuelve `(*T, error)`.
-- El constructor se llama `New<Tipo>`: `NewTasksRepository()`. Tu código y tus
-  pruebas pueden llamarlo; la prueba del [paso 11](/netman/tutorial/11-pruebas/)
-  lo usa para crear un repositorio propio.
+Si el tipo declara `Init()` o `Init() error`, el constructor lo llama tras
+asignar los campos. Con `Init() error`, el constructor devuelve
+`(*T, error)`. Los campos privados que guardan estado, como un mutex o un
+mapa, llevan `newman:"-"` para quedar fuera de la inyección.
 
 <Aside type="tip" title="Un campo que no es dependencia">
   Todo campo sin `newman:"-"` es una dependencia, también los no exportados.
@@ -66,37 +64,32 @@ son dependencias, y los inicializa en `Init()`:
 
 ## newman.yaml
 
-Las reglas van en `newman.yaml`. newman lo busca desde el directorio de
-`main` hacia arriba, hasta la raíz del módulo: lo normal es ponerlo junto a
-`go.mod`. Estas son las reglas de `netman init`, todas activas:
+Newman busca `newman.yaml` desde el directorio de ejecución hacia la raíz
+del módulo. La app pone el archivo junto a `go.mod`, donde también lo
+encuentra al generar desde `cmd/server`. Estas son sus reglas activas:
 
-```yaml
+```yaml title="newman.yaml"
+# yaml-language-server: $schema=https://raw.githubusercontent.com/gucodero/newman/main/newman.schema.json
 version: 1
 rules:
   - structs: "*Controller"
+    packages: "example.com/app/internal/*/api"
     lifetime: auto
-  - structs: "*Service"
+  - structs: "*UseCase"
+    packages: "example.com/app/internal/*/usecase"
     lifetime: auto
   - structs: "*Repository"
+    packages: "example.com/app/internal/*/data"
     lifetime: auto
-  - structs: "*Guard"
-    lifetime: auto
-  - structs: "*Middleware"
-    lifetime: auto
+  - structs: "*DataSource"
+    packages: "example.com/app/internal/*/data/datasource"
+    lifetime: singleton
 ```
 
-`netman init` escribe activa la de `*Controller` y comentadas las demás, que
-se descomentan con el primer tipo de cada clase:
-
-<TutorialCode step="01-instalacion" file="newman.yaml" />
-
-En el tutorial, el [paso 7](/netman/tutorial/07-servicios/) descomenta
-`*Service` y `*Repository` al crear el primer service y el primer repository:
-
-<TutorialDiff step="07-servicios" file="newman.yaml" />
-
-La primera línea, `yaml-language-server`, apunta al esquema de `newman.yaml`:
-con ella, los editores lo validan y autocompletan.
+Añade reglas para [guards o middlewares](/netman/guias/guards-middlewares/)
+cuando agregues los primeros módulos de esos tipos. `netman new` agrega
+las reglas por capa que necesita cada pieza. La primera línea del archivo
+apunta al esquema que usan los editores para validar y autocompletar.
 
 ### Las claves de una regla
 
@@ -106,13 +99,13 @@ admite cada regla, según el
 
 | Clave | Qué es |
 |---|---|
-| `structs` | un patrón de `path.Match` para el nombre del tipo: `"*Service"` es cualquier tipo que termine en `Service` |
+| `structs` | un patrón de `path.Match` para el nombre del tipo: `"*UseCase"` coincide con los nombres que terminan en `UseCase` |
 | `funcs` | lo mismo para funciones constructoras (en lugar de `structs`) |
 | `packages` | opcional: limita la regla a paquetes (una ruta, un patrón o una ruta terminada en `/...`) |
 | `lifetime` | `singleton`, `factory`, `scoped` o `auto` |
 
-Las reglas de netman usan `lifetime: auto` en todas las clases, y es lo que
-explica el resto de esta guía.
+`init` fija `singleton` para las fuentes de datos y usa `auto` para
+controllers, casos de uso y repositorios.
 
 ## La vida de un módulo: `lifetime: auto`
 
@@ -123,14 +116,14 @@ Con `lifetime: auto`, newman infiere la vida de cada módulo:
   módulo `Scoped` o uno que lee `*http.Request`, directa o indirectamente.
 
 La vida por petición **sube por el grafo**: si el repository depende de algo
-de la petición, el service que lo usa también es uno por petición, y el
-controller que usa ese service, también.
+de la petición, el caso de uso que lo recibe y su controller también son
+uno por petición.
 
 | Si el módulo… | entonces es… | Ejemplo |
 |---|---|---|
-| no depende de nada de la petición | singleton | `TasksController`, `TasksService` y `TasksRepository` del tutorial |
-| tiene un campo `*http.Request` o `context.Context` (lo que trae cada petición, según `NewmanScope`) | uno por petición | un service que lee el usuario de la petición |
-| depende de un módulo que es uno por petición | uno por petición | el controller de ese service |
+| no depende de nada de la petición | singleton | `HelloController`, `GreetUseCase` y `GreetingRepository` |
+| tiene un campo `*http.Request` o `context.Context` (lo que trae cada petición, según `NewmanScope`) | uno por petición | un guard que lee el usuario de la petición |
+| depende de un módulo que es uno por petición | uno por petición | el controller que depende de ese módulo |
 
 <Aside type="caution" title="Un singleton comparte su estado">
   En el tutorial, los tres módulos son singletons: el mapa de tareas vive
@@ -153,7 +146,7 @@ petición:
   `NoStoreMiddleware`:
 
   ```
-  tasks/tasks.go:19:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
+  internal/tasks/api/tasks_controller.go:21:1: netman: middleware NoStoreMiddleware is scoped, but netman builds it once, with the router (NT303)
   	a middleware is a singleton: read what each request brings from the *http.Request in the handler that Wrap returns, not from fields
   	with lifetime auto, it is scoped when it depends on a scoped module or on a value of the request (context.Context or *http.Request); newman -inspect shows why
   ```
@@ -173,7 +166,20 @@ función, `NewmanScope`. **No la escribes**: netman la declara en
 petición con `newmanBeginScope(r.Context(), r)`, y un módulo que pide
 `context.Context` o `*http.Request` recibe los de esa petición:
 
-<TutorialCode step="01-instalacion" file="netman_scope_gen.go" mark="{10-12}" />
+```go title="cmd/server/netman_scope_gen.go"
+// Code generated by netman. DO NOT EDIT.
+
+package main
+
+import (
+	netmancontext "context"
+	netmanhttp "net/http"
+)
+
+// NewmanScope declares what each request brings: netman begins a scope of
+// newman per request with its context and the request.
+func NewmanScope(ctx netmancontext.Context, r *netmanhttp.Request) {}
+```
 
 Al terminar el handler, netman cierra el scope con su error (`End(err)`)
 **antes** de responder: una transacción del scope se confirma o se deshace
@@ -218,23 +224,19 @@ internal/hello/scope.go:8:6: netman: NewmanScope is declared in example.com/app/
 
 ## Módulos sin regla
 
-Las convenciones de newman siguen activas: una función
-`New<Nombre>Singleton` (o `New<Nombre>Scoped`, `New<Nombre>Factory`) es un
-constructor, y lo que devuelve es un módulo, sin regla en `newman.yaml`. En el
-[paso 10](/netman/tutorial/10-configuracion/), `NewSettingsSingleton` crea
-la configuración que recibe `NetmanConfig`:
-
-<TutorialCode step="10-configuracion" file="config.go" mark="{16-30}" collapse={['1-12', '31-51']} />
+Una función `New<Nombre>Singleton` (o `New<Nombre>Scoped`,
+`New<Nombre>Factory`) registra como módulo el valor que devuelve.
+Por ejemplo, el constructor `NewSettingsSingleton` de
+[`cmd/server/config.go`](/netman/guias/configuracion/#netmanconfig)
+provee el parámetro de `NetmanConfig`.
 
 ## Diagnósticos
 
 <Tabs>
   <TabItem label="NM603: regla sin tipos">
 
-Mientras ningún tipo lleve el sufijo de una regla, newman lo avisa y
-**genera igual**. Por eso `netman init` deja comentadas las reglas que
-todavía no usas. Real, con la regla `*Guard` descomentada antes de tener
-un guard:
+Si una regla no coincide con ningún tipo por nombre y paquete, newman
+avisa y genera igual. Por ejemplo, con una regla `*Guard` sin tipos:
 
 ```
 newman.yaml:12:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
@@ -243,35 +245,18 @@ newman.yaml:12:5: newman: warning: rule structs: "*Guard" of newman.yaml matches
   </TabItem>
   <TabItem label="NM401: falta un módulo">
 
-Si a un tipo le falta su regla, quien lo pide no lo encuentra. Real, sin la
-regla `*Service`:
-
-```
-tasks/tasks.go:19:2: newman: no provider for *tasks.TasksService, required by parameter tasks of tasks.NewTasksController (NM401)
-	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns *tasks.TasksService, or make it a module with a rule of newman.yaml
-```
-
-El mismo error sale con un campo que no es dependencia y no lleva
-`newman:"-"`. Real, en el [paso 2](/netman/tutorial/02-controller/), cuando
-el mapa vivía en el controller, sin el tag en `mu`:
-
-```
-tasks/tasks.go:24:2: newman: no provider for sync.Mutex, required by parameter mu of tasks.NewTasksController (NM401)
-	declare a constructor New<Name>Singleton, New<Name>Factory or New<Name>Scoped that returns sync.Mutex, or make it a module with a rule of newman.yaml
-```
+Si a un tipo le falta su regla, quien lo pide no lo encuentra. Por ejemplo,
+sin la regla de `*UseCase`, newman informa que
+`api.NewHelloController` no tiene un proveedor de `*usecase.GreetUseCase`.
+El mismo diagnóstico aparece si pides por error un `sync.Mutex` al omitir
+`newman:"-"` en un campo de estado.
 
   </TabItem>
   <TabItem label="NM405: ciclo">
 
-Dos módulos que dependen uno del otro. Real, con un campo
-`svc *TasksService` en el repository:
-
-```
-tasks/service.go:15:6: newman: circular dependency detected (NM405)
-	   *tasks.TasksService (tasks.NewTasksService, singleton)
-	-> *tasks.TasksRepository (tasks.NewTasksRepository, singleton)
-	-> *tasks.TasksService (tasks.NewTasksService, singleton)
-```
+Newman muestra el ciclo de dependencias. Si el caso de uso recibe el
+repositorio y el repositorio recibe el caso de uso, corta ese ciclo y
+mantén el repositorio detrás del contrato de `domain`.
 
   </TabItem>
   <TabItem label="De netman">
@@ -290,28 +275,17 @@ netman también comprueba que lo que usa sea un módulo:
 Real, NT302 con el guard sin su regla en `newman.yaml`:
 
 ```
-tasks/tasks.go:67:1: netman: AuthGuard is not a module of newman (NT302)
+internal/tasks/api/tasks_controller.go:78:1: netman: AuthGuard is not a module of newman (NT302)
 	add a rule to newman.yaml, such as: structs: "*Guard", lifetime: auto (or "*Middleware")
 ```
 
   </TabItem>
 </Tabs>
 
-<Quiz
-  question="Agregas `type AuditService struct{ r *http.Request }` y `TasksService` pasa a tener un campo `audit *AuditService`. ¿Qué vida tiene `TasksController`, que depende de `TasksService`?"
-  options={[
-    'Singleton: los controllers siempre lo son',
-    'Uno por petición: la vida por petición sube por el grafo',
-    'Es un error: un singleton no puede depender de algo por petición',
-  ]}
-  answer={1}
-  explanation="Con `lifetime: auto`, `AuditService` es uno por petición porque lee `*http.Request`; `TasksService` depende de él, así que también; y `TasksController`, que depende de `TasksService`, también."
-/>
-
 ## Ver también
 
 <CardGrid>
-  <LinkCard title="Tutorial: services, repositories e inyección" href="/netman/tutorial/07-servicios/" description="El controller, el service y el repository conectados por newman." />
+  <LinkCard title="Estructura" href="/netman/guias/estructura/" description="La composición por capas y los límites entre features." />
   <LinkCard title="Guards y middlewares" href="/netman/guias/guards-middlewares/" description="Módulos con Allow y con Wrap, y por qué un middleware es singleton." />
   <LinkCard title="Diagnósticos" href="/netman/referencia/diagnosticos/" description="Todos los códigos NTxxx de netman." />
   <LinkCard title="newman" href="https://github.com/gucodero/newman" description="El README de newman: reglas, vidas, scopes y reemplazos en pruebas." />

@@ -15,7 +15,18 @@ cómo decide qué hacer con cada cambio, lo que imprime y sus límites.
 netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 ```
 
-<Terminal title="tareas" commands="go run github.com/gucodero/netman/cmd/netman dev" />
+Desde la raíz del módulo, el patrón por defecto `./...` incluye el servidor
+y los paquetes de todas las features.
+
+<Terminal title="app" commands="go run github.com/gucodero/netman/cmd/netman dev" />
+
+Desde `cmd/server`, pasa `../../...` para incluir las features bajo
+`internal/`. El patrón por defecto solo abarca el árbol de `cmd/server`.
+
+```sh
+cd cmd/server
+go run github.com/gucodero/netman/cmd/netman dev ../../...
+```
 
 ## Flags y argumentos
 
@@ -26,8 +37,7 @@ netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 | `packages` | `./...` | los paquetes que analiza el generador |
 | `-- argumentos` | — | lo que va después de `--` se le pasa a la aplicación |
 
-Corre desde el directorio de `main` o desde la raíz del módulo, con `main`
-en `cmd/app`, dentro de un módulo (sin `go.mod` termina con
+El comando necesita un módulo (sin `go.mod` termina con
 `netman dev runs in a module: there is no go.mod`). Genera el código, compila
 el [paquete de salida](/netman/referencia/cli/#el-paquete-de-salida), el
 paquete `main` que llama a `netman.Run`, y sirve la aplicación desde el

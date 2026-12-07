@@ -55,6 +55,7 @@ export default defineConfig({
 					label: 'Guías',
 					items: [
 						'guias/conceptos',
+						'guias/estructura',
 						'guias/generador',
 						'guias/modulos',
 						'guias/directivas',

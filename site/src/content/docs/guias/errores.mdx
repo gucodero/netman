@@ -4,7 +4,6 @@ description: 'Errores RFC 9457, *netman.Problem, WithCause y el log, el 422 de l
 ---
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
-import TutorialCode from '../../../components/TutorialCode.astro';
 import RequestPlayground from '../../../components/RequestPlayground.astro';
 import Quiz from '../../../components/Quiz.astro';
 
@@ -81,7 +80,28 @@ mismo status, escribe el `*netman.Problem` entero:
 En el tutorial, solo se borra una tarea completada. Si no lo está, la
 respuesta es un 409 con su propio `Type` y `Title`:
 
-<TutorialCode step="06-errores" file="tasks/tasks.go" mark="{229-236}" collapse="1-226" />
+El controller puede devolver este problema desde el mapper de errores
+de `internal/tasks/api/problems.go`:
+
+```go title="internal/tasks/api/problems.go"
+package api
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/gucodero/netman"
+)
+
+func taskNotDone(id int64) *netman.Problem {
+	return &netman.Problem{
+		Status: http.StatusConflict,
+		Type:   "https://example.com/problems/task-not-done",
+		Title:  "Task not done",
+		Detail: fmt.Sprintf("task %d is not done; complete it before deleting it", id),
+	}
+}
+```
 
 <RequestPlayground step="06-errores" ids={['borrar-pendiente']} title="El problema propio" />
 
@@ -97,7 +117,9 @@ respuesta es un 409 con su propio `Type` y `Title`:
 atributo `err`. Así el cliente recibe un mensaje claro y tú conservas el
 error de verdad.
 
-<TutorialCode step="06-errores" file="tasks/tasks.go" mark="{217-225}" collapse={['1-201', '226-236']} />
+En `internal/tasks/api/problems.go`, el mapper puede devolver
+`netman.Conflict("a task titled %q already exists", title).WithCause(err)`.
+Conserva el error de dominio en el log y envía al cliente el problema HTTP.
 
 El cliente recibe el 409 sin la causa:
 

@@ -1,18 +1,19 @@
 ---
 title: 'CLI'
-description: 'Los comandos y flags de netman: generate, init y dev, qué paquetes analiza, qué imprime y sus códigos de salida.'
+description: 'Los comandos y flags de netman: generate, init, new y dev, qué paquetes analiza, qué imprime y sus códigos de salida.'
 ---
 
 import { Aside, Tabs, TabItem, LinkCard, CardGrid } from '@astrojs/starlight/components';
 import Terminal from '../../../components/Terminal.astro';
 
-Esta página reúne todo lo que acepta el comando `netman`: sus tres comandos,
+Esta página reúne todo lo que acepta el comando `netman`: sus comandos,
 cada flag, qué paquetes analiza, qué imprime y con qué código termina.
 
 <Aside type="tip" title="Cómo se ejecuta">
 En una app de netman el comando se corre como herramienta del módulo:
 `go run github.com/gucodero/netman/cmd/netman`, que es lo que hace la línea
-`//go:generate` de `main.go`. En las tablas de esta página se abrevia
+`//go:generate` de `cmd/server/main.go`. También se puede invocar con
+`go tool netman`. En las tablas de esta página se abrevia
 `netman`. Se corre desde el directorio de `main` o, con `./...`, desde la
 raíz del módulo: ver [El paquete de salida](#el-paquete-de-salida).
 </Aside>
@@ -22,6 +23,7 @@ raíz del módulo: ver [El paquete de salida](#el-paquete-de-salida).
 ```
 netman [generate] [flags] [packages]
 netman init [-dir d] [module path]
+netman new <feature|usecase|repository|controller> [flags] ...
 netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 ```
 
@@ -29,9 +31,10 @@ netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 |---|---|---|
 | `netman`, `netman generate` | corre tagman, newman y el generador de netman, y escribe sus archivos solo si todo está bien y el resultado compila | `.` |
 | [`netman init`](#netman-init) | escribe una aplicación nueva | `./...` |
+| [`netman new`](#netman-new) | crea una feature o una pieza de una feature | `./...` para las piezas |
 | [`netman dev`](/netman/referencia/dev/) | sirve la aplicación y la reinicia con cada cambio | `./...` |
 
-`netman -h`, `netman init -h` y `netman dev -h` imprimen la ayuda de cada
+`netman -h`, `netman init -h`, `netman new -h` y `netman dev -h` imprimen la ayuda de cada
 comando y terminan con 0.
 
 ## `netman generate`
@@ -71,16 +74,11 @@ La forma del JSON de `-json` e `-inspect` está en
 | `netman ./...` | el directorio actual y todos los de abajo |
 | `netman dev`, `netman init` | `./...` |
 
-Si un paquete del módulo con directivas `//netman` quedó fuera de los
-patrones, y los analizados lo importan o está bajo el directorio actual,
-netman genera igual y lo avisa con [NT008](/netman/referencia/diagnosticos/#nt008):
-sus rutas no se sirven. Es lo que pasa al correr `netman` sin `./...` en una
-app con rutas en subpaquetes:
-
-```
-tasks/tasks.go:33:1: netman: warning: package example.com/tareas/tasks has //netman directives, but it is not among the packages that netman analyzes (.): its routes are not served (NT008)
-	to serve them, name its package too: netman ./... takes those below the current directory, and without packages netman analyzes only the one of the current directory
-```
+Incluye `cmd/server` y `internal/…` en los patrones de la app. Si un paquete
+con directivas `//netman` queda fuera y netman lo encuentra entre los
+imports o debajo del directorio actual, avisa con
+[NT008](/netman/referencia/diagnosticos/#nt008). Las rutas de ese paquete
+quedan fuera del servidor generado.
 
 ### Qué escribe
 
@@ -111,36 +109,18 @@ netman genera la aplicación en el **paquete de salida**: el paquete `main`
 de los analizados que llama a `netman.Run` (con el nombre con el que importa
 `github.com/gucodero/netman`; un import `_` o `.` no cuenta). Lo busca antes
 de generar, sin compilar, así que `main` puede estar en el directorio actual
-o debajo, como en `cmd/app`:
+o debajo, como en `cmd/server`:
 
 | Desde | Comando | Paquete de salida |
 |---|---|---|
-| el directorio de `main` | `netman ./...` (lo que corre `//go:generate`) | el de `main` |
-| la raíz del módulo, con `main` en `cmd/tareas` | `netman ./...`, `netman -check ./...` | `cmd/tareas` |
-| un directorio sin `main` debajo (`hello/`) | `netman ./...` | ninguno: [NT012](/netman/referencia/diagnosticos/#nt012) |
+| `cmd/server` | `netman ../../...` (lo que corre `//go:generate`) | `cmd/server` |
+| la raíz del módulo, con `main` en `cmd/server` | `netman ./...`, `netman -check ./...` | `cmd/server` |
+| un directorio sin `main` debajo (`internal/hello/api`) | `netman ./...` | ninguno: [NT012](/netman/referencia/diagnosticos/#nt012) |
 | un directorio con dos `main` que llaman a `netman.Run` debajo | `netman ./...` | ninguno: NT012; nombra los paquetes de una aplicación, como en `netman -check ./cmd/api ./internal/...` |
 
-Salida real de `netman ./...` desde la raíz de la app del
-[paso 1](/netman/tutorial/01-instalacion/), después de mover `main.go` y
-`main_test.go` a `cmd/tareas/`:
-
-```
-netman: written cmd/tareas/newman_gen.go
-netman: removed newman_gen.go
-netman: written cmd/tareas/netman_gen.go
-netman: written cmd/tareas/openapi.json
-netman: written cmd/tareas/netman_gen_test.go
-netman: written cmd/tareas/netman_scope_gen.go
-netman: removed netman_gen.go
-netman: removed netman_gen_test.go
-netman: removed openapi.json
-netman: removed netman_scope_gen.go
-```
-
-Después, `netman -check ./...` y `go build ./...` desde la raíz terminan con
-0. CI los corre ahí.
-Con un archivo de un paquete `main` a medio escribir, que no parsea, el
-error que sale es el de sintaxis y no NT012.
+Con los generados al día, `netman -check ./...` y `go build ./...` desde
+la raíz terminan con 0. Con un archivo de un paquete `main` a medio
+escribir, netman informa el error de sintaxis.
 
 <Aside type="note" title="Aplicaciones de netman v0.4">
 Una aplicación que todavía no llama a `netman.Run` tiene su paquete de
@@ -170,27 +150,25 @@ precedido de `// netman: <ruta>`.
 <Tabs>
 <TabItem label="Genera">
 
-Salida real después de cambiar una ruta, con un aviso de newman:
+Al generar con una ruta cambiada, netman informa los archivos escritos:
 
 ```
-newman.yaml:12:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)
-netman: written netman_gen.go
-netman: written openapi.json
-netman: written netman_gen_test.go
+netman: written cmd/server/netman_gen.go
+netman: written cmd/server/openapi.json
+netman: written cmd/server/netman_gen_test.go
 ```
 
-Termina con 0: un aviso no detiene la generación.
+Termina con 0. Los avisos también permiten generar.
 
 </TabItem>
 <TabItem label="-check desactualizado">
 
-Salida real de `netman -check ./...` con una ruta cambiada sin generar
-(la app del paso 13):
+Salida de `netman -check ./...` con una ruta cambiada sin generar:
 
 ```
-netman: netman_gen.go is out-of-date; run go generate
-netman: openapi.json is out-of-date; run go generate
-netman: netman_gen_test.go is out-of-date; run go generate
+netman: cmd/server/netman_gen.go is out-of-date; run go generate
+netman: cmd/server/openapi.json is out-of-date; run go generate
+netman: cmd/server/netman_gen_test.go is out-of-date; run go generate
 ```
 
 Termina con 1.
@@ -198,8 +176,8 @@ Termina con 1.
 </TabItem>
 <TabItem label="Con un error">
 
-Salida real de `netman ./...` en `hello/`, un directorio sin el paquete
-`main` debajo (la app del paso 1). Un diagnóstico sin posición no lleva
+Salida de `netman ./...` en `internal/hello/api`, un directorio sin el
+paquete `main` debajo. Un diagnóstico sin posición no lleva
 archivo:
 
 ```
@@ -245,7 +223,7 @@ netman: unknown code NT999; netman -explain all lists them (TMxxx are of tagman 
 |---|---|
 | `0` | todo bien, también con avisos; con `-check`, todos los archivos al día; `-h`; `-explain` de un código que existe |
 | `1` | un error en el código (ningún archivo escrito); netman no pudo correr o escribir; con `-check`, un archivo que falta, no coincide o ya no debería existir |
-| `2` | un flag que el comando no tiene; `-dry-run` con `-check`, `-json` o `-inspect`; `-explain` de un código desconocido; `netman init` con más de un argumento |
+| `2` | un flag que el comando no tiene; `-dry-run` con `-check`, `-json` o `-inspect`; `-explain` de un código desconocido; argumentos inválidos para `init` o `new` |
 
 <Aside type="note">
 Con `go run`, un código distinto de 0 se ve como `exit status N` en stderr
@@ -264,36 +242,36 @@ netman init [-dir d] [module path]
 | `-dir` | `.` | el directorio de la aplicación; puede no existir |
 | `module path` | — | la ruta del módulo; hace falta solo si no hay `go.mod` |
 
-Escribe, en este orden de trabajo:
+Si falta `go.mod`, lo crea. Agrega los módulos requeridos que falten y
+declara el generador en la línea `tool` de `go.mod`. Luego escribe los
+archivos de la app, genera el código con `./...` y ejecuta `go mod tidy`.
 
-1. `go.mod`, si no hay uno.
-2. Agrega netman, newman y tagman a `go.mod`, en las versiones con las que se
-   compiló el netman que corre (o en la última publicada, si se compiló en su
-   repositorio fuera de un commit etiquetado y sin cambios), y declara el
-   generador como herramienta del módulo (la línea `tool` de `go.mod`).
-3. `AGENTS.md`, `hello/hello.go`, `main.go`, `main_test.go` y `newman.yaml`.
-4. Genera el código (con `netman_scope_gen.go`, que declara `NewmanScope`) y
-   ordena `go.mod`.
+Salida de `netman init example.com/app` en un módulo que ya requiere
+netman, newman y tagman:
 
-| Archivo | Qué trae |
-|---|---|
-| `main.go` | `func main() { netman.Run() }` y el `//go:generate` |
-| `newman.yaml` | la regla de `*Controller` y, comentadas, las de `*Service`, `*Repository`, `*Guard` y `*Middleware` |
-| `hello/hello.go` | un controller con una ruta validada |
-| `main_test.go` | prueba la ruta con el cliente generado |
-| `AGENTS.md` | los comandos y las reglas para un agente: ver [Para agentes](/netman/referencia/agentes/) |
-
-Salida real de `netman init example.com/tareas` en un directorio vacío con
-netman v0.5.0:
-
-```
-netman: written go.mod of example.com/tareas
-netman: required github.com/gucodero/netman@v0.5.0 github.com/gucodero/newman@v0.7.0 github.com/gucodero/tagman@v0.3.0
+```text
 netman: declared the tool github.com/gucodero/netman/cmd/netman
+netman: written .gitattributes
 netman: written AGENTS.md
-netman: written hello/hello.go
-netman: written main.go
-netman: written main_test.go
+netman: written cmd/server/main.go
+netman: written cmd/server/main_test.go
+netman: written internal/hello/api/doc.go
+netman: written internal/hello/api/hello_controller.go
+netman: written internal/hello/api/hello_dto.go
+netman: written internal/hello/api/hello_mapper.go
+netman: written internal/hello/api/problems.go
+netman: written internal/hello/data/datasource/doc.go
+netman: written internal/hello/data/datasource/greeting_local.go
+netman: written internal/hello/data/datasource/greeting_local_mapper.go
+netman: written internal/hello/data/datasource/greeting_local_row.go
+netman: written internal/hello/data/doc.go
+netman: written internal/hello/data/greeting_repository.go
+netman: written internal/hello/domain/doc.go
+netman: written internal/hello/domain/errors.go
+netman: written internal/hello/domain/greeting.go
+netman: written internal/hello/domain/greeting_repository.go
+netman: written internal/hello/usecase/doc.go
+netman: written internal/hello/usecase/greet.go
 netman: written newman.yaml
 netman: generated the code
 netman: tidied go.mod
@@ -305,17 +283,69 @@ Ready. Serve it with
 and try curl localhost:8080/hello/world
 ```
 
-Reglas:
+El servidor y el cliente de pruebas generados quedan en `cmd/server`.
+Las cuatro reglas activas de `newman.yaml` registran los módulos de
+`internal/hello` por capa. Consulta el árbol y los límites de cada
+paquete en [Estructura](/netman/guias/estructura/).
 
-- No escribe nada si alguno de esos archivos ya existe.
-- Si falla, se puede volver a ejecutar. Un fallo al agregar los módulos (sin
-  red, por ejemplo) deja a lo más el `go.mod`, que la siguiente ejecución usa.
-  Uno posterior quita los archivos que `netman init` había escrito, y ningún
-  otro.
-- Un segundo Ctrl-C termina sin esperar.
+`init` comprueba las colisiones y las entradas existentes antes de modificar
+el módulo. Si falla durante la instalación de dependencias, puedes volver a
+ejecutarlo con el `go.mod` que dejó. Si falla después, retira los archivos de
+la aplicación que escribió. Un segundo Ctrl-C termina sin esperar.
 
-Para un módulo que ya existe, sin `netman init`, ver
+Para agregar netman conservando la organización de un módulo, consulta
 [En un módulo que ya existe](/netman/guias/proyecto-existente/).
+
+## `netman new`
+
+```text
+netman new feature [-dry-run] <feature>
+netman new usecase [-dry-run] <feature> <Nombre>
+netman new repository [-dry-run] --source postgres,http,cache <feature> <Nombre>
+netman new controller [-dry-run] <feature> <Nombre>
+```
+
+Ejecuta los comandos desde cualquier directorio del módulo, con los flags
+delante de los argumentos. El nombre de la feature usa palabras ASCII en
+minúsculas, con dígitos después de la primera letra de cada palabra y
+guiones bajos como separadores. `platform`, las palabras clave de Go y
+los nombres reservados del sistema de archivos quedan reservados.
+Escribe el nombre de la pieza en PascalCase, con siglas como `HttpClient`
+y sin el sufijo que agrega el comando.
+
+| Pieza | Qué escribe |
+|---|---|
+| `feature` | Los cinco paquetes de `internal/<feature>`, cada uno con `doc.go`. Solo requiere un módulo y termina al escribir el esqueleto. |
+| `usecase` | Un input y un struct `…UseCase` con `Execute` en `usecase`. |
+| `repository` | Interfaz en `domain`, repositorio con bind en `data` y una fuente por opción en `data/datasource`. Usa un modelo existente del mismo nombre o crea uno mínimo. |
+| `controller` | Controller, DTO, mapper y traducción de errores en `api`. Su `GET /<nombre>/{id}` responde 501 hasta que conectes la operación. |
+
+`--source` acepta una lista no vacía de `postgres`, `http` y `cache`,
+separada por comas, sin espacios ni repeticiones. El repositorio consulta
+las fuentes en ese orden y pasa a la siguiente con `domain.ErrNotFound`.
+
+Los comandos de pieza requieren los paquetes `domain` y `usecase` de
+la feature y una única entrada que llame a `netman.Run()`. Validan los
+destinos y usan el `newman.yaml` de la raíz. Si otro YAML entre la entrada
+y la raíz lo oculta, el comando informa dónde consolidarlo.
+
+Si una capa ya tiene reglas activas que cubren todos sus tipos nuevos,
+netman conserva esas reglas. Agrega una regla por capa cuando ningún tipo
+nuevo de esa capa está cubierto y rechaza una cobertura parcial con código
+1. `-dry-run` valida el plan y muestra los destinos, su contenido y el diff
+de YAML en stdout, sin escribir ni correr los generadores.
+
+Al aplicar el plan, las piezas regeneran y verifican con `./...`.
+Si falla la generación se retiran las fuentes nuevas y se restaura el
+YAML. Si falla la escritura de generados, netman conserva las fuentes y el
+YAML para que puedas resolver el error de E/S y regenerar. El éxito imprime
+`netman: created <ruta>`, `netman: updated newman.yaml` si cambió, y
+`netman: generated the code (<n> files changed)` para las piezas. Los
+diagnósticos van a stderr. El uso inválido termina con 2 y los fallos del
+proyecto, la generación o la escritura con 1.
+
+Los [ejemplos de Estructura](/netman/guias/estructura/#crear-piezas-con-netman-new)
+muestran una invocación de cada subcomando.
 
 ## `netman dev`
 
