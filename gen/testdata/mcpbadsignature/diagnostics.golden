@@ -1,0 +1,1 @@
+main.go:18:6: netman: declare func NetmanMCP(m *mcp.Config, modules...) error with singleton dependencies (NT506)

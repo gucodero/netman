@@ -39,6 +39,7 @@ var vocabulary = []struct {
 	{"title", onMain, ""},
 	{"version", onMain, ""},
 	{"openapi", onMain, ""},
+	{"mcp", onMethod | onType | onMain, ""},
 }
 
 // places names each place, for the messages.
@@ -95,6 +96,10 @@ func list(items []string, word string) string {
 // comment documents, or is "" for a comment that documents nothing that
 // takes directives.
 func (a *analyzer) misplaced(d directive, here string) {
+	if d.name == "mcp" {
+		a.diags.Report(diag.BadMCPDirective, d.pos, "//netman:mcp goes on the output package, a controller or a route method")
+		return
+	}
 	var all []string
 	for _, v := range vocabulary {
 		all = append(all, v.name)

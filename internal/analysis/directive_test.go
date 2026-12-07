@@ -74,7 +74,7 @@ func TestUndocumented(t *testing.T) {
 	const documented = "| `//netman:get /users/{id}` | ruta del handler: `get`, `post`, `put`, `patch` o `delete` |\n" +
 		"| `//netman:status 201` | status |\n" +
 		"`//netman:use`, `//netman:prefix /users`\n" +
-		"//netman:title Users API\n//netman:version 1.2.0\n//netman:openapi /openapi.json\n"
+		"//netman:title Users API\n//netman:version 1.2.0\n//netman:openapi /openapi.json\n//netman:mcp /mcp\n"
 	for _, c := range []struct {
 		name, readme string
 		want         []string

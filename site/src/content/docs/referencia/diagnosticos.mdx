@@ -44,7 +44,7 @@ Con `-json`, cada diagnóstico es un objeto con `file`, `line`, `column`,
 | Severidad | Qué hace netman | Código de salida | Códigos de netman |
 |---|---|---|---|
 | error | no escribe **ningún** archivo | 1 | los demás códigos en uso |
-| aviso (`warning`) | lo informa y genera igual | 0 | NT006, NT008, NT107, NT108, NT206, NT207, NT401 y NT402 |
+| aviso (`warning`) | lo informa y genera igual | 0 | NT006, NT008, NT107, NT108, NT206, NT207, NT401, NT402 y NT505 |
 
 ```
 netman: warning: no method has a //netman:get, post, put, patch or delete directive; the application answers 404 to every request (NT006)
@@ -76,6 +76,7 @@ la misma forma. Los de netman se agrupan por centenas:
 | `NT2xx` | la petición: los campos de `In` |
 | `NT3xx` | guards y middlewares: `//netman:use` |
 | `NT4xx` | arquitectura: imports de las capas y tags de dominio |
+| `NT5xx` | exposición y generación MCP |
 | `NT9xx` | errores internos de netman |
 
 <Aside type="caution" title="NT901">
@@ -163,6 +164,18 @@ Si ejecutas el generador desde `internal/hello/api`, el patrón `./...`
 queda dentro de esa capa y netman emite NT012. Corre
 `go tool netman ./...` desde la raíz para analizar `cmd/server` y las
 features.
+
+## MCP
+
+| Código | Severidad | Qué corregir |
+| --- | --- | --- |
+| [NT501](/netman/referencia/diagnosticos/#nt501) | error | Usa un montaje literal en el paquete, una selección en el controller o una selección o exclusión en el método. Deja una directiva por lugar. |
+| [NT502](/netman/referencia/diagnosticos/#nt502) | error | Cambia el montaje para que se pueda registrar junto con las rutas HTTP y OpenAPI. |
+| [NT503](/netman/referencia/diagnosticos/#nt503) | error | Renombra el controller o el método para obtener un nombre de herramienta válido y único. |
+| [NT504](/netman/referencia/diagnosticos/#nt504) | error | Usa bindings de path, query, cabeceras funcionales o JSON, o excluye la ruta. |
+| [NT505](/netman/referencia/diagnosticos/#nt505) | aviso | Añade un comentario de Go al handler que explique su operación. |
+| [NT506](/netman/referencia/diagnosticos/#nt506) | error | Declara `func NetmanMCP(m *mcp.Config, deps...) error` con dependencias singleton. |
+| [NT507](/netman/referencia/diagnosticos/#nt507) | error | Mueve el archivo de la aplicación que ocupa el destino generado. |
 
 ## Avisos de arquitectura
 

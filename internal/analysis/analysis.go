@@ -68,6 +68,8 @@ type Program struct {
 	// which may be a library.
 	Out    *types.Package
 	Routes []*Route
+	// MCPHook configures the mounted MCP server.
+	MCPHook *ServerConfig
 	// Config is NetmanConfig, if the output package declares it.
 	Config       *ServerConfig
 	API          API
@@ -86,6 +88,8 @@ type API struct {
 	Description string
 	// OpenAPI is the path that serves openapi.json; "" is nowhere.
 	OpenAPI string
+	// MCP is the Streamable HTTP mount path; empty leaves it disabled.
+	MCP string
 }
 
 // ConfigName is the function with which an application configures the
@@ -133,6 +137,9 @@ type Route struct {
 	Middlewares []Middleware
 	// Doc is the doc comment of the handler, without its directives.
 	Doc string
+	// MCPName is the static tool name, or empty when the route is excluded.
+	MCPName string
+	mcp     token.Position
 }
 
 // Access is how the output package reaches a module of newman:
@@ -235,7 +242,8 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	//     errors so far: a route with errors is not in routes.
 	//   - checkConflicts removes the routes that conflict and checks
 	//     api.OpenAPI against the ones left; nameFuncs names those.
-	//   - config reports its diagnostics, so it runs before diags is returned.
+	//   - checkMCP checks the mount and static tool names.
+	//   - config and mcpHook validate startup dependencies.
 	a.checkProgram()
 	for _, pkg := range pkgs {
 		a.scanTypes(pkg)
@@ -245,11 +253,16 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	}
 	a.checkTypeUses()
 	if len(a.routes) == 0 && !diags.HasErrors() {
-		diags.Report(diag.NoRoutes, token.Position{}, "no method has a //netman:%s directive; the application answers 404 to every request", routeNames())
+		message := "no method has a //netman:%s directive; the application answers 404 to every request"
+		if a.api.MCP != "" {
+			message = "no method has a //netman:%s directive; no HTTP operation can be exposed as an mcp tool"
+		}
+		diags.Report(diag.NoRoutes, token.Position{}, message, routeNames())
 	}
 	a.checkConflicts()
 	a.nameFuncs()
-	config := a.config()
+	a.checkMCP()
+	config, mcpHook := a.config(), a.mcpHook()
 	api := a.api
 	if api.Title == "" {
 		path := a.out.Types.Path()
@@ -258,7 +271,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if api.Version == "" {
 		api.Version = "0.0.0"
 	}
-	return &Program{Out: a.out.Types, Routes: a.routes, Config: config, API: api, Descriptions: collectDescriptions(pkgs, a.out)}, diags, nil
+	return &Program{Out: a.out.Types, Routes: a.routes, Config: config, MCPHook: mcpHook, API: api, Descriptions: collectDescriptions(pkgs, a.out)}, diags, nil
 }
 
 // CompileErrors reports the errors of loading pkgs, except the compiler
@@ -288,6 +301,7 @@ type analyzer struct {
 	api      API
 	// openAPIPos is where //netman:openapi is, for checkConflicts.
 	openAPIPos token.Position
+	mcpPos     token.Position
 	seen       map[string]bool // the directives of the package of main
 	// noMarshal are the fields that NT206 was reported for: request runs
 	// once per route, and several routes take the same In. uncalled are
@@ -309,6 +323,7 @@ type typeUse struct {
 	pos    token.Position // of the first directive
 	dirs   []directive    // //netman:use
 	prefix string
+	mcp    token.Position
 	used   bool // a route of the type has them
 	// What dirs resolve to, once the first route asks.
 	resolved    bool
@@ -547,19 +562,22 @@ func (a *analyzer) config() *ServerConfig {
 		a.diags.Report(diag.BadConfig, at, "NetmanConfig returns %s; declare %s", a.typ(res), want)
 		return nil
 	}
-	c := &ServerConfig{Pos: at, Err: res.Len() == 2}
-	ok = true
-	for i := range sig.Params().Len() {
-		p := sig.Params().At(i)
+	return a.startupParams(&ServerConfig{Pos: at, Err: res.Len() == 2}, ConfigName, diag.BadConfig, sig.Params(), 0)
+}
+
+func (a *analyzer) startupParams(c *ServerConfig, name string, code diag.Code, params *types.Tuple, start int) *ServerConfig {
+	ok := true
+	for i := start; i < params.Len(); i++ {
+		p := params.At(i)
 		t := moduleKey(p.Type())
 		m, found := a.modules[t]
 		switch {
 		case !found:
-			a.diags.Report(diag.BadConfig, a.fset.Position(p.Pos()), "parameter %s of NetmanConfig: %s is not a module of newman", p.Name(), a.typ(p.Type())).
+			a.diags.Report(code, a.fset.Position(p.Pos()), "parameter %s of %s: %s is not a module of newman", p.Name(), name, a.typ(p.Type())).
 				Details = []string{"its parameters are modules of newman, as a constructor's are: declare a constructor such as NewSettingsSingleton, or a rule in newman.yaml"}
 			ok = false
 		case m.InScope:
-			a.diags.Report(diag.BadConfig, a.fset.Position(p.Pos()), "parameter %s of NetmanConfig: %s is scoped, but the server is configured once, before the first request", p.Name(), a.typ(p.Type()))
+			a.diags.Report(code, a.fset.Position(p.Pos()), "parameter %s of %s: %s is scoped, but the server is configured once, before the first request", p.Name(), name, a.typ(p.Type()))
 			ok = false
 		default:
 			c.Params = append(c.Params, Access{Method: m.Method})
@@ -612,11 +630,15 @@ func (a *analyzer) packageDoc(pkg *packages.Package, doc *ast.CommentGroup) {
 			a.misplaced(d, "the package of main")
 			continue
 		}
-		arg := strings.Join(d.args, " ")
+		if d.name == "mcp" {
+			a.mountMCP(d)
+			continue
+		}
 		if a.seen[d.name] {
 			a.diags.Report(diag.BadDirective, d.pos, "the package of main has two //netman:%s", d.name)
 			continue
 		}
+		arg := strings.Join(d.args, " ")
 		switch d.name {
 		case "title":
 			if arg == "" {
@@ -683,6 +705,11 @@ func (a *analyzer) scanTypes(pkg *packages.Package) {
 						default:
 							u.prefix = p
 						}
+					case "mcp":
+						if u.mcp.IsValid() || len(d.args) != 0 {
+							a.diags.Report(diag.BadMCPDirective, d.pos, "a controller takes a single //netman:mcp without arguments")
+						}
+						u.mcp = d.pos
 					case "use":
 						if a.useArgs(d) {
 							u.dirs = append(u.dirs, d)
@@ -691,7 +718,7 @@ func (a *analyzer) scanTypes(pkg *packages.Package) {
 						a.unread(d, "a type")
 					}
 				}
-				if tn != nil && (len(u.dirs) > 0 || u.prefix != "") {
+				if tn != nil && (len(u.dirs) > 0 || u.prefix != "" || u.mcp.IsValid()) {
 					a.typeUses[tn] = u
 				}
 			}
@@ -713,6 +740,10 @@ func (a *analyzer) checkTypeUses() {
 	}
 	slices.SortFunc(unused, func(x, y *types.TypeName) int { return cmp.Compare(x.Pos(), y.Pos()) })
 	for _, tn := range unused {
+		if pos := a.typeUses[tn].mcp; pos.IsValid() {
+			a.diags.Report(diag.BadMCPDirective, pos, "//netman:mcp marks a controller with no routes")
+			continue
+		}
 		a.diags.Report(diag.BadDirective, a.typeUses[tn].pos, "//netman directives above %s, which has no routes", tn.Name())
 	}
 }

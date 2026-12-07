@@ -127,6 +127,22 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
   (TMxxx), run the generator with `-json`: each diagnostic has a `doc` field
   with the address of its documentation.
 
+## Embedded MCP
+
+Mark a route method or controller with `//netman:mcp`. A method can opt
+out with `//netman:mcp -`. Document selected handlers with Go comments.
+Add `//netman:mcp /mcp` to the output package comment to mount the
+transport. The mount path is reserved for all HTTP methods, including
+against wildcard and prefix routes that match it. Create `mcp.go` with
+`func NetmanMCP(m *mcp.Config, deps...) error` using
+`github.com/gucodero/netman/mcp` and singleton dependencies. Configure
+authentication and authorization for each actor and tenant. Reserve
+identity headers and declare tenant selectors before exposing a route.
+Keep authorization in the HTTP guards too. Edit the directives and hook
+to change exposure. Regenerate and check `mcp_gen.go` and `mcp.json` with
+the same commands as the other generated files. Run `go mod tidy` from
+the module root after adding `mcp.go` and before running `go generate ./...`.
+
 ## Rules
 
 - Never edit the generated files: `*_gen.go`, `*_gen_test.go` and

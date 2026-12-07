@@ -1,0 +1,2 @@
+main.go:1:1: netman: mcp mount /mcp conflicts with HTTP route GET /{id} (NT502)
+main.go:1:1: netman: mcp mount /mcp conflicts with HTTP route PATCH /{path...} (NT502)

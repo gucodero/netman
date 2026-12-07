@@ -1,0 +1,137 @@
+---
+title: MCP
+description: Expón rutas de la API como herramientas MCP en el mismo servidor.
+---
+
+## Primer servidor
+
+En una aplicación creada con `netman init`, añade `//netman:mcp /mcp`
+al comentario de paquete de `cmd/server/main.go`. Añade `//netman:mcp`
+al comentario de `HelloController.Greet` para exponerlo como herramienta.
+
+Crea `cmd/server/mcp.go` con una credencial de demostración y una
+política que permite al actor autenticado usar las herramientas expuestas.
+
+```go
+package main
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/gucodero/netman"
+	netmanmcp "github.com/gucodero/netman/mcp"
+)
+
+func NetmanMCP(m *netmanmcp.Config) error {
+	m.Authenticate = func(r *http.Request) (netmanmcp.Principal, string, error) {
+		if r.Header.Get("Authorization") != "Bearer demo" {
+			return netmanmcp.Principal{}, "", netman.Unauthorized("credentials required")
+		}
+		return netmanmcp.Principal{Actor: "demo"}, "", nil
+	}
+	m.Authorize = func(context.Context, netmanmcp.Principal, netmanmcp.Operation) bool { return true }
+	return nil
+}
+```
+
+Desde la raíz de la aplicación, incorpora las dependencias del SDK,
+regenera y arranca el servidor.
+
+```sh
+go mod tidy
+go generate ./...
+go run ./cmd/server
+```
+
+Conecta el cliente MCP a `/mcp` mediante Streamable HTTP con
+`Authorization: Bearer demo`.
+
+## Ejemplo orders
+
+Puedes marcar un controller entero con `//netman:mcp` y excluir
+métodos con `//netman:mcp -`. El ejemplo `orders` selecciona
+el método `Create` y aplica un guard de la API.
+
+```go
+// Create records an order after checking stock for the item.
+//
+//netman:post /orders/{tenant}
+//netman:status 201
+//netman:use OrdersGuard
+//netman:mcp
+func (*OrdersController) Create(_ context.Context, in CreateOrderIn) (OrderOut, error) {
+	if in.Body.SKU != "A42" {
+		return OrderOut{}, netman.NotFound("item unavailable")
+	}
+	if in.DryRun {
+		return OrderOut{ID: "preview"}, nil
+	}
+	return OrderOut{ID: "order-1"}, nil
+}
+```
+
+`OrdersControllerCreate` es el ID de la ruta y `orders_create` el nombre
+base de la herramienta. Los comentarios del handler y los DTO llegan
+al contrato. Un cliente puede enviar
+`{"path":{"tenant":"shop"},"query":{"dryRun":false},"body":{"sku":"A42"}}`.
+El adaptador conserva el `false` explícito. Devuelve el JSON de una
+respuesta correcta dentro de `data`. Para 204 devuelve `{"status":204}`.
+
+El hook de `orders` recibe un singleton como parámetro adicional,
+`func NetmanMCP(m *netmanmcp.Config, orders *OrdersMCP) error`.
+Newman resuelve las dependencias una vez. Un error de registro impide
+que arranque el servidor.
+
+- `Authenticate` verifica las credenciales y devuelve actor, tenant y,
+  si corresponde, el valor verificado de `Authorization` que llega a
+  los guards de la API.
+- `Authorize` decide qué operaciones puede listar y llamar ese actor.
+  El runtime consulta la política de nuevo antes de cada despacho.
+- `ReservedHeaders` protege las cabeceras propias de identidad.
+  `SetTenantSelectors` declara los campos que puedan seleccionar el tenant.
+  Para `orders_create`, declara el grupo `path` y la clave `tenant`.
+  El guard vuelve a comprobar el acceso efectivo al pedido.
+
+El [ejemplo orders](https://github.com/gucodero/netman/tree/main/examples/orders)
+incluye el hook, el guard y una prueba con el cliente oficial del SDK.
+Ejecuta `go run ./examples/orders` desde la raíz del repositorio y usa
+`Authorization: Bearer demo-buyer` o `Bearer demo-reviewer` al conectar
+al endpoint `/mcp` del ejemplo.
+
+## Extensión y escrituras
+
+En el mismo hook puedes retirar, renombrar y describir herramientas, ajustar
+sus anotaciones y añadir prompts, recursos y operaciones compuestas. Por
+ejemplo, `orders_review` comprueba stock y calcula una vista previa. Una
+compuesta declara esquemas, handler y autorización propios. Si necesita
+módulos por llamada, su handler abre y cierra el scope explícitamente.
+
+Para una escritura que exige confirmación, registra dos compuestas.
+`orders_validate_change` valida permisos y estado, devuelve una vista
+previa y guarda una referencia con expiración ligada al actor, tenant y
+revisión. `orders_confirm_change` comprueba la aprobación y la referencia,
+reautoriza y revalida antes de aplicar. Si cambió la revisión, pide otra
+vista previa. El servicio gestiona la persistencia, el consumo atómico
+de la confirmación y la idempotencia cuando admite reintentos.
+
+## Generación, errores y límites
+
+`mcp.json` contiene la selección estática incluso sin montar el servidor.
+`netman -inspect ./...` muestra el ID y el nombre base. `netman -check ./...`
+comprueba la deriva del manifiesto y del Go generado. La extensión se
+mantiene en el archivo de la aplicación.
+
+Las rutas MCP requieren bindings compatibles. Las cookies y las cabeceras
+de seguridad no son argumentos. La falta de un comentario en el handler
+genera un aviso. Los errores de la API se convierten en errores de
+herramienta con código y mensaje, y pueden incluir datos de recuperación
+como `Retry-After`. Un nombre oculto o retirado se trata como desconocido.
+
+Los límites predeterminados son 1 MiB para la petición HTTP MCP y la
+salida de cada herramienta, 30 segundos por operación y 16 operaciones
+concurrentes. El mínimo de salida es de 288 bytes y aumenta si la versión
+anunciada requiere más espacio para devolver un error con su ID de
+correlación. Configura `Limits` según el servicio. El transporte rechaza
+lotes JSON-RPC y aplica protección de origen. El despacho conserva
+también los límites propios del handler HTTP.

@@ -327,21 +327,44 @@ El paquete `netman` es lo que usan los handlers y el código generado:
 
 ### MCP embebido
 
-El paquete `github.com/gucodero/netman/mcp` monta herramientas MCP por
-Streamable HTTP a partir de descriptores Go. La aplicación aporta la
-autenticación y la autorización por actor y tenant. `Authenticate` devuelve
-el principal y el valor verificado de `Authorization` que se entregará al
-guard. Un valor vacío omite esa cabecera. Declara en `ReservedHeaders` las
-cabeceras de seguridad de la aplicación, como las de identidad, tenant o
-API key. Un binding sobre una cabecera reservada impide el arranque.
-Declara en `TenantSelectors` todos los campos de path, query y cuerpo que
-pueden seleccionar un tenant. Los guards deben comprobar el acceso efectivo
-al tenant y al recurso. El montaje despacha las rutas por el handler HTTP
-de netman. También admite
-herramientas compuestas, prompts y recursos. El [ejemplo del paquete](mcp/example_test.go)
-muestra el registro manual. `Limits.MaxOutputBytes` tiene un mínimo de 288
-bytes para que los errores internos puedan incluir el ID de correlación. La
-exposición por directivas llega con el generador.
+Escribe `//netman:mcp /mcp` en el comentario del paquete de `main` para
+montar Streamable HTTP. El montaje reserva ese path para todos los métodos
+HTTP. También se rechazan los patrones de ruta con comodines o prefijos
+que alcanzan ese path. En el método de una ruta o sobre el tipo del
+controller, añade `//netman:mcp` para exponerla. `//netman:mcp -`
+excluye un método. Documenta el handler con un comentario de Go.
+
+En el paquete de salida crea `mcp.go` con
+`func NetmanMCP(m *mcp.Config, deps...) error`, donde `mcp` importa
+`github.com/gucodero/netman/mcp`. Las dependencias son singletons de
+newman. Configura `Authenticate` y `Authorize`. El autenticador devuelve
+actor, tenant y el valor verificado de `Authorization` que reciben los
+guards. Registra las cabeceras reservadas y los campos que puedan elegir un
+tenant con `ReservedHeaders` y `SetTenantSelectors`. Los guards comprueban
+el acceso al recurso. Un error del hook o del registro impide arrancar.
+Después de crear `mcp.go`, ejecuta `go mod tidy` en la raíz de la
+aplicación y luego `go generate ./...`. El servidor anuncia la versión
+de netman que lleva enlazada en `serverInfo.version`.
+
+El [ejemplo orders](examples/orders) añade una herramienta compuesta y
+prueba el transporte con el cliente del SDK. El adaptador despacha las
+rutas por el handler HTTP con sus guards y middlewares.
+
+`mcp.json` describe las rutas seleccionadas aunque se omita el montaje.
+Usa el ID de operación de OpenAPI como `routeId`. El nombre base elimina
+el sufijo `Controller` del tipo, separa el método con un guion bajo y
+convierte CamelCase a snake case, agrupando las siglas y reduciendo los
+guiones bajos consecutivos a uno. Conserva los prefijos de paquete y
+sufijos numéricos que lleve el ID. Por ejemplo,
+`OrdersControllerCreate` produce `orders_create`. Los nombres deben
+comenzar con una letra ASCII minúscula y tener hasta 128 caracteres
+ASCII entre letras minúsculas, números y guiones bajos.
+
+Los argumentos se agrupan en `path`, `query`, `headers` y `body`.
+Las cookies y cabeceras de seguridad quedan fuera del contrato.
+El éxito devuelve `{"data": …}` o `{"status":204}`. La guía
+[MCP](https://gucodero.github.io/netman/guias/mcp/) cubre las políticas,
+las herramientas compuestas y los límites del transporte.
 
 ## Generador
 
@@ -411,6 +434,7 @@ Cada directiva va en el comentario de lo que describe, y ocupa toda su línea:
 | `//netman:title Users API` | el paquete de `main` | título de la API en `openapi.json` |
 | `//netman:version 1.2.0` | el paquete de `main` | versión de la API en `openapi.json` |
 | `//netman:openapi /openapi.json` | el paquete de `main` | ruta en la que la aplicación sirve `openapi.json` |
+| `//netman:mcp /mcp` | un método, el tipo del controller o el paquete de `main` | selecciona rutas, excluye con `-` en el método o monta el transporte con una ruta como `/mcp` en el paquete |
 
 Con `//netman:prefix /users`, `//netman:get /{id}` es `GET /users/{id}`, y
 `//netman:get /` es `GET /users`. El prefijo puede tener wildcards, como
@@ -761,6 +785,8 @@ lo avisa (NT008): sus rutas no se sirven.
 Los diagnósticos de tagman (TMxxx) y newman (NMxxx) salen con su código, en la
 misma lista y con la misma forma JSON que los de netman. Un archivo generado
 desactualizado que ya no compila no impide regenerar.
+Si faltan entradas en `go.sum`, netman devuelve un solo error que pide
+ejecutar `go mod tidy` en el módulo de la aplicación.
 
 #### Crear features y piezas con `netman new`
 
@@ -810,6 +836,12 @@ escribir o mostrar el plan.
 Si la generación falla, netman retira los archivos nuevos y restaura el
 YAML. Si falla la escritura de los generados, conserva la pieza y el YAML
 para que puedas corregir el problema de E/S y volver a generar.
+
+Con MCP, `-check` incluye `mcp_gen.go` y `mcp.json`. Al quitar el
+montaje y la última selección se retira el manifiesto que lleva la marca de netman y se conserva
+el Go vacío en el paquete de salida. En `-inspect`, `program.api.mcp` da
+la ruta de montaje y `program.routes[].mcp` da el `routeId` y el nombre base
+de la selección estática.
 
 #### La salida JSON
 
@@ -933,10 +965,17 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT303 | Un middleware se construye con el router: no puede ser scoped | error |
 | NT401 | Una capa importa un paquete fuera de sus límites | aviso |
 | NT402 | Un modelo de dominio declara un tag de transporte o persistencia | aviso |
+| NT501 | Directiva MCP inválida o fuera de lugar | error |
+| NT502 | El montaje MCP entra en conflicto con una ruta HTTP | error |
+| NT503 | Nombre de herramienta MCP inválido o repetido | error |
+| NT504 | Parámetro sin binding MCP compatible | error |
+| NT505 | Una ruta MCP carece de comentario | aviso |
+| NT506 | La extensión NetmanMCP falta o tiene una firma inválida | error |
+| NT507 | Un destino MCP está ocupado por un archivo ajeno | error |
 | NT901 | Error interno de netman | error |
 <!-- diagnostics:end -->
 
-NT006, NT008, NT107, NT108, NT206, NT207, NT401 y NT402 son avisos: netman los informa y genera igual. Los demás
+NT006, NT008, NT107, NT108, NT206, NT207, NT401, NT402 y NT505 son avisos: netman los informa y genera igual. Los demás
 en uso son errores. Con uno, no escribe ningún archivo. NT003 está retirado. `netman -explain NT201`
 muestra el título, la severidad y la URL de la documentación.
 `netman -explain NT003` muestra `(retired)`.

@@ -20,7 +20,7 @@ import (
 // handler checks a method with directives and adds its route.
 func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDecl, dirs []directive) {
 	r := &Route{Pos: a.fset.Position(fd.Name.Pos()), Handler: fd.Name.Name, Status: http.StatusOK, Doc: commentText(fd.Doc)}
-	var statusSet bool
+	var statusSet, excludeMCP bool
 	var uses []directive
 	ok := true
 	for _, d := range dirs {
@@ -51,6 +51,12 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 				continue
 			}
 			r.Status, statusSet = n, true
+		case d.name == "mcp":
+			if r.mcp.IsValid() || !(len(d.args) == 0 || len(d.args) == 1 && d.args[0] == "-") {
+				a.diags.Report(diag.BadMCPDirective, d.pos, "a route takes a single //netman:mcp or //netman:mcp -")
+				ok = false
+			}
+			r.mcp, excludeMCP = d.pos, len(d.args) == 1 && d.args[0] == "-"
 		case d.name == "use":
 			if !a.useArgs(d) {
 				ok = false
@@ -63,7 +69,9 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 		}
 	}
 	if r.Method == "" {
-		if ok {
+		if ok && r.mcp.IsValid() {
+			a.diags.Report(diag.BadMCPDirective, r.mcp, "//netman:mcp requires a route on this method")
+		} else if ok {
 			a.diags.Report(diag.BadDirective, dirs[0].pos, "%s has //netman directives but no route; add one such as //netman:get /path", fd.Name.Name)
 		}
 		return
@@ -80,6 +88,9 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 	}
 	if u := a.typeUses[r.Type.Obj()]; u != nil {
 		u.used = true
+		if !r.mcp.IsValid() {
+			r.mcp = u.mcp
+		}
 		if !u.resolved {
 			u.resolved = true
 			u.ok = a.resolve(u.pkg, u.file, u.dirs, &u.guards, &u.middlewares)
@@ -90,6 +101,9 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 	}
 	if !a.resolve(pkg, file, uses, &r.Guards, &r.Middlewares) {
 		ok = false
+	}
+	if excludeMCP {
+		r.mcp = token.Position{}
 	}
 	if ok {
 		a.routes = append(a.routes, r)

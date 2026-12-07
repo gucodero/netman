@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -31,6 +32,67 @@ func netman(dir string, args ...string) (code int, stdout, stderr string) {
 	var out, errOut bytes.Buffer
 	code = run(dir, args, &out, &errOut)
 	return code, out.String(), errOut.String()
+}
+
+func TestGenerateMissingMCPChecksums(t *testing.T) {
+	if testing.Short() {
+		t.Skip("initializes an application and runs the generators")
+	}
+	dir := t.TempDir()
+	testmod.Prepare(t, dir)
+	if err := project.Init(t.Context(), project.Options{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(name, before, after string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(src), before) {
+			t.Fatalf("%s does not contain %q", name, before)
+		}
+		if err := os.WriteFile(path, []byte(strings.Replace(string(src), before, after, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit("cmd/server/main.go", "package main", "//netman:mcp /mcp\npackage main")
+	edit("internal/hello/api/hello_controller.go", "//netman:get /{name}", "//netman:get /{name}\n//netman:mcp")
+	guide, err := os.ReadFile(repo(t, "site", "src", "content", "docs", "guias", "mcp.mdx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, afterFence, found := strings.Cut(string(guide), "```go\n")
+	hook, _, closed := strings.Cut(afterFence, "\n```")
+	if !found || !closed {
+		t.Fatal("the MCP guide must start with the minimal Go hook")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cmd", "server", "mcp.go"), []byte(hook+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const message = "missing go.sum entries; run go mod tidy in the application module"
+	if code, stdout, stderr := netman(dir, "./..."); code != 1 || stdout != "" || stderr != "netman: "+message+"\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	code, stdout, stderr := netman(dir, "-json", "./...")
+	var out jsonOutcome
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil || code != 1 || stderr != "" ||
+		out.OK || out.Error != message || len(out.Diagnostics) != 0 || len(out.Files) != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q, decode error %v", code, stdout, stderr, err)
+	}
+
+	tidy := exec.CommandContext(t.Context(), "go", "mod", "tidy")
+	tidy.Dir = dir
+	if output, err := tidy.CombinedOutput(); err != nil {
+		t.Fatalf("go mod tidy: %v\n%s", err, output)
+	}
+	if code, _, stderr := netman(dir, "./..."); code != 0 {
+		t.Fatalf("after go mod tidy: exit %d, stderr %q", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cmd", "server", "mcp_gen.go")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestCheckJSON runs -check -json on the example, which is up to date, and

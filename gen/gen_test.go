@@ -183,8 +183,8 @@ func TestDiagnostics(t *testing.T) {
 			}
 			// newman.yaml is shared, in the parent directory.
 			got := strings.ReplaceAll(res.Diagnostics.Format(dir), filepath.Dir(dir)+string(filepath.Separator), "../") + "\n"
-			if name == "noroutes" && !res.OK() {
-				t.Errorf("noroutes must generate: %s", got)
+			if (name == "noroutes" || name == "mcpcompose") && !res.OK() {
+				t.Errorf("%s must generate: %s", name, got)
 			}
 			golden(t, filepath.Join(dir, "diagnostics.golden"), got)
 		})
@@ -1367,7 +1367,17 @@ func TestDescribe(t *testing.T) {
 		}
 	}
 	walk(reflect.ValueOf(res.Program))
-	for _, field := range []string{"Program.Package", "Route.Method", "Param.Field", "API.Title", "Server.File"} {
+	orders := filepath.Join(filepath.Dir(dir), "orders")
+	mcp, err := Run(context.Background(), Config{Dir: orders, Patterns: []string{"./..."}, NoVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mcp.OK() {
+		t.Fatal(mcp.Diagnostics.Format(orders))
+	}
+	walk(reflect.ValueOf(mcp.Program))
+
+	for _, field := range []string{"Program.Package", "Route.Method", "Param.Field", "API.Title", "Server.File", "MCPSelection.RouteID", "MCPSelection.Name"} {
 		if _, seen := set[field]; !seen {
 			t.Errorf("the Program of examples/basic has no %s", field)
 		}

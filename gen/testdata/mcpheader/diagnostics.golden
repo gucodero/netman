@@ -1,0 +1,1 @@
+main.go:14:2: netman: mcp cannot bind header parameter "Authorization" on OrdersControllerGet (NT504)

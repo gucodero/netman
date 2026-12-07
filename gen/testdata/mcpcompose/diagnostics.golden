@@ -1,0 +1,1 @@
+main.go:22:26: netman: warning: mcp tool "orders_get" has no handler comment; describe what the operation does (NT505)
