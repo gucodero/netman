@@ -5,7 +5,6 @@ description: 'Cómo trabaja un agente con netman: AGENTS.md, diagnósticos con c
 
 import { Aside, Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
 import Terminal from '../../../components/Terminal.astro';
-import TutorialCode from '../../../components/TutorialCode.astro';
 
 netman está pensado también para agentes de código: todo lo que un agente
 necesita saber de una app se puede leer como datos, y cada error trae un
@@ -27,28 +26,22 @@ usa.
 
 ## `AGENTS.md`
 
-`netman init` escribe un `AGENTS.md` en la raíz de la app, en inglés, con el
-nombre de la app (el último elemento de la ruta del módulo) como título. Tiene
-dos secciones:
+`netman init` escribe `AGENTS.md` en la raíz, en inglés, con el nombre de
+la app como título y el árbol de sus paquetes. Contiene tres secciones:
 
-- **Commands:** generar, probar, servir, `-check` antes de cada commit,
-  `-inspect -check` para ver las rutas y `-explain` para un código.
-- **Rules:** no editar los archivos generados; cómo se escribe una ruta, `In`,
-  la validación, los errores, los guards y middlewares, los módulos y
-  `newman.yaml`, `NetmanConfig`, `main` (`func main() { netman.Run() }`, sin
-  declarar `NewmanScope`, que lo declara netman), los archivos generados en
-  el repo con `-check` en CI, y las pruebas.
+- **Layers.** Describe `domain`, `usecase`, `data`, `data/datasource`,
+  `api`, `internal/platform` y `cmd/server`. Explica los imports
+  permitidos, los mappers de ambos bordes y el bind del repositorio.
+- **Commands.** Indica cómo generar, probar, servir, comprobar los generados,
+  inspeccionar rutas y códigos y crear piezas con `netman new`.
+- **Rules.** Define la forma de rutas, peticiones, errores, guards y
+  middlewares, módulos y configuración. La entrada llama a `netman.Run()`
+  en `cmd/server/main.go`. Los generados se versionan y CI los comprueba
+  con `-check`. Las pruebas HTTP usan el cliente de `cmd/server`.
 
-Este es el que escribió `netman init example.com/tareas` en el tutorial; se
-queda igual en todos los pasos. Las reglas de `main` son las marcadas:
-
-<TutorialCode step="01-instalacion" file="AGENTS.md" lang="md" mark="{79-85}" />
-
-<Aside type="tip">
-`AGENTS.md` es tuyo: `netman init` lo escribe una vez y no lo vuelve a tocar.
-Agrégale las reglas de tu dominio. Si ya existe, `netman init` no escribe
-ningún archivo.
-</Aside>
+Usa [Estructura](/netman/guias/estructura/) para decidir en qué capa hacer
+un cambio. Puedes añadir reglas propias a `AGENTS.md`. Si el archivo ya
+existe, `init` informa la colisión sin escribir los archivos de la app.
 
 <Aside type="caution" title="Un AGENTS.md de netman v0.4">
 El que escribió `netman init` hasta v0.4.1 dice que `NewmanScope` no se
@@ -92,7 +85,9 @@ Ver [De `serve()` a `netman.Run()`](/netman/referencia/versiones/#de-serve-a-net
 
    <Terminal title="tareas" commands="go run github.com/gucodero/netman/cmd/netman -explain NT201" />
 
-5. **Probar con el cliente tipado.** `go test ./...`.
+5. **Probar las capas.** Usa repositorios falsos en casos de uso, pruebas
+   de integración en fuentes y el cliente tipado en `cmd/server`. Ejecuta
+   `go test ./...` desde la raíz.
 
 6. **Comprobar antes del commit.** `netman -check ./...` termina con 1 si
    algún archivo generado no está al día.
@@ -106,8 +101,8 @@ Sin `-check`, `-json` e `-inspect` escriben los archivos generados, como
 
 ## Diagnósticos como datos
 
-Un error en `-json` (salida real de la app del paso 3 con un campo
-`Search string` sin tag, con la ruta abreviada):
+Al agregar un campo `Search string` sin tag a `GreetIn`,
+`-json -check` devuelve este diagnóstico (ruta abreviada):
 
 ```json
 {
@@ -115,8 +110,8 @@ Un error en `-json` (salida real de la app del paso 3 con un campo
   "ok": false,
   "diagnostics": [
     {
-      "file": "./tasks/tasks.go",
-      "line": 52,
+      "file": "internal/hello/api/hello_dto.go",
+      "line": 5,
       "column": 2,
       "severity": "error",
       "code": "NT201",
@@ -135,21 +130,36 @@ Un error en `-json` (salida real de la app del paso 3 con un campo
 
 ## Las rutas como datos
 
-Una ruta de `-inspect` (salida real del paso 13):
+La ruta de la app de `init` en `-inspect -check` (ruta de archivo abreviada):
 
 ```json
 {
   "method": "GET",
-  "pattern": "/healthz",
-  "handler": "(*example.com/tareas/health.HealthController).Check",
-  "file": "./health/health.go",
-  "line": 18,
-  "column": 28,
-  "doc": "Check responde 200 mientras la app atiende peticiones.",
-  "in": "struct{}",
-  "out": "example.com/tareas/health.Health",
+  "pattern": "/hello/{name}",
+  "handler": "(*example.com/app/internal/hello/api.HelloController).Greet",
+  "file": "internal/hello/api/hello_controller.go",
+  "line": 19,
+  "column": 27,
+  "doc": "Greet returns a greeting for name.",
+  "in": "example.com/app/internal/hello/api.GreetIn",
+  "out": "example.com/app/internal/hello/api.GreetingOut",
   "status": 200,
-  "client": "netmanClient.HealthControllerCheck"
+  "params": [
+    {
+      "field": "Name",
+      "in": "path",
+      "name": "name",
+      "type": "string"
+    },
+    {
+      "field": "Shout",
+      "in": "query",
+      "name": "shout",
+      "type": "bool"
+    }
+  ],
+  "validate": true,
+  "client": "netmanClient.HelloControllerGreet"
 }
 ```
 
@@ -163,9 +173,8 @@ completa está en [Salida JSON](/netman/referencia/json/#program).
 `netman_gen_test.go` tiene un cliente con un método por ruta, que recibe su
 `In` y devuelve su `Out`. El nombre del método es el `client` de `-inspect`.
 Un status de error vuelve como un `*netman.Problem`, y `newmanReplace(t)`
-reemplaza los módulos que la ruta usa:
-
-<TutorialCode step="11-pruebas" file="main_test.go" collapse={['1-14', '43-81', '107-177']} mark="{37-41,82-106}" />
+reemplaza los módulos que la ruta usa. El [ejemplo de reemplazo](/netman/guias/pruebas/#reemplazar-módulos-newmanreplacet)
+instala un repositorio falso en una prueba de `cmd/server`.
 
 Al ser un `_test.go`, nada de esto llega al binario. Más en
 [Pruebas](/netman/guias/pruebas/).

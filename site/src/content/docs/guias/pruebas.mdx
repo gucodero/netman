@@ -5,8 +5,6 @@ description: 'El cliente generado netmanClient, los errores como *netman.Problem
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 import TutorialCode from '../../../components/TutorialCode.astro';
-import RequestPlayground from '../../../components/RequestPlayground.astro';
-import Terminal from '../../../components/Terminal.astro';
 import Quiz from '../../../components/Quiz.astro';
 
 Con esta guía vas a probar tu API entera sin levantar un servidor: con el
@@ -15,8 +13,10 @@ cliente tipado que genera netman llamas a cada ruta con su `In`, recibes su
 
 ## Lo que genera netman
 
-En el paquete de `main`, el que llama a `netman.Run()`, netman escribe
-`netman_gen_test.go`. Tiene:
+Netman escribe `cmd/server/netman_gen_test.go` junto al `main` de la app.
+Pon en ese paquete las pruebas HTTP. Los casos de uso se prueban en
+`internal/<feature>/usecase` con repositorios falsos y las fuentes en
+`internal/<feature>/data/datasource` con pruebas de integración.
 
 | Nombre | Qué es |
 |---|---|
@@ -38,16 +38,47 @@ Además, las pruebas pueden usar funciones de los otros archivos generados:
 
 ## El cliente: `newNetmanClient()`
 
-Cada método se llama como el controller y el handler juntos, recibe el `In`
-de la ruta y devuelve su `Out`:
+El nombre de cada método junta el controller y el handler.
+`HelloControllerGreet` recibe `api.GreetIn` y devuelve `api.GreetingOut`
+y un error. Esta prueba de la app de `init` comprueba el saludo y el 404:
 
-```go
-func (c *netmanClient) TasksControllerCreate(in tasks.CreateTaskIn) (tasks.Task, error)
+```go title="cmd/server/main_test.go"
+package main
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/gucodero/netman"
+
+	"example.com/app/internal/hello/api"
+)
+
+// TestGreet calls the route in memory with netmanClient, from
+// netman_gen_test.go.
+func TestGreet(t *testing.T) {
+	client := newNetmanClient()
+	for _, c := range []struct {
+		shout bool
+		want  string
+	}{
+		{false, "Hello, Ada!"},
+		{true, "HELLO, ADA!"},
+	} {
+		got, err := client.HelloControllerGreet(api.GreetIn{Name: "Ada", Shout: c.shout})
+		if err != nil || got.Message != c.want {
+			t.Errorf("shout=%t: got %+v, %v, want %q", c.shout, got, err, c.want)
+		}
+	}
+
+	_, err := client.HelloControllerGreet(api.GreetIn{Name: "nobody"})
+	var p *netman.Problem
+	if !errors.As(err, &p) || p.Status != http.StatusNotFound || p.Detail != "nobody is not here" {
+		t.Errorf("want a 404, got %v", err)
+	}
+}
 ```
-
-Así se prueba una lista con filtros en la app del tutorial:
-
-<TutorialCode step="11-pruebas" file="main_test.go" mark="{43-66}" collapse={['1-42', '67-177']} />
 
 ### Cómo arma la petición
 
@@ -67,18 +98,14 @@ En la query, las cabeceras y las cookies, **los valores cero no se mandan**:
 hubiera escrito. Un parámetro con `UnmarshalText` se escribe con su
 `MarshalText`; si el tipo no lo tiene, netman avisa al generar (NT206).
 
-Esta es la petición que arma
-`TasksControllerList(tasks.ListTasksIn{Tags: []string{"netman", "go"}, Limit: 1})`:
-
-<RequestPlayground step="11-pruebas" ids={['lista-del-cliente']} title="Lo que manda el cliente" />
+Por ejemplo, `HelloControllerGreet(api.GreetIn{Name: "Ada", Shout: true})`
+arma `GET /hello/Ada?shout=true`.
 
 ### La misma configuración que la app
 
 `newNetmanClient()` llama a tu `NetmanConfig`, así que las pruebas ven los
 middlewares globales y el límite del cuerpo. Lo único que cambia es el
 logger: las peticiones de las pruebas no se registran.
-
-<TutorialCode step="11-pruebas" file="main_test.go" mark="{145-152}" collapse={['1-144', '153-177']} />
 
 <Aside type="caution">
   `newNetmanClient()` hace panic si `NetmanConfig` devuelve un error o si un
@@ -88,68 +115,62 @@ logger: las peticiones de las pruebas no se registran.
 
 ## Los errores: `*netman.Problem`
 
-Si el status es 400 o mayor, el método devuelve el problema como error, un
-`*netman.Problem` con `Status`, `Type`, `Title`, `Detail` y `Errors`. Se lee
-con `errors.As`:
+Si el status es 400 o mayor, el método devuelve un `*netman.Problem`.
+Como en `TestGreet`, usa `errors.As` para revisar `Status`, `Detail` o
+los errores de validación.
 
-<TutorialCode step="11-pruebas" file="main_test.go" mark="{23-32}" collapse={['1-14', '33-177']} />
-
-Con ese ayudante, cada prueba revisa el status y lo que quiera del problema:
-el `Detail`, el `Type` de un problema propio o los errores de la validación.
-
-<TutorialCode step="11-pruebas" file="main_test.go" mark="{97-105,112-115}" collapse={['1-81', '131-177']} />
-
-Algunos detalles:
-
-- Una respuesta de error que no es un problema, como el 404 en texto plano
-  del router, vuelve como un `*netman.Problem` con su status y el cuerpo en
-  `Detail`.
-- Un 204 devuelve el valor cero de `Out` y `nil`.
-- El cliente devuelve `Out` o el problema, **no las cabeceras**. Para verlas,
-  usa `httptest` ([abajo](#cabeceras-netmanhandler-y-httptest)).
-
-<RequestPlayground step="11-pruebas" ids={['crear-invalida', 'borrar-pendiente']} title="Lo que comparan las pruebas" />
+Si el router devuelve un error en texto plano, el cliente lo convierte en
+un problema con el status y el texto en `Detail`. Un 204 devuelve el valor
+cero de `Out` y `nil`. Para consultar cabeceras de la respuesta usa
+[`httptest`](#cabeceras-netmanhandler-y-httptest).
 
 ## Cabeceras en cada petición: `c.Header`
 
 `c.Header` va en cada petición del cliente. Sirve para lo que mandaría un
 cliente real en todas, como un token:
 
-<TutorialCode step="11-pruebas" file="main_test.go" mark="{17-21}" collapse={['1-14', '22-177']} />
+Asigna el token con `client.Header.Set("Authorization", "Bearer demo-token")`
+antes de llamar a la ruta protegida del
+[ejemplo de guard](/netman/guias/guards-middlewares/#guards).
 
 ## Reemplazar módulos: `newmanReplace(t)`
 
-Los módulos de la app son singletons compartidos por todas las pruebas del
-paquete. Si una prueba crea una tarea, la siguiente la ve, y el orden de las
-pruebas cambia los resultados. `newmanReplace(t)` lo evita: tiene un método
-por módulo, que lo reemplaza **hasta que termina la prueba**.
+Los singletons se comparten entre las pruebas del paquete.
+`newmanReplace(t)` permite sustituir un proveedor durante una prueba.
+Para aislar la fuente al probar una ruta, sustituye la interfaz que usa el
+controller o su caso de uso:
 
-<TutorialCode step="11-pruebas" file="main_test.go" mark="{34-41}" collapse={['1-33', '42-177']} />
+```go title="cmd/server/greeting_fake_test.go"
+package main
 
-Mientras dura la prueba, el service y el controller usan ese repositorio. La
-prueba puede además mirar dentro (`repo.Find`) para comprobar lo que hizo una
-ruta.
+import (
+	"context"
+	"testing"
 
-| Regla | Por qué |
-|---|---|
-| Reemplaza **antes** de crear el cliente y de hacer peticiones | `newmanReplace` pide reemplazar antes de resolver los módulos, y el cliente construye los middlewares al crearse |
-| No reemplaces en pruebas en paralelo (`t.Parallel()`) | los módulos son del paquete, compartidos por todas sus pruebas |
-| Los módulos que dependen del reemplazado se vuelven a construir | el controller y el service ven el repositorio nuevo |
-| El valor que pasas nunca se cierra | es tuyo; el que reemplaza se cierra si ya estaba construido y tiene `Close` |
+	"example.com/app/internal/hello/api"
+	"example.com/app/internal/hello/domain"
+)
 
-Al terminar la prueba (`t.Cleanup`), netman quita el reemplazo: el módulo y
-los que dependían de él se vuelven a construir, con sus constructores, la
-próxima vez que se usan. Lo que guardaba el módulo original no vuelve. Con
-esto, las pruebas del tutorial pasan en cualquier orden:
+type greetingFake struct{}
 
-<Terminal commands={['go test -count=3 -shuffle=on ./...']} />
+func (greetingFake) Find(context.Context, string) (domain.Greeting, error) {
+	return domain.Greeting{Message: "Hello from the fake!"}, nil
+}
 
-<Aside type="tip">
-  Para un repositorio de prueba no hace falta un fake: el tutorial usa el
-  constructor generado, `tasks.NewTasksRepository()`, que llama a `Init` y
-  deja las tareas de ejemplo. Cuando el repositorio real habla con una base
-  de datos, ahí pasas un fake del mismo tipo.
-</Aside>
+func TestGreetingWithFake(t *testing.T) {
+	newmanReplace(t).GreetingRepositoryAsGreetingRepository(greetingFake{})
+
+	got, err := newNetmanClient().HelloControllerGreet(api.GreetIn{Name: "Ada"})
+	if err != nil || got.Message != "Hello from the fake!" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+```
+
+Reemplaza el proveedor antes de crear el cliente. Hazlo en pruebas
+secuenciales porque el reemplazo afecta al paquete entero. Con el
+`t.Cleanup` registrado por newman, se quita el reemplazo y los módulos
+afectados se reconstruyen la siguiente vez que se resuelven.
 
 ## Cabeceras: `netmanHandler()` y `httptest`
 
@@ -195,22 +216,21 @@ proceso hijo que llama a `main()`. Con la app del
 ```go
 func TestMain(m *testing.M) {
 	if os.Getenv("TAREAS_RUN_MAIN") == "1" {
-		main() // no devuelve: netman.Run() sale del proceso
+		main() // netman.Run exits the process.
 	}
 	os.Exit(m.Run())
 }
 
-// TestStart corre main() en un proceso hijo con un entorno inválido: la
-// app no arranca y sale con 1.
+// TestStart runs main in a subprocess with invalid settings and checks its exit code.
 func TestStart(t *testing.T) {
-	// Si la app arranca, sirve hasta que el plazo la mata.
+	// Stop the subprocess if the server starts.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^$")
 	cmd.Env = append(os.Environ(), "TAREAS_RUN_MAIN=1", "PORT=0", "TAREAS_MAX_BODY_BYTES=mucho")
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
-		t.Fatalf("main no salió: %v\n%s", err, out)
+		t.Fatalf("main did not exit: %v\n%s", err, out)
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !bytes.Contains(out, []byte("netman: configuring the server")) {
@@ -241,14 +261,12 @@ func TestStart(t *testing.T) {
 
 `serve`, `newNetmanClient` y los nombres que empiezan con `netman` son del
 código generado en el paquete de `main`, **también en sus pruebas**. Un
-ayudante con uno de esos nombres es el error NT005. Real, con
-`func netmanEditor()` en `main_test.go`:
+ayudante con uno de esos nombres es el error NT005. Al añadir
+`func netmanEditor() {}` al final del `cmd/server/main_test.go` que deja `init`:
 
 ```
-main_test.go:17:6: netman: netmanEditor is reserved for code generated by netman; rename it (NT005)
+cmd/server/main_test.go:37:6: netman: netmanEditor is reserved for code generated by netman; rename it (NT005)
 ```
-
-Por eso el ayudante del tutorial se llama `newEditor`.
 
 En las pruebas tampoco se usan `netman.Register` ni `netman.App`, que son del
 código generado: es el error NT014, también en las del paquete `_test`.

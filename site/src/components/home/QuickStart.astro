@@ -6,7 +6,7 @@
 const steps = [
 	{
 		title: 'Crea la app',
-		text: 'netman init escribe main.go, newman.yaml, un controller de ejemplo, una prueba, un AGENTS.md y, si no hay uno, go.mod. Después genera el código.',
+		text: 'netman init escribe el servidor en cmd/server, la feature hello en internal/hello, newman.yaml y AGENTS.md. También genera el código y crea go.mod si hace falta.',
 		command: 'mkdir app && cd app\ngo run github.com/gucodero/netman/cmd/netman@latest init example.com/app',
 	},
 	{

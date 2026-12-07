@@ -16,7 +16,7 @@ no te sorprendan.
 | Go 1.26 o superior | el mínimo es el del `go.mod` de netman | actualiza Go |
 | netman genera en el paquete `main` que llama a `netman.Run` | lo busca entre los paquetes analizados; sin ninguno, o con varios (dos aplicaciones bajo el mismo directorio), no genera ([NT012](/netman/referencia/diagnosticos/#nt012)) | corre `go generate ./...` desde el directorio de `main`, o `netman ./...` desde la raíz del módulo (con `main` en `cmd/app`); con dos aplicaciones, nombra los paquetes de una: `netman -check ./cmd/api ./internal/...` |
 | sin paquetes, `netman` analiza solo `.` | un paquete con rutas que quedó fuera no se sirve ([NT008](/netman/referencia/diagnosticos/#nt008), un aviso) | usa `./...`, como la línea `//go:generate` de `netman init` |
-| `netman dev` solo en macOS y Linux | en Windows termina de inmediato con un error: pasar el socket no funciona ahí | usa WSL, que es Linux, o `go generate ./...` y `go run .` después de cada cambio |
+| `netman dev` solo en macOS y Linux | en Windows termina de inmediato con un error: pasar el socket no funciona ahí | usa WSL, que es Linux, o `go generate ./...` y `go run ./cmd/server` después de cada cambio |
 | `netman dev` espera 15 s el apagado | es un plazo fijo, que no sigue el `ShutdownTimeout` de `NetmanConfig`; después mata la app | deja el apagado por debajo de 15 s mientras desarrollas |
 
 El resto de netman (generar, compilar, probar) funciona en cualquier sistema.

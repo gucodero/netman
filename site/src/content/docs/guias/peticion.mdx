@@ -4,7 +4,6 @@ description: 'Cómo netman lee path, query, header, cookie y Body en el struct I
 ---
 
 import { Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
-import TutorialCode from '../../../components/TutorialCode.astro';
 import RequestPlayground from '../../../components/RequestPlayground.astro';
 import RequestAnatomy from '../../../components/RequestAnatomy.astro';
 import Quiz from '../../../components/Quiz.astro';
@@ -153,7 +152,7 @@ del parámetro. Un tipo con `UnmarshalText` lleva también `MarshalText`, con el
 que lo escribe el cliente de pruebas:
 
 ```go
-// Level es low, normal o high en la query.
+// Level accepts low, normal, or high in the query.
 type Level int
 
 func (l *Level) UnmarshalText(b []byte) error {
@@ -179,7 +178,7 @@ func (l Level) MarshalText() ([]byte, error) {
 }
 
 type SearchIn struct {
-	Since time.Time `query:"since"` // UnmarshalText de time: RFC 3339
+	Since time.Time `query:"since"` // time.Time expects RFC 3339.
 	Level Level     `query:"level"`
 }
 ```
@@ -198,7 +197,7 @@ Salidas reales de netman con tres tipos de parámetro así:
 ```go
 type Mode string
 
-func (m *Mode) UnmarshalText(b []byte) error { ... } // sin MarshalText
+func (m *Mode) UnmarshalText(b []byte) error { ... } // No MarshalText method.
 
 type Odd string
 
@@ -206,7 +205,7 @@ func (o *Odd) UnmarshalText(b []byte, strict bool) error { ... } // dos argument
 
 type Bad string
 
-func (b *Bad) UnmarshalText(s string) error { ... } // no recibe un []byte
+func (b *Bad) UnmarshalText(s string) error { ... } // The parameter must be []byte.
 ```
 
 
@@ -258,7 +257,20 @@ antes del handler. Un error es un **422** con un error por campo, cada uno en
 su lugar: en el cuerpo con un JSON Pointer (`#/tags/1`), en los parámetros con
 `in` y `name`.
 
-<TutorialCode step="05-validacion" file="tasks/tasks.go" ins={['validate:']} collapse={['1-12']} />
+```go title="internal/hello/api/hello_dto.go"
+package api
+
+// GreetIn carries the parameters of a greeting request.
+type GreetIn struct {
+	Name  string `path:"name" validate:"max=40"`
+	Shout bool   `query:"shout"`
+}
+
+// GreetingOut carries the greeting in the HTTP response.
+type GreetingOut struct {
+	Message string `json:"message"`
+}
+```
 
 <RequestPlayground step="05-validacion" ids={['crear-invalida', 'etiqueta-vacia', 'id-cero', 'limite-alto']} title="422: no es válido" />
 
