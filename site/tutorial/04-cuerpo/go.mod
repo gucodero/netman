@@ -3,7 +3,7 @@ module example.com/tareas
 go 1.26.0
 
 require (
-	github.com/gucodero/netman v0.6.0
+	github.com/gucodero/netman v0.7.0
 	github.com/gucodero/newman v0.9.0
 )
 
