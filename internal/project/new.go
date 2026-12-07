@@ -60,7 +60,7 @@ func (r NewRequest) Validate() error {
 		}
 		for i, source := range r.Sources {
 			if _, ok := sourceTypes[source]; !ok {
-				return fmt.Errorf("invalid source %q: choose from postgres,http,cache", source)
+				return fmt.Errorf("invalid source %q: choose from postgres,http,cache,local", source)
 			}
 			if slices.Contains(r.Sources[:i], source) {
 				return fmt.Errorf("repeated source %q", source)

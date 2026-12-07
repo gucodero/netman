@@ -712,7 +712,7 @@ desactualizado que ya no compila no impide regenerar.
 ```text
 netman new feature [-dry-run] <feature>
 netman new usecase [-dry-run] <feature> <Nombre>
-netman new repository [-dry-run] --source postgres,http,cache <feature> <Nombre>
+netman new repository [-dry-run] --source postgres,http,cache,local <feature> <Nombre>
 netman new controller [-dry-run] <feature> <Nombre>
 ```
 
@@ -742,6 +742,8 @@ rechazan un `newman.yaml` en el directorio de la entrada o en cualquier
 directorio entre la entrada y la raíz. El esqueleto solo escribe sus cinco
 archivos.
 
+La fuente `local` prepara datos en el proceso, sin drivers, con
+`XxxLocalDataSource`, su representación privada `xxxLocalRow` y su mapper.
 El repositorio prueba las fuentes indicadas en orden y pasa a la
 siguiente al recibir `domain.ErrNotFound`. Usa el modelo que ya declare
 `domain` o crea uno mínimo. El controller publica `GET /<nombre>/{id}`

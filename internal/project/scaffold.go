@@ -29,6 +29,7 @@ type sourceType struct {
 }
 
 var sourceTypes = map[string]sourceType{
+	"local":    {"Local", "Row", "row"},
 	"postgres": {"Postgres", "Row", "row"},
 	"http":     {"HTTP", "Response", "response"},
 	"cache":    {"Cache", "Entry", "entry"},
