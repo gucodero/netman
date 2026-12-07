@@ -64,10 +64,8 @@ var StopTimeout = 15 * time.Second
 // Run generates the code, builds the application and serves it on a socket
 // that it keeps open, so that requests wait while the application restarts.
 // It builds the output package, the package main where the generators
-// write netman_gen.go, wherever Dir is; in an application of netman v0.4
-// whose output package is a library, it builds the package of Dir, which
-// calls it. When a file changes it cancels the work in progress, generates
-// the code again unless only the bodies of functions out of the files of a
+// write netman_gen.go. When a file changes, it cancels the work in
+// progress, generates again unless only function bodies outside a
 // package main changed, builds and restarts. Of the tests, only what those
 // of the output package declare is a change: the generators read it.
 // A failed generation or build leaves the previous version serving, and a
@@ -127,7 +125,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer os.RemoveAll(bin)
 
-	d := &runner{o: o, dir: dir, out: dir, build: dir, socket: socket, bin: bin}
+	d := &runner{o: o, dir: dir, out: dir, socket: socket, bin: bin}
 	defer d.stop()
 	d.logf("serving on %s", ln.Addr())
 
@@ -300,11 +298,8 @@ type runner struct {
 	mu   sync.Mutex
 	app  *exec.Cmd
 	exit chan struct{}
-	// out is the directory of the output package, where the last cycle that
-	// generated wrote netman_gen.go, and build the one of the package that
-	// is built: out, if the output package is a package main, and dir
-	// otherwise. Both are dir until then.
-	out, build string
+	// out is the directory where the last generation wrote netman_gen.go.
+	out string
 
 	logMu sync.Mutex
 }
@@ -360,9 +355,9 @@ func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 		}
 		d.logf("generated the code (%d files changed)", written)
 		generated = true
-		if out, build, ok := output(res.Files, d.dir); ok {
+		if out, ok := output(res.Files); ok {
 			d.mu.Lock()
-			d.out, d.build = out, build
+			d.out = out
 			d.mu.Unlock()
 		}
 	} else {
@@ -390,23 +385,14 @@ func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 	return generated
 }
 
-// output returns the directory of the output package, where files write
-// netman_gen.go, and the one of the package to build: the output package,
-// if it is a package main, and dir otherwise, in an application of netman
-// v0.4 whose output package is a library that main, in dir, calls. It
-// reports false if files do not write netman_gen.go.
-func output(files []gen.File, dir string) (out, build string, ok bool) {
+// output returns the directory where generation writes netman_gen.go.
+func output(files []gen.File) (string, bool) {
 	for _, f := range files {
-		if filepath.Base(f.Path) != analysis.Filename || f.Source == nil {
-			continue
+		if filepath.Base(f.Path) == analysis.Filename && f.Source != nil {
+			return filepath.Dir(f.Path), true
 		}
-		out, build = filepath.Dir(f.Path), dir
-		if file, err := parser.ParseFile(token.NewFileSet(), f.Path, f.Source, parser.PackageClauseOnly); err == nil && file.Name.Name == "main" {
-			build = out
-		}
-		return out, build, true
 	}
-	return "", "", false
+	return "", false
 }
 
 // outDir returns the directory of the output package.
@@ -419,18 +405,8 @@ func (d *runner) outDir() string {
 	return d.out
 }
 
-// buildDir returns the directory of the package to build.
-func (d *runner) buildDir() string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.build == "" {
-		return d.dir
-	}
-	return d.build
-}
-
 // buildArgs are the arguments of the go command that builds the package of
-// buildDir into exe, from dir, with the build tags that the generators saw:
+// outDir into exe, from dir, with the build tags that the generators saw:
 // an explicit -tags replaces the one of GOFLAGS, so it carries those too.
 func (d *runner) buildArgs(exe string) []string {
 	args := []string{"build", "-o", exe}
@@ -438,7 +414,7 @@ func (d *runner) buildArgs(exe string) []string {
 		args = append(args, analysis.TagsFlag(d.dir, d.o.Tags))
 	}
 	pkg := "."
-	build := d.buildDir()
+	build := d.outDir()
 	if rel, err := filepath.Rel(d.dir, build); err != nil {
 		pkg = build
 	} else if rel != "." {

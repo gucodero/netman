@@ -292,9 +292,9 @@ El paquete `netman` es lo que usan los handlers y el código generado:
 - **Arranque:** `netman.Run()` corre la aplicación registrada con
   `netman.Register` (una `netman.App`), que `netman_gen.go` registra en un
   `init`, y sale del proceso: no devuelve. Llama
-  a `Start`, `Config` y `Router` de la `App`, sirve las rutas con
-  `netman.Main` hasta SIGINT o SIGTERM y llama a `Close`; si falla `Start`,
-  `Config` o `Router`, llama a `Close` igual. Sale con 0 tras un apagado
+  a `Start`, `Config` y `Router` de la `App`, sirve las rutas hasta SIGINT
+  o SIGTERM y llama a `Close`. Si falla `Start`, `Config` o `Router`, llama
+  a `Close` igual. Sale con 0 tras un apagado
   ordenado y con 1 si algo falla, con el motivo en el log (nivel `ERROR`):
   en el logger por defecto de `slog`, salvo `netman: the server stopped`, que
   va al `Logger` de la `Config` (`slog.Default()` si es `nil`):
@@ -313,8 +313,8 @@ El paquete `netman` es lo que usan los handlers y el código generado:
   `Run` con una aplicación registrada no termina: se queda sirviendo hasta el
   `-timeout` de `go test`. Las rutas se prueban con `netmanHandler()` o
   `newNetmanClient()`.
-- **API del código generado:** `Param`, `Invalid`, `BadParam`, `DecodeJSON`,
-  `Respond` y `Main` están exportados porque los llama `netman_gen.go`, y
+- **API del código generado:** `Param`, `Invalid`, `BadParam`, `DecodeJSON`
+  y `Respond` están exportados porque los llama `netman_gen.go`, y
   `Register` y `App`, para el código generado; no son para las aplicaciones.
   `Register` hace `panic` si se llama dos veces o si a la `App` le falta una
   función, como `database/sql.Register`. El código generado y el runtime son
@@ -479,30 +479,19 @@ es un programa de newman. Un paquete `main` con `func main` que nunca tuvo un
 newman. `-check` lo informa como los demás archivos que sobran (`stale`).
 En el paquete de salida netman no borra ninguno de sus archivos (ver
 [Límites](#límites)). Con un archivo de un paquete `main` a medio escribir,
-que no parsea, el error que sale es el de sintaxis y no NT012.
-
-Una aplicación de netman v0.4 que todavía no llama a `netman.Run` tiene su
-paquete de salida en el de su `NewmanScope`, aunque sea una librería: ahí
-netman genera `serve` y no el `init`. Una versión posterior lo quita; ver
-[Actualizar](#de-serve-a-netmanrun).
+netman informa el error de sintaxis antes de validar la entrada o un
+`NewmanScope` propio.
 
 - `NewmanScope(ctx context.Context, r *http.Request)`, en un archivo propio,
   `netman_scope_gen.go`: lo que trae cada petición al scope de newman, que
   netman abre con `newmanBeginScope(r.Context(), r)`. La aplicación no lo
-  declara. Si lo hace en el paquete de salida, como el `main.go` de
-  versiones anteriores, netman usa el suyo y escribe `netman_scope_gen.go`
-  sin `NewmanScope`, con la cabecera, la cláusula `package` y un comentario
-  (aviso NT010; NT003 si no tiene esos parámetros); en otro paquete es un
-  error (NT013), porque newman vería dos.
+  declara. Una declaración de la app detiene la generación con NT010 en
+  el paquete de salida o NT013 en otro paquete.
 - Un `init` que registra la aplicación con `netman.Register`: los singletons
   eager (`newmanStart`), la configuración (`netmanConfig`), el router
   (`netmanRouter`) y el cierre (`newmanClose`), que `netman.Run()` usa en ese
   orden. Solo va en un paquete `main`, porque Go tiene uno por binario y
   `netman.Register` hace `panic` si se llama dos veces.
-- `serve() int`, **obsoleto**: hace lo mismo que `netman.Run()`, pero devuelve
-  el código de salida, para `os.Exit(serve())`. Se sigue generando para las
-  aplicaciones que no migraron, y usarlo es un aviso (NT011); una versión
-  posterior deja de generarlo. Ver [De `serve()` a `netman.Run()`](#de-serve-a-netmanrun).
 - `netmanConfig() (netman.Config, error)`: llama a `NetmanConfig` con sus
   módulos, o devuelve `netman.Config{}` si la app no la declara.
 - `netmanRouter() (http.Handler, error)`: construye los middlewares y arma el
@@ -709,7 +698,7 @@ netman todavía no conoce, sale en `x-tagman-rules` como una propia.
 Una app de netman no declara `NewmanApplication` (NT004): su entrada es
 `netman.Run()`. Los identificadores `serve`, `newNetmanClient` y los que
 empiezan con `netman` están reservados en el paquete de `main`, también en sus
-pruebas (NT005). Usar `serve()`, que está obsoleto, es un aviso (NT011), en
+pruebas (NT005). Una referencia al antiguo `serve()` es un error (NT011) en
 el código del paquete de salida y en sus pruebas; un `serve` que declara una
 función de una prueba no cuenta. `netman.Register` y `netman.App` son del
 código generado: usarlos en el paquete de salida o en sus pruebas (también
@@ -879,9 +868,7 @@ archivo: `written`, `removed` o `up-to-date`.
   `main` a un paquete que va antes (de `cmd/app` a la raíz); un
   `tagman_gen.go` cuando su paquete se queda sin tags `validate`, y un
   `newman_structs_gen.go` cuando se queda sin módulos desde structs. Sus
-  propios archivos del paquete de salida netman no los borra nunca:
-  `netman_scope_gen.go` queda sin `NewmanScope` si la aplicación lo declara
-  (NT010).
+  propios archivos del paquete de salida netman no los borra.
 
 ## Diagnósticos
 
@@ -892,49 +879,50 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 ```
 
 <!-- diagnostics:begin -->
-| Código | Qué pasa |
-|---|---|
-| NT001 | El código no compila |
-| NT002 | Ningún paquete coincide con los patrones |
-| NT003 | El NewmanScope de la aplicación no tiene los parámetros (ctx context.Context, r *http.Request) |
-| NT004 | Una app de netman no declara NewmanApplication: su entrada es netman.Run() |
-| NT005 | El paquete de salida declara un identificador reservado para netman |
-| NT006 | Ningún método tiene una directiva de ruta |
-| NT007 | NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error) |
-| NT008 | Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven |
-| NT009 | Donde va openapi.json hay un archivo que netman no generó |
-| NT010 | La aplicación declara NewmanScope, que declara netman: sobra |
-| NT011 | El código llama a serve(): main llama a netman.Run() |
-| NT012 | No se sabe en qué paquete generar la aplicación: ningún paquete main de los analizados llama a netman.Run, o lo llaman varios |
-| NT013 | La aplicación declara NewmanScope en un paquete que no es el de main |
-| NT014 | La aplicación registra su propia aplicación: netman_gen.go la registra |
-| NT101 | Directiva //netman mal escrita o fuera de lugar |
-| NT102 | Ruta inválida |
-| NT103 | Dos rutas coinciden con las mismas peticiones |
-| NT104 | El handler no tiene la firma func (c *T) M(ctx context.Context, in In) (Out, error) |
-| NT105 | El controller no es un módulo de newman |
-| NT106 | Status inválido para la respuesta |
-| NT107 | Dos rutas son la misma operación en OpenAPI, que no tiene {name...} ni {$}: openapi.json describe solo la última |
-| NT108 | Dos controllers dan descripciones distintas al mismo tag de OpenAPI |
-| NT201 | Campo de In sin origen, con varios o mal escrito |
-| NT202 | Los parámetros de la ruta no coinciden con los campos path de In |
-| NT203 | Tipo de parámetro que netman no sabe leer |
-| NT204 | Body en un método que no lleva cuerpo |
-| NT205 | El código generado no puede nombrar el tipo o el campo |
-| NT206 | Un parámetro con UnmarshalText no tiene MarshalText: el cliente de pruebas no sabe escribirlo |
-| NT207 | Un parámetro tiene un UnmarshalText con otra firma: netman no lo llama, y lee el parámetro por su tipo de base |
-| NT301 | Nombre desconocido en //netman:use |
-| NT302 | Lo de //netman:use no es un guard ni un middleware |
-| NT303 | Un middleware se construye con el router: no puede ser scoped |
-| NT401 | Una capa importa un paquete fuera de sus límites |
-| NT402 | Un modelo de dominio declara un tag de transporte o persistencia |
-| NT901 | Error interno de netman |
+| Código | Qué pasa | Severidad |
+|---|---|---|
+| NT001 | El código no compila | error |
+| NT002 | Ningún paquete coincide con los patrones | error |
+| NT003 | El NewmanScope de la aplicación no tiene los parámetros (ctx context.Context, r *http.Request) | retirado |
+| NT004 | Una app de netman no declara NewmanApplication: su entrada es netman.Run() | error |
+| NT005 | El paquete de salida declara un identificador reservado para netman | error |
+| NT006 | Ningún método tiene una directiva de ruta | aviso |
+| NT007 | NetmanConfig no tiene la forma func NetmanConfig(módulos...) (netman.Config, error) | error |
+| NT008 | Un paquete con directivas //netman, que los analizados importan o que está bajo el directorio, quedó fuera de los patrones: sus rutas no se sirven | aviso |
+| NT009 | Donde va openapi.json hay un archivo que netman no generó | error |
+| NT010 | La aplicación declara NewmanScope, que declara netman: sobra | error |
+| NT011 | El código llama a serve(): main llama a netman.Run() | error |
+| NT012 | No se sabe en qué paquete generar la aplicación: ningún paquete main de los analizados llama a netman.Run, o lo llaman varios | error |
+| NT013 | La aplicación declara NewmanScope en un paquete que no es el de main | error |
+| NT014 | La aplicación registra su propia aplicación: netman_gen.go la registra | error |
+| NT101 | Directiva //netman mal escrita o fuera de lugar | error |
+| NT102 | Ruta inválida | error |
+| NT103 | Dos rutas coinciden con las mismas peticiones | error |
+| NT104 | El handler no tiene la firma func (c *T) M(ctx context.Context, in In) (Out, error) | error |
+| NT105 | El controller no es un módulo de newman | error |
+| NT106 | Status inválido para la respuesta | error |
+| NT107 | Dos rutas son la misma operación en OpenAPI, que no tiene {name...} ni {$}: openapi.json describe solo la última | aviso |
+| NT108 | Dos controllers dan descripciones distintas al mismo tag de OpenAPI | aviso |
+| NT201 | Campo de In sin origen, con varios o mal escrito | error |
+| NT202 | Los parámetros de la ruta no coinciden con los campos path de In | error |
+| NT203 | Tipo de parámetro que netman no sabe leer | error |
+| NT204 | Body en un método que no lleva cuerpo | error |
+| NT205 | El código generado no puede nombrar el tipo o el campo | error |
+| NT206 | Un parámetro con UnmarshalText no tiene MarshalText: el cliente de pruebas no sabe escribirlo | aviso |
+| NT207 | Un parámetro tiene un UnmarshalText con otra firma: netman no lo llama, y lee el parámetro por su tipo de base | aviso |
+| NT301 | Nombre desconocido en //netman:use | error |
+| NT302 | Lo de //netman:use no es un guard ni un middleware | error |
+| NT303 | Un middleware se construye con el router: no puede ser scoped | error |
+| NT401 | Una capa importa un paquete fuera de sus límites | aviso |
+| NT402 | Un modelo de dominio declara un tag de transporte o persistencia | aviso |
+| NT901 | Error interno de netman | error |
 <!-- diagnostics:end -->
 
-NT006, NT008, NT010, NT011, NT107, NT108, NT206, NT207, NT401 y NT402 son avisos: netman los informa y genera igual. Los demás
-son errores: con uno, no escribe ningún archivo. `netman -explain NT201`
+NT006, NT008, NT107, NT108, NT206, NT207, NT401 y NT402 son avisos: netman los informa y genera igual. Los demás
+en uso son errores. Con uno, no escribe ningún archivo. NT003 está retirado. `netman -explain NT201`
 muestra el título, la severidad y la URL de la documentación.
-`netman -explain all` muestra la tabla entera.
+`netman -explain NT003` muestra `(retired)`.
+`netman -explain all` lista todos los códigos y sus títulos.
 
 ### Avisos de arquitectura
 
@@ -979,8 +967,7 @@ Desde la raíz del módulo, el patrón por defecto `./...` incluye todas las
 features. Desde `cmd/server`, usa `netman dev ../../...` para incluirlas.
 Genera el código, compila el [paquete de salida](#lo-que-se-genera), el paquete `main`
 que llama a `netman.Run`, y sirve la aplicación desde el directorio donde
-corre. En una aplicación de netman v0.4 cuyo paquete de salida es una
-librería, compila el paquete del directorio donde corre, que la llama. Con cada cambio la reinicia. Go no puede reemplazar código dentro de
+corre. Con cada cambio la reinicia. Go no puede reemplazar código dentro de
 un proceso en marcha, como el HMR de Node, así que `netman dev` hace solo el
 trabajo necesario:
 
@@ -1048,12 +1035,11 @@ Es API, y un cambio incompatible en ella se anota:
 
 - el runtime (el paquete `netman`, con `netman.Run`) y el paquete
   [`gen`](#como-librería-gen). La [API del código generado](#runtime)
-  (`Param`, `Main`, `Register`, `App` y los demás) cambia junto con el código
+  (`Param`, `Register`, `App` y los demás) cambia junto con el código
   que la llama, y se vuelve a generar al actualizar; un cambio incompatible
   en ella también se anota;
 - las directivas `//netman:` y los nombres del código generado que usa una
-  aplicación: `netmanHandler` y `newNetmanClient`, y `serve`, obsoleto (NT011)
-  y que una versión posterior deja de generar;
+  aplicación: `netmanHandler` y `newNetmanClient`;
 - la salida de `-json` e `-inspect`, que lleva
   [su propia versión](#la-salida-json);
 - los códigos de los [diagnósticos](#diagnósticos): un código no cambia de
@@ -1086,21 +1072,17 @@ go test ./...
 
 #### De `serve()` a `netman.Run()`
 
-Desde esta versión, `netman_gen.go` registra la aplicación en un `init`,
-`main` la corre con `netman.Run()`, y netman declara `NewmanScope` en
-`netman_scope_gen.go`. Una aplicación de antes sigue generando, con avisos
-que dicen qué cambiar: `serve()` se sigue generando y cada uso es NT011, y
-su `NewmanScope` es NT010. Una versión posterior los convierte en errores.
-Sin `NewmanScope` y con `os.Exit(serve())`, netman no sabe dónde generar
-(NT012) hasta que `main` llama a `netman.Run()`.
+Si tu aplicación usaba `serve()`, configura `main` para llamar a
+`netman.Run()`. Sin esa llamada, el generador emite NT012 y también NT010
+si la app declara `NewmanScope`. Con la entrada actual, una referencia a
+`serve()` en el paquete de salida o en sus pruebas es NT011.
 
 1. `go get github.com/gucodero/netman@latest`.
 2. En `main.go`, borra `NewmanScope` y su comentario, cambia
    `os.Exit(serve())` por `netman.Run()` y ajusta los imports (`goimports` lo
    hace): `func main() { netman.Run() }`.
 3. Si `NewmanScope` y `NetmanConfig` están en una librería que `main` llama
-   (`os.Exit(srv.Serve())`), netman genera ahí `serve` sin el `init`, que solo
-   va en un paquete `main`: pasa `NetmanConfig` y las directivas
+   (`os.Exit(srv.Serve())`), pasa `NetmanConfig` y las directivas
    `//netman:title`, `//netman:version` y `//netman:openapi` al paquete
    `main`, borra `NewmanScope` y la función que envolvía `serve`, y llama a
    `netman.Run()` desde `main`. Con `netman.Run()` en `main` y `NewmanScope`
@@ -1116,13 +1098,11 @@ Sin `NewmanScope` y con `os.Exit(serve())`, netman no sabe dónde generar
    os.Exit(code)`) no tiene lugar con `netman.Run()`, que sale del proceso:
    lo que hay que cerrar va en un módulo de newman, que `netman.Run()` cierra
    con `newmanClose`. Si no alcanza, `netman.Serve` sirve `netmanHandler()`
-   sin salir del proceso.
+   sin salir del proceso. Si llamabas a `netman.Main`, usa `netman.Serve`
+   con el contexto que controle el apagado.
 7. `go generate ./...` y `go test ./...`, y un commit con los archivos
-   generados, `netman_scope_gen.go` incluido, y `go.mod`. Mientras la
-   aplicación declare `NewmanScope`, ese archivo no lo declara (lleva solo
-   la cabecera y la cláusula `package`), y lo hace al borrar el de la
-   aplicación. `main` compila ahora sin ellos: `netman -check ./...` en CI
-   es lo que avisa si faltan.
+   generados, `netman_scope_gen.go` incluido, y `go.mod`.
+   `netman -check ./...` en CI comprueba que estén al día.
 
 ## Licencia
 

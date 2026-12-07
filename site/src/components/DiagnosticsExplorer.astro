@@ -18,6 +18,9 @@ import { inline } from '../lib/inline';
 const codes = data.codes;
 const groups = [...new Set(codes.map((c) => c.group))];
 const warnings = codes.filter((c) => c.severity === 'warning').length;
+const errors = codes.filter((c) => c.severity === 'error').length;
+const retired = codes.length - warnings - errors;
+const severityLabels = { error: 'error', warning: 'aviso', retired: 'retirado' };
 
 // Los títulos citan firmas y nombres de Go: se muestran como código.
 const goNames = [
@@ -84,7 +87,7 @@ function title(t: string) {
 			</label>
 		</div>
 		<p class="nd-count" aria-live="polite" data-count>
-			{codes.length} códigos: {codes.length - warnings} errores y {warnings} avisos.
+			{codes.length} códigos: {errors} errores, {warnings} avisos y {retired} retirado.
 		</p>
 	</div>
 
@@ -103,7 +106,7 @@ function title(t: string) {
 						{c.code}
 					</a>
 					<span class:list={['nd-sev', `nd-${c.severity}`]}>
-						{c.severity === 'warning' ? 'aviso' : 'error'}
+						{severityLabels[c.severity as keyof typeof severityLabels]}
 					</span>
 					<span class="nd-title" set:html={title(c.title)} />
 					<span class="nd-group-label">{c.group}</span>

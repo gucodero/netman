@@ -1,6 +1,5 @@
 // Command appscope calls netman.Run and declares NewmanScope, as netman
-// init wrote main.go before netman declared it: netman keeps it, with a
-// warning.
+// init wrote main.go before netman declared it.
 package main
 
 import (

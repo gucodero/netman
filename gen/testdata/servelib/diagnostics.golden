@@ -1,8 +1,8 @@
-srv/srv.go:10:6: netman: warning: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
+srv/srv.go:10:6: netman: NewmanScope is declared by netman, in netman_scope_gen.go; delete this one (NT010)
 	each request brings its context.Context and *http.Request; netman begins the scope of newman with them
 	if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
 	the application is generated in the package main that calls netman.Run(): move NetmanConfig and the //netman:title, //netman:version and //netman:openapi directives there, and delete NewmanScope
-	a later version of netman rejects it
-srv/srv.go:13:27: netman: warning: serve() is deprecated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
-	move NewmanScope, NetmanConfig and the directives of the API to the package main, which calls netman.Run()
-	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
+netman: no package main among the analyzed packages calls netman.Run; netman generates the application in the one that does (NT012)
+	write main as: func main() { netman.Run() }
+	if main calls os.Exit(serve()), replace it with netman.Run()
+	netman ./... analyzes the packages below the current directory: run it from the directory of main or from the root of the module

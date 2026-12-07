@@ -20,7 +20,7 @@
 //
 // # The API of generated code
 //
-// Param, Invalid, BadParam, DecodeJSON, Respond and Main are exported
+// Param, Invalid, BadParam, DecodeJSON and Respond are exported
 // because netman_gen.go calls them, and Register and App are exported for
 // generated code, as their comments say: they are not meant for
 // applications. Generated code and this package are of the same version of

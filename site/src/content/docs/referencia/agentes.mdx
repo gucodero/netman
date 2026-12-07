@@ -43,22 +43,6 @@ Usa [Estructura](/netman/guias/estructura/) para decidir en qué capa hacer
 un cambio. Puedes añadir reglas propias a `AGENTS.md`. Si el archivo ya
 existe, `init` informa la colisión sin escribir los archivos de la app.
 
-<Aside type="caution" title="Un AGENTS.md de netman v0.4">
-El que escribió `netman init` hasta v0.4.1 dice que `NewmanScope` no se
-borra («do not remove it») y que `serve()` es la entrada («`serve()` is the
-entry point»). Al actualizar, cambia esas reglas por las de arriba: si no, un
-agente vuelve a poner `NewmanScope` y `os.Exit(serve())`. Los detalles de los
-avisos [NT010](/netman/referencia/diagnosticos/#nt010) y
-[NT011](/netman/referencia/diagnosticos/#nt011) lo recuerdan:
-
-```
-if AGENTS.md says to keep NewmanScope, replace that rule: netman declares NewmanScope in netman_scope_gen.go
-if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()
-```
-
-Ver [De `serve()` a `netman.Run()`](/netman/referencia/versiones/#de-serve-a-netmanrun).
-</Aside>
-
 ## Un flujo de trabajo
 
 <Steps>

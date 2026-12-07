@@ -1,0 +1,3 @@
+serve_test.go:7:7: netman: serve() is no longer generated: netman_gen.go registers the application, and netman.Run() runs it (NT011)
+	to test routes, use newNetmanClient() or netmanHandler(); to test how the application starts, run the test binary as a subprocess that calls main(), as the README of netman shows in Pruebas: netmanClient
+	if AGENTS.md says that serve() is the entry point, replace that rule: main calls netman.Run()

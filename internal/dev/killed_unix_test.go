@@ -4,6 +4,7 @@ package dev
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -29,7 +30,13 @@ func TestMain(m *testing.M) {
 	switch os.Getenv(roleEnv) {
 	case "app":
 		// An application of netman, as netman.Run runs it.
-		os.Exit(netman.Main(netman.Config{Logger: slog.New(slog.DiscardHandler)}, http.NotFoundHandler()))
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := netman.Serve(ctx, netman.Config{Logger: slog.New(slog.DiscardHandler)}, http.NotFoundHandler())
+		stop()
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
 	case "dev":
 		os.Exit(startAndWait())
 	case "deaf":

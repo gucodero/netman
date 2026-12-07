@@ -51,7 +51,7 @@ análisis de netman, que carga los paquetes con esos archivos.
 La parte de netman es `internal/analysis` (carga los paquetes, lee las
 directivas y revisa handlers y tipos) → `internal/openapi` (`openapi.json`) e
 `internal/codegen` (`netman_gen.go`, el cliente de `netman_gen_test.go`,
-`netman_scope_gen.go` y el stub).
+`netman_scope_gen.go` y el stub, que conserva `serve` para diagnosticar NT011).
 
 - La raíz es el runtime que importan las aplicaciones: solo usa la librería
   estándar y el runtime de tagman (`TestDependencies`).
@@ -99,9 +99,8 @@ La salida es un contrato: un cambio en ella tiene que ser intencional.
 - Los fixtures comparten `gen/testdata/newman.yaml`, que solo tiene la regla
   `*Controller`; el que declara otros módulos (guards, middlewares) trae su
   `newman.yaml`. Una regla que no encuentra tipos es un aviso NM603 de newman
-  en el golden: hoy lo tienen los tres fixtures sin controllers (`hasapp`,
-  `noroutes` y `scopeparams`), y ahí prueba que netman deja pasar los avisos
-  de newman. Una regla más en el archivo compartido lo metería en casi todos.
+  en el golden de los fixtures sin controllers que llegan a newman (`hasapp`
+  y `noroutes`). Ahí se comprueba que netman deja pasar sus avisos. Una regla más en el archivo compartido lo metería en casi todos.
 - `TestStub` compara `codegen.Stub` con el `netman_gen.go` generado: lo que
   el archivo real declare aparte de las rutas, el stub también lo declara.
 - `TestAgentsExamples` (`internal/project`) genera los bloques de Go del
@@ -136,16 +135,16 @@ esas pruebas corren con `GOWORK=off`. El `replace` no se sube a `main`.
   nunca cambia de significado ni se reutiliza.
 - **La tabla del README está atada a los códigos:** `TestREADME`
   (`internal/diag`) compara lo que hay entre `<!-- diagnostics:begin -->` y
-  `<!-- diagnostics:end -->` con `diag.Table()`. No tiene `-update`: cuando
-  falla imprime la tabla, y se pega en el README. La tabla no lleva la
-  severidad: el párrafo que le sigue nombra los avisos, y la prueba lo
-  compara con los códigos. También exige el título «Diagnósticos», al que
-  apunta `diag.DocURL`, el campo `doc` de cada diagnóstico.
+  `<!-- diagnostics:end -->` con el registro de diagnósticos. Cuando falla imprime la
+  tabla para pegarla en el README. La prueba comprueba la severidad, el
+  párrafo que enumera los avisos y el título «Diagnósticos», al que apunta
+  `diag.DocURL`, el campo `doc` de cada diagnóstico.
 - Un código nuevo lleva un fixture de diagnósticos que lo produzca:
   `TestEveryCodeHasFixture` (`internal/diag`) falla si ningún
-  `diagnostics.golden` de `gen/testdata` lo trae. El que no puede tener
-  fixture se anota con su motivo en `noFixture`
-  (`internal/diag/codes_test.go`); hoy son NT002, NT008 y NT901.
+  `diagnostics.golden` de `gen/testdata` lo trae. Si un código en uso no
+  puede tener fixture, se anota con su motivo en `noFixture`
+  (`internal/diag/codes_test.go`). Los códigos marcados como `Retired` en
+  el registro no deben aparecer en los fixtures.
 - `internal/diag/diag.go` salió del de tagman y newman, y tiene solo lo que
   netman usa (`Diagnostic`, `List`, `Report` y `HasErrors`): no se mantiene
   igual al de ellos. La forma pública, el orden y el formato de un
@@ -208,17 +207,15 @@ uno con la prueba que avisa si se olvida:
 - **API pública:** el runtime (la raíz) y `gen`. También son contrato las
   directivas, la salida de `-json` e `-inspect`, los códigos de los
   diagnósticos y los nombres del código generado que usan las aplicaciones
-  (`netmanHandler`, `newNetmanClient` y `serve`, obsoleto). El README lo dice en
+  (`netmanHandler` y `newNetmanClient`). El README lo dice en
   «Versiones».
 - **netman no borra sus propios archivos en el paquete de salida.**
   `go generate` lista los archivos de cada paquete antes de correr netman en
   el de `main`, y lee después los que siguen: uno que netman borró lo para
-  con `generate: open …: no such file or directory`. Un archivo de netman
-  que ya no tiene nada que declarar ahí se escribe sin declaraciones, como
-  `netman_scope_gen.go` cuando la aplicación declara `NewmanScope`
-  (`codegen.AppScope`). `TestAppScopeOnDisk` (`gen`) y `TestInit`
-  (`internal/project`, con `go generate ./...` de verdad) lo comprueban. No
-  es una regla de todo el paquete: el `tagman_gen.go` y el
+  con `generate: open …: no such file or directory`. Un `NewmanScope` propio
+  detiene la generación antes de tagman (NT010 o NT013).
+  `TestAppScopeOnDisk` y `TestInit` comprueban el rechazo con
+  `netman_scope_gen.go` presente. El `tagman_gen.go` y el
   `newman_structs_gen.go` de tagman y newman sí se borran ahí cuando dejan
   de generarse, y lo que se borra en otros paquetes cuando el paquete de
   salida se mueve también puede pararlo; lo explica

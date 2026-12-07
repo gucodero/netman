@@ -241,8 +241,8 @@ func TestStale(t *testing.T) {
 	if !res.OK() {
 		t.Fatal(res.Diagnostics.Format(src))
 	}
-	if src := file(t, res, analysis.Filename).Source; len(res.Files) != 7 || !strings.Contains(string(src), "func serve() int") {
-		t.Errorf("want seven files and a netman_gen.go with serve, got %d and:\n%s", len(res.Files), src)
+	if src := file(t, res, analysis.Filename).Source; len(res.Files) != 7 || !strings.Contains(string(src), "netman.Register") {
+		t.Errorf("want seven files and a netman_gen.go with registration, got %d and:\n%s", len(res.Files), src)
 	}
 }
 
@@ -267,49 +267,6 @@ func TestRouterError(t *testing.T) { runFixture(t, "routererr") }
 // TestHealth runs a fixture whose controller is in a package that the
 // generated code does not name, and whose code uses netmanOpenAPISpec.
 func TestHealth(t *testing.T) { runFixture(t, "health") }
-
-// TestRegister checks that netman_gen.go registers the application in an
-// init only in a package main: the output package of servelib is a
-// library, srv, which gets serve alone, as before netman.Run. A binary
-// with two such libraries would call netman.Register twice.
-func TestRegister(t *testing.T) {
-	slow(t)
-	const register = "netman.Register(netman.App{Start: newmanStart, Close: newmanClose, Config: netmanConfig, Router: netmanRouter})"
-	const (
-		inMain = "// Deprecated: main calls netman.Run(), which serves what init registers.\nfunc serve() int {"
-		inLib  = "// Deprecated: move NewmanScope, NetmanConfig and the directives of the API to\n// the package main, which calls netman.Run().\nfunc serve() int {"
-	)
-	for _, c := range []struct {
-		fixture, file string
-		init          bool
-		deprecated    string
-	}{
-		{"servecalled", "netman_gen.go", true, inMain},
-		{"servelib", filepath.Join("srv", "netman_gen.go"), false, inLib},
-	} {
-		t.Run(c.fixture, func(t *testing.T) {
-			t.Parallel()
-			dir := fixture(c.fixture)
-			res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !res.OK() {
-				t.Fatal(res.Diagnostics.Format(dir))
-			}
-			src := string(file(t, res, analysis.Filename).Source)
-			if f := file(t, res, analysis.Filename).Path; f != filepath.Join(dir, c.file) {
-				t.Errorf("netman_gen.go is %s, want %s", f, c.file)
-			}
-			if got := strings.Contains(src, "func init() {") && strings.Contains(src, register); got != c.init {
-				t.Errorf("init with %s: %v, want %v:\n%s", register, got, c.init, src)
-			}
-			if !strings.Contains(src, c.deprecated) {
-				t.Errorf("serve is not deprecated with %q:\n%s", c.deprecated, src)
-			}
-		})
-	}
-}
 
 // TestConfigError runs a fixture whose NetmanConfig fails: main exits with
 // 1, and the client panics.
@@ -551,6 +508,10 @@ func TestStub(t *testing.T) {
 		return out
 	}
 	stub := decls(codegen.Stub("main"))
+	if stub["serve"] != "func() int" {
+		t.Errorf("stub must declare serve for NT011, got %q", stub["serve"])
+	}
+	delete(stub, "serve")
 	fixed := 0
 	for name, sig := range decls(real) {
 		if perRoute.MatchString(name) {
@@ -639,7 +600,7 @@ func (c *AdminController) First(ctx context.Context, in struct{}) (users.UserOut
 				t.Errorf("got:\n%s\nwant:\n%s", d, want)
 			}
 			src := string(file(t, res, analysis.Filename).Source)
-			if !strings.Contains(src, "func serve() int") || strings.Contains(src, "UsersController") || !strings.Contains(src, c.route) {
+			if !strings.Contains(src, "netman.Register") || strings.Contains(src, "UsersController") || !strings.Contains(src, c.route) {
 				t.Errorf("want a netman_gen.go with %q and without the routes of users, got:\n%s", c.route, src)
 			}
 		})
@@ -1120,56 +1081,33 @@ func TestStaleNewman(t *testing.T) {
 	}
 }
 
-// TestAppScopeOnDisk checks that a netman_scope_gen.go next to the
-// NewmanScope of the application, as after netman wrote it and the
-// application declared NewmanScope again, is not a redeclaration: netman
-// warns of the one of the application and keeps it. It does not remove its
-// own file: go generate runs netman from main.go and then reads the files
-// of the package after it, and stops on one that is gone. It writes the
-// file without NewmanScope, the same with or without it on disk, and
-// removes nothing.
+// TestAppScopeOnDisk checks that NT010 stops generation whether or not
+// the generated scope already exists.
 func TestAppScopeOnDisk(t *testing.T) {
 	slow(t)
 	dir := fixture("appscope")
 	own := filepath.Join(dir, codegen.ScopeFilename)
-	var first []File
 	for _, overlay := range []map[string][]byte{{own: codegen.Scope("main")}, nil} {
 		res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}, Overlay: overlay})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !res.OK() || len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != string(diag.AppScope) {
-			t.Fatalf("want NT010 alone, got:\n%s", res.Diagnostics.Format(dir))
-		}
-		for _, f := range res.Files {
-			if f.Source == nil {
-				t.Errorf("with %d files in the overlay, %s is to remove", len(overlay), f.Path)
-			}
-		}
-		if f := file(t, res, codegen.ScopeFilename); f.Path != own || !bytes.Equal(f.Source, codegen.AppScope("main")) {
-			t.Errorf("with %d files in the overlay, %s is:\n%s\nwant:\n%s", len(overlay), f.Path, f.Source, codegen.AppScope("main"))
-		}
-		if scope := res.Program.Newman.Scope; scope == nil || filepath.Base(scope.Position.File) != "main.go" {
-			t.Errorf("newman found NewmanScope at %+v, want main.go", scope)
-		}
-		if first == nil {
-			first = res.Files
-		} else if !reflect.DeepEqual(res.Files, first) {
-			t.Errorf("without netman_scope_gen.go on disk, the files are:\n%v\nwant:\n%v", res.Files, first)
+		if res.OK() || len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != string(diag.AppScope) || len(res.Files) != 0 || res.Program != nil {
+			t.Fatalf("want NT010 alone and no generated output, got:\n%s", res.Diagnostics.Format(dir))
 		}
 	}
 }
 
 // TestHalfWrittenMain checks that a package main that does not parse is
 // not NT012: the call of netman.Run may be in what the parser could not
-// read, and tagman reports the syntax error. With the call readable, it is
-// the output package. So is a file without its package clause, empty or
-// half written, whose package the go command does not name. From the root
+// read. Tagman also reports the syntax error when the parser recovers the
+// call and an application NewmanScope, or when the go command cannot name
+// the package because its package clause is empty or half written. From the root
 // of cmdapp, with a library there that declares serve, the library is not
 // the application: it gets no stub, and no NT005.
 func TestHalfWrittenMain(t *testing.T) {
 	slow(t)
-	health, cmdapp := fixture("health"), fixture("cmdapp")
+	health, cmdapp, appscope := fixture("health"), fixture("cmdapp"), fixture("appscope")
 	read := func(p string) string {
 		t.Helper()
 		src, err := os.ReadFile(p)
@@ -1179,13 +1117,15 @@ func TestHalfWrittenMain(t *testing.T) {
 		return string(src)
 	}
 	main, appMain := filepath.Join(health, "main.go"), filepath.Join(cmdapp, "cmd", "app", "main.go")
-	src, appSrc := read(main), read(appMain)
+	scopeMain := filepath.Join(appscope, "main.go")
+	src, appSrc, scopeSrc := read(main), read(appMain), read(scopeMain)
 	lib := map[string][]byte{filepath.Join(cmdapp, "lib.go"): []byte("package cmdapp\n\nfunc serve() {}\n")}
 	for _, c := range []struct {
 		name, dir, file, half string
 		overlay               map[string][]byte
 	}{
 		{name: "with the call", dir: health, file: main, half: src + "\nfunc helper() { x := }\n"},
+		{name: "with the call and NewmanScope", dir: appscope, file: scopeMain, half: scopeSrc + "\nfunc helper() { x := }\n"},
 		{name: "without the call", dir: health, file: main, half: strings.Replace(src, "netman.Run()", "netman.", 1)},
 		{name: "empty", dir: health, file: main},
 		{name: "half a package clause", dir: health, file: main, half: "packa"},

@@ -79,7 +79,7 @@ func main() { netman.Run() }
 2. **Configura el servidor**: llama a tu `NetmanConfig`, o usa
    `netman.Config{}` si no la declaras.
 3. **Arma el router**, construyendo los middlewares.
-4. **Sirve las rutas** con `netman.Main` hasta SIGINT o SIGTERM, con el
+4. **Sirve las rutas** hasta SIGINT o SIGTERM, con el
    [apagado ordenado](#apagado-ordenado).
 5. **Cierra los singletons** (`newmanClose`). Si falla uno de los pasos
    anteriores, también.
@@ -117,15 +117,6 @@ detecta antes.
 Una prueba que llama a `main()` tampoco vuelve: se queda sirviendo. Cómo
 probar el arranque está en
 [Pruebas](/netman/guias/pruebas/#el-arranque-main-en-un-proceso-hijo).
-
-<Aside type="note" title="Si tu app es de netman v0.4">
-  Antes de `netman.Run()`, `main` era `os.Exit(serve())` y declaraba
-  `NewmanScope`. `serve()` se sigue generando, obsoleto: usarlo es el aviso
-  NT011. Cómo migrar está en
-  [Versiones y actualización](/netman/referencia/versiones/) y en
-  [De `serve()` a `netman.Run()`](https://github.com/gucodero/netman/blob/main/README.md#de-serve-a-netmanrun),
-  en el README.
-</Aside>
 
 ## Cada petición
 

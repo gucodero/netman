@@ -149,7 +149,7 @@ No escribes nada más. netman genera en el paquete `main` que llama a
 petición: netman abre un *scope* de newman por petición con su
 `context.Context` y su `*http.Request`, que declara en `NewmanScope`, en el
 archivo generado `netman_scope_gen.go`. No declares `NewmanScope` tú: si lo
-haces, netman usa el tuyo y lo avisa (NT010).
+haces, netman detiene la generación con NT010.
 
 `main` compila antes de generar, porque solo llama a `netman.Run()`. Sin los
 archivos generados, el binario sale con 1 al arrancar, con
@@ -443,7 +443,7 @@ dice. Usa WSL, o genera con `go generate ./...` y arranca la app con
 <Quiz
   question="Compilas la app con `go build -o tareas ./cmd/server` en un repositorio al que no subieron los archivos generados. ¿Qué pasa?"
   options={[
-    'No compila: falta `serve()`',
+    'No compila: faltan las rutas generadas',
     'Compila, y el binario sale con 1 al arrancar: `netman: no application is registered`',
     'Compila y sirve, pero todas las rutas responden 404',
     '`netman.Run()` genera el código al arrancar',
