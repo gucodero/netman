@@ -16,6 +16,17 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
   `internal/<feature>/usecase` y aparecen al generar, con `-check` y en
   `netman dev`.
 
+### Cambiado
+
+- **Incompatible:** netman requiere newman v0.8.0, que sube con él. Si dos
+  módulos tienen el mismo nombre base y están en capas de
+  `internal/<feature>/` (`domain`, `usecase`, `data`, `data/datasource` o
+  `api`), sus métodos de `newmanReplace(t)` llevan ahora la feature:
+  `OrdersCreateOrderUseCase` en lugar de `UsecaseCreateOrderUseCase`. Sin
+  colisión, o fuera de esas capas, los nombres no cambian. Al actualizar,
+  vuelve a generar con `go generate ./...` y corrige las llamadas que el
+  compilador marque.
+
 ## [0.5.0] - 2026-12-06
 
 ### Agregado
