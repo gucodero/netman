@@ -203,8 +203,11 @@ func (*CreateOrderUseCase) Execute(context.Context, CreateOrderInput) error {
 **`netman new repository --source postgres,http orders Stock`** escribe
 `domain/stock.go`, `domain/stock_repository.go`,
 `data/stock_repository.go` y tres archivos por fuente. El modelo inicial
-es deliberadamente mínimo. Si ya existe, el comando falla para que el
-autor conecte la interfaz con su modelo a mano.
+es deliberadamente mínimo. Si `domain` ya declara el tipo `Stock` (un
+modelo existente, escrito a mano o por otro repositorio), el comando no
+escribe `domain/stock.go` y usa ese tipo; `-dry-run` lo dice. Lo que
+choque con el modelo existente, como un campo `ID` que no tiene, lo
+informa la generación, y el comando se revierte.
 
 ```go
 // domain/stock.go
@@ -706,10 +709,10 @@ cambios en [Diseño de Run](diseno-run.md#versiones).
 2. **Primitivas compartidas.** La primera versión permite
    `internal/platform/clock` desde `domain`. Cualquier ampliación
    requiere un caso de uso concreto.
-3. **Plantillas.** ¿El controller inicial debe publicar una ruta que
-   responda 501 o esperar a que el autor añada la directiva? ¿Hay un
-   caso de uso que justifique aceptar un modelo existente en
-   `new repository`?
+3. **Plantillas (decidido el 2026-12-06).** El controller inicial
+   publica su ruta GET, que responde 501 hasta que se conecte la
+   operación. `new repository` acepta un modelo que ya existe en
+   `domain` y solo escribe el modelo mínimo cuando falta.
 4. **YAML y E/S.** Probar la inserción con las variantes de YAML que
    acepta newman. Una edición simultánea puede interferir con la
    operación y un fallo de E/S en `Apply` puede dejar generados parciales.
