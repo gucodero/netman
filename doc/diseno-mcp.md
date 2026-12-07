@@ -50,9 +50,13 @@ Los componentes se deduplican al recorrer los tipos
 
 Recoger documentación del AST y asociarla al objeto de tipos que declara
 cada símbolo. Usar las mismas reglas de selección de campos que el
-esquema y el binder, incluidos tags JSON, campos embebidos y tipos
-importados. Omitir descripciones cuando falte comentario. Resolver
-conflictos de descripción de un tag por diagnóstico. Emitir un aviso
+esquema y el binder, incluidos tags JSON y campos embebidos. Recoger
+comentarios solo en el módulo de la aplicación, también para los DTO
+importados de otros paquetes de ese módulo. Los DTO de otros módulos
+aportan su esquema sin sus descripciones. En un bloque `type (...)`, usar
+el comentario propio de cada tipo. Omitir descripciones cuando falte
+comentario. Resolver conflictos de descripción de un tag por diagnóstico.
+Emitir un aviso
 NT nuevo por ruta expuesta sin comentario y registrar su fixture,
 tabla y documentación. Mantener el texto de OpenAPI y MCP a partir del
 mismo modelo interno, con referencias serializadas para cada formato.
@@ -590,7 +594,7 @@ severidad acordado siguen en v0.7.0 según
 
 | Tramo | Versión propuesta | Hecho cuando y pruebas exigidas |
 |---|---|---|
-| 1. Comentarios y esquemas | v0.7.0 | OpenAPI mejora por sí solo. Goldens de handler, controller, campos, tipos importados y ausencia de comentario. Probar campos embebidos y nombres JSON. Mantener el retiro de `serve()` como cambio independiente dentro de la versión |
+| 1. Comentarios y esquemas | v0.7.0 | OpenAPI mejora por sí solo. Goldens de handler, controller, campos, tipos importados del mismo módulo y ausencia de descripción en tipos de otros módulos o sin comentario. Probar campos embebidos y nombres JSON. Mantener el retiro de `serve()` como cambio independiente dentro de la versión |
 | 2. MCP embebido | v0.8.0 | Opt-in, manifiesto, extensión, ejemplos y guía. Con cliente del SDK, dos actores ven conjuntos distintos y paginación coherente. Probar llamada directa a herramienta oculta, revocación entre listado y llamada, acceso a otro tenant y denegación de recursos, prompts y compuestas. Las denegaciones no llegan al caso de uso. Verificar reenvío de `Authorization`, guards, middlewares, Problem y `Retry-After`, límites y esquemas con 204, arrays y JSON incompatible. Probar un error con datos de recuperación usando un cliente que conozca el esquema de éxito. Comprobar límite HTTP, origen, versión, cancelación y separación de los dos recorridos. Probar argumentos ausentes y ceros explícitos, diagnóstico de cookies, regeneración, retirada de generados, rechazo de JSON ajeno, `-check`, aplicación sin MCP y preservación de la extensión |
 | 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y servicio OpenAPI con opt-in y política vigente. Incluir prueba de integración en loopback |
 | 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings y proyectos sin capas |

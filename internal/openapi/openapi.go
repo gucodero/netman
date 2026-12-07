@@ -39,6 +39,7 @@ type object = map[string]any
 func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, diag.List, error) {
 	g := &generator{
 		out:     prog.Out,
+		docs:    prog.Descriptions,
 		schemas: object{"Problem": problemSchema()},
 		taken:   map[string]bool{"Problem": true},
 		rules:   make(map[string]map[string]tagman.Check),
@@ -79,6 +80,9 @@ func Generate(prog *analysis.Program, rules *tagman.Program) ([]byte, diag.List,
 		"components": object{"schemas": g.schemas},
 		generatorKey: generatorName,
 	}
+	if tags := g.tags(prog.Routes, described, &diags); len(tags) > 0 {
+		doc["tags"] = tags
+	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -101,6 +105,7 @@ func info(api analysis.API) object {
 type generator struct {
 	out     *types.Package
 	schemas object
+	docs    analysis.Descriptions
 	// names are the names of the components, by the identity of the type.
 	names typeutil.Map
 	taken map[string]bool
@@ -153,6 +158,7 @@ func (g *generator) operation(r *analysis.Route) object {
 			required = g.applyCheck(target, check, read) || required
 		}
 		param := object{"name": p.Key, "in": p.In, "schema": schema}
+		setDescription(param, g.docs.Lookup(p.Decl))
 		if required {
 			param["required"] = true
 		}
@@ -358,7 +364,9 @@ func (g *generator) component(n *types.Named) string {
 		// it was first reached from.
 		open := g.open
 		g.open = typeutil.Map{}
-		g.schemas[name] = g.object(n)
+		schema := g.object(n)
+		setDescription(schema, g.docs.Lookup(n.Origin().Obj()))
+		g.schemas[name] = schema
 		g.open = open
 	}
 	return name
@@ -432,13 +440,15 @@ func (g *generator) object(t types.Type) object {
 	props := object{}
 	var required []string
 	for _, f := range g.fields(t) {
-		schema := g.schema(f.typ)
-		if f.check != nil && g.applyCheck(schema, *f.check, f.typ) {
+		typ := f.decl.Type()
+		schema := g.schema(typ)
+		if f.check != nil && g.applyCheck(schema, *f.check, typ) {
 			required = append(required, f.name)
 		}
 		if f.quoted {
 			schema = quoted(schema)
 		}
+		setDescription(schema, g.docs.Lookup(f.decl))
 		props[f.name] = schema
 	}
 	s := object{"type": "object", "properties": props}

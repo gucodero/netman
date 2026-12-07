@@ -408,5 +408,11 @@
       }
     }
   },
+  "tags": [
+    {
+      "description": "UsersController handles the routes of users. It depends on Caller, a\nvalue per request, so newman makes it one per request too. Its answers\nare not cached.",
+      "name": "Users"
+    }
+  ],
   "x-generator": "netman"
 }

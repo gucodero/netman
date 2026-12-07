@@ -1,0 +1,6 @@
+version: 1
+rules:
+  - structs: "ItemsController"
+    lifetime: auto
+  - structs: "Items"
+    lifetime: auto

@@ -2,6 +2,7 @@
   "components": {
     "schemas": {
       "GreetingOut": {
+        "description": "GreetingOut carries the greeting in the HTTP response.",
         "properties": {
           "message": {
             "type": "string"
@@ -163,5 +164,11 @@
       }
     }
   },
+  "tags": [
+    {
+      "description": "HelloController greets.",
+      "name": "Hello"
+    }
+  ],
   "x-generator": "netman"
 }

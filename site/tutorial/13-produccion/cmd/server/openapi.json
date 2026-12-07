@@ -2,6 +2,7 @@
   "components": {
     "schemas": {
       "CreateTaskBody": {
+        "description": "CreateTaskBody es la tarea nueva.",
         "properties": {
           "priority": {
             "allOf": [
@@ -43,6 +44,7 @@
         "type": "object"
       },
       "Health": {
+        "description": "Health es la respuesta de Check.",
         "properties": {
           "status": {
             "type": "string"
@@ -125,6 +127,7 @@
         "type": "object"
       },
       "Task": {
+        "description": "Task es una tarea de la lista.",
         "properties": {
           "done": {
             "type": "boolean"
@@ -149,6 +152,7 @@
         "type": "object"
       },
       "UpdateTaskBody": {
+        "description": "UpdateTaskBody tiene punteros: un campo que no viene en el JSON queda en\nnil, y la tarea lo conserva. Las reglas valen para lo que apuntan, cuando\nviene.",
         "properties": {
           "done": {
             "type": [
@@ -253,6 +257,7 @@
             }
           },
           {
+            "description": "Limit indica cuántas tareas devolver como máximo. Con 0 se devuelven todas.",
             "in": "header",
             "name": "X-Limit",
             "schema": {
@@ -606,5 +611,15 @@
       }
     }
   },
+  "tags": [
+    {
+      "description": "HealthController atiende /healthz.",
+      "name": "Health"
+    },
+    {
+      "description": "TasksController atiende las rutas de las tareas.",
+      "name": "Tasks"
+    }
+  ],
   "x-generator": "netman"
 }

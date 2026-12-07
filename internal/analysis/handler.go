@@ -19,7 +19,7 @@ import (
 
 // handler checks a method with directives and adds its route.
 func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDecl, dirs []directive) {
-	r := &Route{Pos: a.fset.Position(fd.Name.Pos()), Handler: fd.Name.Name, Status: http.StatusOK, Doc: strings.TrimSpace(fd.Doc.Text())}
+	r := &Route{Pos: a.fset.Position(fd.Name.Pos()), Handler: fd.Name.Name, Status: http.StatusOK, Doc: commentText(fd.Doc)}
 	var statusSet bool
 	var uses []directive
 	ok := true
@@ -315,7 +315,7 @@ func (a *analyzer) request(r *Route) bool {
 	for i := range st.NumFields() {
 		f := st.Field(i)
 		tag := reflect.StructTag(st.Tag(i))
-		field := Field{Name: f.Name(), JSON: jsonName(f.Name(), tag), Type: f.Type()}
+		field := Field{Name: f.Name(), JSON: jsonName(f.Name(), tag), Type: f.Type(), Decl: f}
 		at := a.fset.Position(f.Pos())
 		var in []string
 		for _, s := range sources {

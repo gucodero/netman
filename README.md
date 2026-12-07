@@ -641,7 +641,9 @@ package main
 
 - Cada ruta es una operación: `operationId` es `ControllerMétodo`, el tag es el
   controller sin `Controller`, y el comentario del handler da `summary` (su
-  primera oración) y `description`.
+  primera oración) y `description`. El comentario del tipo del controller
+  describe el tag. Si dos controllers dan textos distintos al mismo tag,
+  NT108 avisa y se conserva la primera descripción.
 - OpenAPI no tiene `{path...}` ni `{$}`: `/files/{path...}` es el path
   `/files/{path}`, y `/items/{$}` es `/items/`. Dos rutas que así quedan con
   el mismo path y el mismo método son una sola operación: `openapi.json`
@@ -649,14 +651,22 @@ package main
   dos.
 - Un parámetro lleva el esquema de cómo lo lee netman: el de su tipo de base,
   o `string` si tiene `UnmarshalText` (`time.Time`, con `format: date-time`),
-  y entonces sus reglas solo dicen si es obligatorio.
+  y entonces sus reglas solo dicen si es obligatorio. El comentario de documentación
+  encima del campo de `In` describe el parámetro.
 - El cuerpo y la respuesta llevan el esquema de su tipo Go como
   lo escribe `encoding/json`: nombres de los tags `json`, un campo con la
   opción `string` como `string`, campos embebidos promovidos (entre dos con
   el mismo nombre queda el menos profundo), punteros que admiten `null`,
   `time.Time` como `date-time`, `[]byte` en base64. Un slice o un map `nil`
   se escribe como `null`, y el esquema no lo dice: es `array` u `object`.
-  Cada struct con nombre es un componente. Cada
+  Los comentarios de documentación encima de los campos describen las
+  propiedades JSON, incluso junto a un `$ref`. El de cada struct con nombre
+  describe su componente. En un bloque `type (...)`, cada tipo usa su
+  propio comentario. Los comentarios se recogen dentro del módulo de la
+  aplicación, incluso para DTO importados de otros paquetes de ese módulo.
+  Los DTO de otros módulos aportan su esquema sin sus descripciones. Se
+  conservan los nombres y los párrafos del comentario. Se omiten las notas al
+  final de la línea, las directivas y las descripciones vacías. Cada
   instancia de un tipo genérico es un componente distinto, con el nombre de
   sus argumentos: `Page[User]` es `Page_User`, `Page[[]User]` es
   `Page_UserList`, `Page[*User]` es `Page_NullableUser` y
@@ -892,6 +902,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT105 | El controller no es un módulo de newman | error |
 | NT106 | Status inválido para la respuesta | error |
 | NT107 | Dos rutas son la misma operación en OpenAPI, que no tiene {name...} ni {$}: openapi.json describe solo la última | aviso |
+| NT108 | Dos controllers dan descripciones distintas al mismo tag de OpenAPI | aviso |
 | NT201 | Campo de In sin origen, con varios o mal escrito | error |
 | NT202 | Los parámetros de la ruta no coinciden con los campos path de In | error |
 | NT203 | Tipo de parámetro que netman no sabe leer | error |
@@ -907,7 +918,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT901 | Error interno de netman | error |
 <!-- diagnostics:end -->
 
-NT006, NT008, NT107, NT206, NT207, NT401 y NT402 son avisos: netman los informa y genera igual. Los demás
+NT006, NT008, NT107, NT108, NT206, NT207, NT401 y NT402 son avisos: netman los informa y genera igual. Los demás
 en uso son errores. Con uno, no escribe ningún archivo. NT003 está retirado. `netman -explain NT201`
 muestra el título, la severidad y la URL de la documentación.
 `netman -explain NT003` muestra `(retired)`.

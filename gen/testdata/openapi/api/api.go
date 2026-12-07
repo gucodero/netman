@@ -53,26 +53,30 @@ type Rules struct {
 }
 
 type Base struct {
+	// ID is assigned by the inventory.
 	ID      int64     `json:"id"`
 	Created time.Time `json:"created"`
 }
 
 type Plan string
 
+// Item is an inventory entry.
 type Item struct {
 	Base
-	SKU     string            `json:"sku" validate:"required,len=8,alphanum,uppercase"`
-	Plan    Plan              `json:"plan" validate:"oneof=free pro"`
-	Price   float64           `json:"price" validate:"gt=0,lte=1000"`
-	Qty     int               `json:"qty" validate:"even"`
-	Note    string            `json:"note,omitempty" validate:"omitempty,min=3"`
-	Tags    []string          `json:"tags" validate:"max=5,dive,required,lowercase"`
-	Attrs   map[string]string `json:"attrs"`
-	Parent  *Node             `json:"parent"`
-	Raw     json.RawMessage   `json:"raw"`
-	Data    []byte            `json:"data"`
-	Hidden  string            `json:"-"`
-	Address string            `json:"address" validate:"ip"`
+	// SKU identifies the item whose stock is checked.
+	SKU    string            `json:"sku" validate:"required,len=8,alphanum,uppercase"`
+	Plan   Plan              `json:"plan" validate:"oneof=free pro"`
+	Price  float64           `json:"price" validate:"gt=0,lte=1000"`
+	Qty    int               `json:"qty" validate:"even"`
+	Note   string            `json:"note,omitempty" validate:"omitempty,min=3"`
+	Tags   []string          `json:"tags" validate:"max=5,dive,required,lowercase"`
+	Attrs  map[string]string `json:"attrs"`
+	Parent *Node             `json:"parent"`
+	Raw    json.RawMessage   `json:"raw"`
+	Data   []byte            `json:"data"`
+	// Hidden is excluded from JSON.
+	Hidden  string `json:"-"`
+	Address string `json:"address" validate:"ip"`
 	secret  string
 }
 
@@ -101,8 +105,9 @@ type Recursive struct {
 }
 
 type Named struct {
+	// Name is hidden by the enclosing order.
 	Name string `json:"name" validate:"required,max=3"`
-	Slug string `json:"slug" validate:"required"`
+	Slug string `json:"slug" validate:"required"` // Used to build the public URL.
 }
 
 // Order has fields that encoding/json writes in its own way.
@@ -112,9 +117,13 @@ type Order struct {
 	ID    int64  `json:"id,string" validate:"required,min=1"` // inside a string
 	Count *int   `json:",string"`
 	Dash  string `json:"-,"` // the key is "-"
+	// Base contains the inventory metadata for this order.
+	Base `json:"source"`
 }
 
+// Page holds one batch of results.
 type Page[T any] struct {
+	// Items are returned in order.
 	Items []T `json:"items"`
 	Next  *string
 }
@@ -157,14 +166,17 @@ type LevelsOut struct {
 }
 
 type ListIn struct {
+	// Cursor comes from the last page.
 	Cursor string      `query:"cursor" validate:"required"`
 	Limit  int32       `query:"limit" validate:"min=1,max=50"`
-	Trace  string      `header:"X-Trace" validate:"uuid"`
+	Trace  string      `header:"X-Trace" validate:"uuid"` // Correlates the request with a trace.
+	Locale string      `cookie:"locale"`                  // Selects the display language.
 	Since  time.Time   `query:"since"`
 	Days   []time.Time `query:"day"`
 }
 
 type PutIn struct {
+	// ID identifies the entry to replace.
 	ID   int64 `path:"id"`
 	Body Item
 }
@@ -196,9 +208,13 @@ func (g *Grade) UnmarshalText(b []byte) error {
 // ByIn is generic: its field has a type in each instance, and each one that
 // has no MarshalText is a warning.
 type ByIn[T any] struct {
+	// By selects the starting value.
 	By T `query:"by"`
 }
 
+// ItemsController manages inventory entries.
+//
+// It also lists related documents.
 type ItemsController struct{}
 
 // List pages through the items. The cursor comes from the last page.

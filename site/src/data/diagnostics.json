@@ -131,6 +131,12 @@
 			"group": "Rutas y handlers"
 		},
 		{
+			"code": "NT108",
+			"severity": "warning",
+			"title": "Dos controllers dan descripciones distintas al mismo tag de OpenAPI",
+			"group": "Rutas y handlers"
+		},
+		{
 			"code": "NT201",
 			"severity": "error",
 			"title": "Campo de In sin origen, con varios o mal escrito",

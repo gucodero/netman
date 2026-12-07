@@ -36,6 +36,7 @@ const (
 	NotModule      Code = "NT105"
 	BadStatus      Code = "NT106"
 	SameOperation  Code = "NT107"
+	TagConflict    Code = "NT108"
 	BadSource      Code = "NT201"
 	PathMismatch   Code = "NT202"
 	BadParamType   Code = "NT203"
@@ -86,6 +87,7 @@ var registry = []Info{
 	{NotModule, Error, "El controller no es un módulo de newman"},
 	{BadStatus, Error, "Status inválido para la respuesta"},
 	{SameOperation, Warning, "Dos rutas son la misma operación en OpenAPI, que no tiene {name...} ni {$}: openapi.json describe solo la última"},
+	{TagConflict, Warning, "Dos controllers dan descripciones distintas al mismo tag de OpenAPI"},
 	{BadSource, Error, "Campo de In sin origen, con varios o mal escrito"},
 	{PathMismatch, Error, "Los parámetros de la ruta no coinciden con los campos path de In"},
 	{BadParamType, Error, "Tipo de parámetro que netman no sabe leer"},

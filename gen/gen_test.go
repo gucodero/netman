@@ -315,7 +315,8 @@ func runFixture(t *testing.T, name string) {
 func TestOpenAPI(t *testing.T) {
 	slow(t)
 	dir := fixture("openapi")
-	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{"./..."}})
+	// The other package is loaded as an import, outside the route patterns.
+	res, err := Run(context.Background(), Config{Dir: dir, Patterns: []string{".", "./api"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,6 +324,11 @@ func TestOpenAPI(t *testing.T) {
 		t.Fatal(res.Diagnostics.Format(dir))
 	}
 	spec := file(t, res, "openapi.json").Source
+	for _, note := range []string{"Used to build the public URL.", "Correlates the request with a trace."} {
+		if bytes.Contains(spec, []byte(note)) {
+			t.Errorf("trailing comment %q appears in openapi.json", note)
+		}
+	}
 	golden(t, filepath.Join(dir, "openapi.golden"), string(spec))
 	golden(t, filepath.Join(dir, "diagnostics.golden"), strings.ReplaceAll(res.Diagnostics.Format(dir), filepath.Dir(dir)+string(filepath.Separator), "../")+"\n")
 	var doc map[string]any
@@ -355,6 +361,87 @@ func TestOpenAPI(t *testing.T) {
 		}
 	}
 	walk(doc)
+}
+
+func TestTagDescriptions(t *testing.T) {
+	slow(t)
+	dir := fixture("tagdescription")
+	main := filepath.Join(dir, "main.go")
+	src, err := os.ReadFile(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const winner = "ItemsController manages inventory."
+	const catalogDoc = "// Items serves the public catalog."
+	for _, tt := range []struct {
+		name        string
+		replacement string
+		warnings    int
+	}{
+		{name: "different", replacement: catalogDoc, warnings: 1},
+		{name: "equal", replacement: "// " + winner},
+		{name: "undocumented", replacement: ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := Config{Dir: dir, Patterns: []string{"./..."}, Overlay: map[string][]byte{
+				main: bytes.Replace(src, []byte(catalogDoc), []byte(tt.replacement), 1),
+			}}
+			res, err := Run(context.Background(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !res.OK() {
+				t.Fatal(res.Diagnostics.Format(dir))
+			}
+			warnings := 0
+			for _, d := range res.Diagnostics {
+				if d.Code == string(diag.TagConflict) {
+					warnings++
+				}
+			}
+			if warnings != tt.warnings {
+				t.Errorf("got %d tag conflicts, want %d: %s", warnings, tt.warnings, res.Diagnostics.Format(dir))
+			}
+
+			var doc struct {
+				Tags       []map[string]string
+				Components struct {
+					Schemas map[string]map[string]any
+				}
+			}
+			if err := json.Unmarshal(file(t, res, "openapi.json").Source, &doc); err != nil {
+				t.Fatal(err)
+			}
+			wantTags := []map[string]string{{"name": "Items", "description": winner}}
+			if !reflect.DeepEqual(doc.Tags, wantTags) {
+				t.Errorf("tags = %v, want %v", doc.Tags, wantTags)
+			}
+
+			schemas := doc.Components.Schemas
+			if got := schemas["Entry"]["description"]; got != "Entry identifies an item." {
+				t.Errorf("Entry description = %q", got)
+			}
+			for _, name := range []string{"Inventory", "Segment"} {
+				schema := schemas[name]
+				if schema["type"] != "object" {
+					t.Fatalf("missing object schema for %s: %v", name, schema)
+				}
+				if desc, found := schema["description"]; found {
+					t.Errorf("%s unexpectedly has a description: %q", name, desc)
+				}
+			}
+			// Segment and its Name field have doc comments in the tagman module.
+			properties, _ := schemas["Segment"]["properties"].(map[string]any)
+			name, _ := properties["Name"].(map[string]any)
+			if name["type"] != "string" {
+				t.Fatalf("missing Segment.Name schema: %v", name)
+			}
+			if desc, found := name["description"]; found {
+				t.Errorf("Segment.Name unexpectedly has a description: %q", desc)
+			}
+		})
+	}
 }
 
 // TestStub checks that the stub of netman_gen.go declares what the real

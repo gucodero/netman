@@ -69,8 +69,9 @@ type Program struct {
 	Out    *types.Package
 	Routes []*Route
 	// Config is NetmanConfig, if the output package declares it.
-	Config *ServerConfig
-	API    API
+	Config       *ServerConfig
+	API          API
+	Descriptions Descriptions
 }
 
 // API describes the application, from the doc comment of the package of
@@ -157,6 +158,8 @@ type Field struct {
 	// its Go name.
 	JSON string
 	Type types.Type
+	// Decl identifies the field for documentation lookup.
+	Decl *types.Var
 }
 
 // Param is a field read from the path, query, headers or cookies.
@@ -255,7 +258,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if api.Version == "" {
 		api.Version = "0.0.0"
 	}
-	return &Program{Out: a.out.Types, Routes: a.routes, Config: config, API: api}, diags, nil
+	return &Program{Out: a.out.Types, Routes: a.routes, Config: config, API: api, Descriptions: collectDescriptions(pkgs, a.out)}, diags, nil
 }
 
 // CompileErrors reports the errors of loading pkgs, except the compiler
@@ -601,7 +604,7 @@ func (a *analyzer) packageDoc(pkg *packages.Package, doc *ast.CommentGroup) {
 		}
 		return
 	}
-	if text := strings.TrimSpace(doc.Text()); text != "" && a.api.Description == "" {
+	if text := commentText(doc); text != "" && a.api.Description == "" {
 		a.api.Description = text
 	}
 	for _, d := range dirs {
