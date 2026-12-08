@@ -31,7 +31,7 @@ var (
 )
 
 var pieceSuffix = map[string]string{
-	"usecase": "UseCase", "repository": "Repository", "controller": "Controller",
+	"usecase": "UseCase", "repository": "Repository", "controller": "Controller", "mcp": "MCP",
 }
 
 // NewRequest describes a feature or piece to scaffold.
@@ -216,7 +216,7 @@ func planNew(ctx context.Context, cwd string, r NewRequest) (newPlan, error) {
 			return p, err
 		}
 	}
-	p.yamlAfter, err = addRules(filepath.Join(dir, newmanYAML), p.yamlBefore, rulesFor(mod.Path, r))
+	p.yamlAfter, err = addRules(filepath.Join(dir, newmanYAML), p.yamlBefore, rulesFor(mod.Path, r), pkgs)
 	return p, err
 }
 

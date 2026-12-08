@@ -4,10 +4,10 @@ import (
 	"go/types"
 	"slices"
 	"strings"
-	"unicode"
 
 	"golang.org/x/tools/go/types/typeutil"
 
+	"github.com/gucodero/netman/internal/analysis"
 	tagman "github.com/gucodero/tagman/gen"
 )
 
@@ -64,7 +64,7 @@ func (g *generator) fields(t types.Type) []field {
 					continue
 				}
 				name, opts, _ := strings.Cut(tag, ",")
-				if !validName(name) {
+				if !analysis.ValidJSONName(name) {
 					name = ""
 				}
 				if name == "" && f.Embedded() && isStruct {
@@ -116,20 +116,6 @@ func (g *generator) fields(t types.Type) []field {
 		}
 	}
 	return fields
-}
-
-// validName reports whether a name of a json tag is one that encoding/json
-// uses; with any other, the field keeps its name.
-func validName(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, c := range s {
-		if !strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", c) && !unicode.IsLetter(c) && !unicode.IsDigit(c) {
-			return false
-		}
-	}
-	return true
 }
 
 // quotable reports whether the string option of a json tag applies to a

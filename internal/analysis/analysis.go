@@ -69,8 +69,9 @@ type Program struct {
 	// netman_scope_gen.go declares NewmanScope, or, in an application of
 	// netman v0.4 that does not call it, the package of its NewmanScope,
 	// which may be a library.
-	Out    *types.Package
-	Routes []*Route
+	Out           *types.Package
+	Routes        []*Route
+	MCPOperations []*MCPOperation
 	// MCPHook configures the mounted MCP server.
 	MCPHook *ServerConfig
 	// Config is NetmanConfig, if the output package declares it.
@@ -231,7 +232,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 		diags.Report(diag.Internal, token.Position{}, "newman found no NewmanScope, which netman declares")
 		return nil, diags, nil
 	}
-	a := &analyzer{cfg: cfg, fset: pkgs[0].Fset, diags: &diags, modules: modules(cfg.Newman),
+	a := &analyzer{cfg: cfg, fset: pkgs[0].Fset, diags: &diags, modules: modules(cfg.Newman), pkgs: pkgs,
 		typeUses: make(map[*types.TypeName]*typeUse), typeDocs: make(map[*ast.CommentGroup]bool), seen: make(map[string]bool), noMarshal: make(map[textField]bool), uncalled: make(map[textField]bool)}
 	a.out = a.outPackage(pkgs)
 	if a.out == nil {
@@ -259,7 +260,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 		a.scan(pkg)
 	}
 	a.checkTypeUses()
-	if len(a.routes) == 0 && !diags.HasErrors() {
+	if len(a.routes) == 0 && len(a.mcpOperations) == 0 && !diags.HasErrors() {
 		message := "no method has a //netman:%s directive; the application answers 404 to every request"
 		if a.api.MCP != "" {
 			message = "no method has a //netman:%s directive; no HTTP operation can be exposed as an mcp tool"
@@ -269,6 +270,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	a.checkConflicts()
 	a.nameFuncs()
 	a.checkMCP()
+	a.checkMCPStructs()
 	config, mcpHook := a.config(), a.mcpHook()
 	api := a.api
 	if api.Title == "" {
@@ -278,7 +280,7 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if api.Version == "" {
 		api.Version = "0.0.0"
 	}
-	prog := &Program{Out: a.out.Types, Routes: a.routes, Config: config, MCPHook: mcpHook, API: api, Descriptions: collectDescriptions(pkgs, a.out)}
+	prog := &Program{Out: a.out.Types, Routes: a.routes, MCPOperations: a.mcpOperations, Config: config, MCPHook: mcpHook, API: api, Descriptions: collectDescriptions(pkgs, a.out)}
 	if cfg.Catalog && !diags.HasErrors() {
 		if a.out.Module == nil || a.out.Module.Dir == "" {
 			return nil, nil, fmt.Errorf("netman: catalog requires a Go module")
@@ -306,12 +308,14 @@ func CompileErrors(pkgs []*packages.Package, diags *diag.List) {
 }
 
 type analyzer struct {
-	cfg     Config
-	fset    *token.FileSet
-	diags   *diag.List
-	out     *packages.Package
-	modules map[string]newman.Module // by type, the default instance
-	routes  []*Route
+	cfg           Config
+	fset          *token.FileSet
+	diags         *diag.List
+	out           *packages.Package
+	pkgs          []*packages.Package
+	modules       map[string]newman.Module // by type, the default instance
+	routes        []*Route
+	mcpOperations []*MCPOperation
 	// typeUses are the //netman:prefix and //netman:use of controllers, by
 	// the type name.
 	typeUses map[*types.TypeName]*typeUse
@@ -535,11 +539,18 @@ func (a *analyzer) scan(pkg *packages.Package) {
 		}
 		for _, decl := range file.Decls {
 			fd, ok := decl.(*ast.FuncDecl)
-			if !ok || fd.Recv == nil || fd.Doc == nil {
+			if !ok || fd.Doc == nil {
 				continue
 			}
 			dirs := directives(a.fset, fd.Doc)
 			if len(dirs) == 0 {
+				continue
+			}
+			if a.scanMCPOperation(pkg, fd, dirs) {
+				handled[fd.Doc] = true
+				continue
+			}
+			if fd.Recv == nil {
 				continue
 			}
 			handled[fd.Doc] = true

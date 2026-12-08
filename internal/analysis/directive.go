@@ -40,6 +40,9 @@ var vocabulary = []struct {
 	{"version", onMain, ""},
 	{"openapi", onMain, ""},
 	{"mcp", onMethod | onType | onMain, ""},
+	{"tool", onMethod, ""},
+	{"resource", onMethod, ""},
+	{"prompt", onMethod, ""},
 }
 
 // places names each place, for the messages.
@@ -96,6 +99,10 @@ func list(items []string, word string) string {
 // comment documents, or is "" for a comment that documents nothing that
 // takes directives.
 func (a *analyzer) misplaced(d directive, here string) {
+	if mcpOperation(d.name) {
+		a.mcpReceiver(d)
+		return
+	}
 	if d.name == "mcp" {
 		a.diags.Report(diag.BadMCPDirective, d.pos, "//netman:mcp goes on the output package, a controller or a route method")
 		return

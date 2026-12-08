@@ -4,3 +4,6 @@ rules:
     lifetime: auto
   - structs: "*Guard"
     lifetime: auto
+  - structs: "*MCP"
+    packages: "github.com/gucodero/netman/examples/orders/internal/*/api"
+    lifetime: auto

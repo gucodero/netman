@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gucodero/netman"
@@ -101,41 +102,66 @@ func TestEmbeddedOrders(t *testing.T) {
 		t.Fatalf("review: %+v, %v", result, err)
 	}
 	data, _ = json.Marshal(result.StructuredContent)
-	if string(data) != `{"available":true,"total":25}` {
+	if string(data) != `{"data":{"available":true,"total":25}}` {
 		t.Fatalf("review result = %s", data)
 	}
 	resources, err := reviewer.ListResources(t.Context(), nil)
-	if err != nil || len(resources.Resources) != 1 || resources.Resources[0].URI != "orders://guide" {
+	if err != nil || len(resources.Resources) != 1 || resources.Resources[0].URI != "orders://shop/status" {
 		t.Fatalf("list resources: %+v, %v", resources, err)
 	}
 	templates, err := reviewer.ListResourceTemplates(t.Context(), nil)
-	if err != nil || len(templates.ResourceTemplates) != 1 || templates.ResourceTemplates[0].URITemplate != "orders://items/{sku}" {
+	if err != nil || len(templates.ResourceTemplates) != 1 ||
+		templates.ResourceTemplates[0].URITemplate != "orders://shop/stock/{sku}" {
 		t.Fatalf("list resource templates: %+v, %v", templates, err)
 	}
-	for uri, want := range map[string]string{
-		"orders://guide":     "Review stock and total before creating an order.",
-		"orders://items/A42": "A42 is in stock.",
+	for _, resource := range []struct{ uri, mime, text string }{
+		{"orders://shop/status", "application/json", `{"open":true}`},
+		{"orders://shop/stock/a%252Fb", "text/plain", "Stock for a%2Fb"},
 	} {
-		resource, err := reviewer.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri})
-		if err != nil || len(resource.Contents) != 1 || resource.Contents[0].URI != uri || resource.Contents[0].Text != want {
-			t.Fatalf("read %s: %+v, %v", uri, resource, err)
+		got, err := reviewer.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: resource.uri})
+		if err != nil || len(got.Contents) != 1 || got.Contents[0].Text != resource.text ||
+			got.Contents[0].MIMEType != resource.mime || got.Contents[0].URI != resource.uri {
+			t.Fatalf("read %s: %+v, %v", resource.uri, got, err)
 		}
 	}
-	if _, err := reviewer.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "orders://items/B99"}); err == nil {
-		t.Fatal("read succeeded for an unauthorized item")
+	for _, uri := range []string{"orders://shop/stock/a%2Fb", "orders://shop/stock/%2E%2E"} {
+		if _, err := reviewer.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri}); err == nil {
+			t.Fatalf("read %s succeeded", uri)
+		}
 	}
 	prompts, err := reviewer.ListPrompts(t.Context(), nil)
-	if err != nil || len(prompts.Prompts) != 1 || prompts.Prompts[0].Name != "orders_review" {
+	if err != nil || len(prompts.Prompts) != 1 || prompts.Prompts[0].Name != "orders_summary" ||
+		len(prompts.Prompts[0].Arguments) != 2 {
 		t.Fatalf("list prompts: %+v, %v", prompts, err)
 	}
-	prompt, err := reviewer.GetPrompt(t.Context(), &sdk.GetPromptParams{
-		Name: "orders_review", Arguments: map[string]string{"sku": "A42"},
-	})
-	if err != nil || len(prompt.Messages) != 1 {
+	prompt, err := reviewer.GetPrompt(t.Context(), &sdk.GetPromptParams{Name: "orders_summary", Arguments: map[string]string{"sku": "A42", "tone": ""}})
+	if err != nil || len(prompt.Messages) != 1 || prompt.Messages[0].Role != "user" ||
+		prompt.Messages[0].Content.(*sdk.TextContent).Text != "Summarize A42 for reviewer at shop. Tone: " {
 		t.Fatalf("get prompt: %+v, %v", prompt, err)
 	}
-	message, ok := prompt.Messages[0].Content.(*sdk.TextContent)
-	if !ok || prompt.Messages[0].Role != "user" || message.Text != "Use orders_review to check stock and total for SKU A42 before creating an order." {
-		t.Fatalf("prompt message: %+v", prompt.Messages[0])
+	if _, err := reviewer.GetPrompt(t.Context(), &sdk.GetPromptParams{Name: "orders_summary"}); err == nil {
+		t.Fatal("get prompt without sku succeeded")
+	}
+	for _, tc := range []struct{ args, pointer string }{
+		{`{"sku":null}`, "#/sku"},
+		{`{"sku":"A42","sku":"duplicate"}`, "#/sku"},
+		{`{"sku":42}`, "#/sku"},
+		{`{"skuu":"A42"}`, "#/skuu"},
+	} {
+		body := `{"jsonrpc":"2.0","id":22,"method":"prompts/get","params":{"name":"orders_summary","arguments":` + tc.args + `}}`
+		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer demo-reviewer")
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		r.Header.Set("MCP-Protocol-Version", "2025-11-25")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if !strings.Contains(w.Body.String(), `"code":-32602`) || !strings.Contains(w.Body.String(), `"pointer":"`+tc.pointer+`"`) {
+			t.Fatalf("prompt accepted invalid arguments %s: %d %s", tc.args, w.Code, w.Body)
+		}
+	}
+	if result, err := call(reviewer, "orders_review", `{"sku":"A42","extra":false}`); err != nil || !result.IsError ||
+		!strings.Contains(result.Content[0].(*sdk.TextContent).Text, `"pointer":"#/extra"`) {
+		t.Fatalf("tool with an unknown argument: %+v, %v", result, err)
 	}
 }

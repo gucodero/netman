@@ -193,3 +193,9 @@ func (*{{.DataSource}}) fromDomain(s domain.{{.Name}}) {{.Representation}} {
 	return {{.Representation}}{ID: s.ID}
 }
 {{end}}{{end}}
+
+{{define "mcp"}}package api
+
+// {{.Name}}MCP groups MCP operations for {{.Name}}.
+type {{.Name}}MCP struct{}
+{{end}}

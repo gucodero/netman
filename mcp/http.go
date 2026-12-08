@@ -70,8 +70,12 @@ func (s *server) httpHandler() http.Handler {
 			return
 		}
 		if r.Method == http.MethodPost {
-			if !singleRequest(w, r, s.cfg.Limits.MaxRequestBodyBytes) {
+			raw, ok := singleRequest(w, r, s.cfg.Limits.MaxRequestBodyBytes)
+			if !ok {
 				return
+			}
+			if len(s.structPrompts) != 0 {
+				r = s.preservePromptArguments(r, raw)
 			}
 		}
 		transport.ServeHTTP(w, r)
@@ -138,10 +142,10 @@ func (s *server) routePattern(id string) string {
 
 // Reject batches before the SDK can dispatch an element, even for versions
 // that support batching. Read under the transport's limit, also for chunked bodies.
-func singleRequest(w http.ResponseWriter, r *http.Request, limit int64) bool {
+func singleRequest(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
 	if r.ContentLength > limit {
 		http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
-		return false
+		return nil, false
 	}
 	if r.Body == nil {
 		r.Body = http.NoBody
@@ -156,14 +160,14 @@ func singleRequest(w http.ResponseWriter, r *http.Request, limit int64) bool {
 		} else {
 			http.Error(w, "cannot read request body", http.StatusBadRequest)
 		}
-		return false
+		return nil, false
 	}
 	if bytes.HasPrefix(bytes.TrimLeft(raw, " \t\r\n"), []byte("[")) {
 		http.Error(w, "JSON-RPC batches are disabled", http.StatusBadRequest)
-		return false
+		return nil, false
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
-	return true
+	return raw, true
 }
 
 func (s *server) observe(event Event) {

@@ -39,7 +39,9 @@ func TestMCPDevStdio(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	// Scaffolding and checking spawn generators repeatedly, including during
+	// the concurrent-change cases. Allow time when other packages run in parallel.
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	cmd := exec.Command(bin, "mcp", "dev", "-C", filepath.Join(dir, "cmd/server"))
 	// testmod uses an external replace for netman. An invalid external workspace
@@ -225,6 +227,32 @@ func TestMCPDevStdio(t *testing.T) {
 	call("new", args, "requires a revision")
 	delete(args, "apply")
 	call("new", args, "already exists")
+
+	mcpArgs := map[string]any{"kind": "mcp", "feature": "orders", "name": "Orders"}
+	var mcpPlan struct{ Revision string }
+	planned := call("new", mcpArgs, "")
+	assertContains(planned, "internal/orders/api/orders_mcp.go")
+	if err := json.Unmarshal([]byte(planned), &mcpPlan); err != nil {
+		t.Fatal(err)
+	}
+	mcpArgs["apply"], mcpArgs["revision"] = true, mcpPlan.Revision
+	assertContains(call("new", mcpArgs, ""), `"applied":true`)
+	mcpSrc := newSnapshot(t, dir)["internal/orders/api/orders_mcp.go"]
+	newWrite(t, dir, "internal/orders/api/orders_mcp.go", strings.Replace(mcpSrc, "package api", "package api\nimport \"context\"", 1)+`
+// Status describes the demo order service.
+//
+//netman:resource orders://shop/status
+func (*OrdersMCP) Status(context.Context) (string, error) { return "ok", nil }
+`)
+	server := newSnapshot(t, dir)["cmd/server/main.go"]
+	newWrite(t, dir, "cmd/server/main.go", strings.Replace(server, "package main", "//netman:mcp /mcp\npackage main", 1))
+	newWrite(t, dir, "cmd/server/mcp.go", `package main
+import "github.com/gucodero/netman/mcp"
+func NetmanMCP(*mcp.Config) error { return nil }
+`)
+	assertContains(call("find", map[string]any{"query": "orders://shop/status"}, ""), `"kind":"mcpResource"`)
+	assertContains(call("feature", map[string]any{"feature": "orders"}, ""), `"kind":"mcpStruct"`)
+	assertContains(call("explain", map[string]any{"code": "NT512"}, ""), "NT512")
 	call("new", map[string]any{"kind": "feature", "feature": "../outside", "apply": true}, "invalid feature")
 	if err := os.Symlink(outside, filepath.Join(dir, "internal", "linked")); err != nil {
 		t.Fatal(err)

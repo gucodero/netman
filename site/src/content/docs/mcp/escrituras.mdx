@@ -3,8 +3,8 @@ title: Escrituras con confirmación
 description: Separa la vista previa de la aplicación del cambio.
 ---
 
-Para una escritura que exige aprobación, registra dos herramientas
-propias con `AddTool`.
+Para una escritura que exige aprobación, declara dos métodos con
+`//netman:tool` en un [receptor MCP](/netman/mcp/extensiones/).
 
 1. **Valida el cambio.** `orders_validate_change` comprueba permisos y
    estado, devuelve una vista previa y guarda una referencia con

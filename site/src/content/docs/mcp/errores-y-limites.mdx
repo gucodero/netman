@@ -6,10 +6,10 @@ description: Comprueba la generación y configura los límites del servidor MCP.
 ## Generación
 
 `mcp.json` contiene la selección estática incluso sin montar el servidor.
-`netman -inspect ./...` muestra el ID y el nombre base. `netman -check ./...`
+`netman -inspect ./...` muestra el ID y el nombre base de las
+rutas seleccionadas, y las declaraciones de los structs en `mcpOperations`. `netman -check ./...`
 comprueba que el manifiesto y el Go generado, incluido `mcp_gen.go`,
-estén al día. La extensión se
-mantiene en el archivo de la aplicación.
+estén al día.
 
 ## Errores
 

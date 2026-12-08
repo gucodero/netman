@@ -35,9 +35,11 @@ leer el principal verificado con `PrincipalFromContext`.
 
 ## 4. Inyecta dependencias en el hook
 
-Declara los módulos como parámetros adicionales. Por ejemplo,
-`func NetmanMCP(m *netmanmcp.Config, orders *OrdersMCP) error`.
-Newman resuelve esas dependencias una vez al configurar el servidor.
+El ejemplo define `func NetmanMCP(m *netmanmcp.Config) error`. Si el
+hook necesita dependencias singleton de Newman, añádelas como parámetros
+después de la configuración. Newman las resuelve al configurar el servidor.
+Los [receptores MCP](/netman/mcp/extensiones/) se resuelven en el scope de
+cada llamada.
 Devuelve los errores de registro para detener el arranque si la
 configuración falla.
 

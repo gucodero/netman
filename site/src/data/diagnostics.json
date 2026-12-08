@@ -251,6 +251,42 @@
 			"group": "MCP"
 		},
 		{
+			"code": "NT508",
+			"severity": "error",
+			"title": "Receptor MCP inválido",
+			"group": "MCP"
+		},
+		{
+			"code": "NT509",
+			"severity": "error",
+			"title": "Firma o DTO de MCP inválido",
+			"group": "MCP"
+		},
+		{
+			"code": "NT510",
+			"severity": "error",
+			"title": "URI de recurso MCP inválida o solapada",
+			"group": "MCP"
+		},
+		{
+			"code": "NT511",
+			"severity": "error",
+			"title": "Falta el montaje de MCP",
+			"group": "MCP"
+		},
+		{
+			"code": "NT512",
+			"severity": "error",
+			"title": "La operación MCP depende de una petición HTTP",
+			"group": "MCP"
+		},
+		{
+			"code": "NT513",
+			"severity": "error",
+			"title": "Falta la regla de Newman para el receptor MCP",
+			"group": "MCP"
+		},
+		{
 			"code": "NT901",
 			"severity": "error",
 			"title": "Error interno de netman",

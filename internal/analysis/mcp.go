@@ -54,6 +54,10 @@ func toolName(r *Route) string {
 		}
 		stem = strings.ToValidUTF8(stem[:i], "�") + base + "_" + r.Handler + stem[i+len(identifier):]
 	}
+	return mcpSnake(stem)
+}
+
+func mcpSnake(stem string) string {
 	stem = mcpAcronym.ReplaceAllString(stem, "${1}_${2}")
 	stem = mcpWord.ReplaceAllString(stem, "${1}_${2}")
 	return strings.ToLower(strings.Join(strings.FieldsFunc(stem, func(r rune) bool { return r == '_' }), "_"))

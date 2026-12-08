@@ -20,7 +20,7 @@ type mcpOutput struct {
 	diagnostic *Diagnostic
 }
 
-func generateMCP(prog *analysis.Program, rules *tagman.Program, dir string, overlay map[string][]byte, owned []string) (mcpOutput, error) {
+func generateMCP(prog *analysis.Program, rules *tagman.Program, dir string, overlay map[string][]byte, owned []string, contracts []openapi.MCPContract) (mcpOutput, error) {
 	goFile, jsonFile := filepath.Join(dir, analysis.MCPFilename), filepath.Join(dir, analysis.MCPManifest)
 	routes, manifest, err := openapi.MCP(prog, rules)
 	if err != nil {
@@ -28,7 +28,7 @@ func generateMCP(prog *analysis.Program, rules *tagman.Program, dir string, over
 	}
 	var out mcpOutput
 	if manifest != nil || slices.Contains(owned, goFile) {
-		code, err := codegen.MCP(prog, routes)
+		code, err := codegen.MCP(prog, routes, contracts)
 		if err != nil {
 			return mcpOutput{diagnostic: internalError(goFile, err)}, nil
 		}

@@ -1,0 +1,1 @@
+internal/orders/api/orders.go:7:1: netman: mcp struct operations require //netman:mcp <path> in the server output package (NT511)

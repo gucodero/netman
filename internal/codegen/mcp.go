@@ -12,28 +12,23 @@ import (
 )
 
 // MCP emits the descriptors and startup composition for a mounted server.
-func MCP(prog *analysis.Program, routes []openapi.MCPRoute) ([]byte, error) {
+func MCP(prog *analysis.Program, routes []openapi.MCPRoute, contracts []openapi.MCPContract) ([]byte, error) {
 	var src bytes.Buffer
 	fmt.Fprintf(&src, "%s\n\npackage %s\n", analysis.Header, prog.Out.Name())
 	if prog.API.MCP == "" {
 		return src.Bytes(), nil
 	}
-	fmt.Fprintf(&src, `
-import (
-	netmanHTTP "net/http"
-
-	netmanMCPRuntime "github.com/gucodero/netman/mcp"
-)
-
-func composeNetmanMCP(api netmanHTTP.Handler) (netmanHTTP.Handler, error) {
-	cfg := netmanMCPRuntime.NewConfig(%q,`, prog.API.MCP)
+	g := newGenerator(prog, []string{"panicValue", "values", "value", "ok", "api", "cfg", "err", "ctx", "in", "encode", "s", "receiver", "out"})
+	http := g.pkg("net/http", "netmanHTTP")
+	runtime := g.pkg("github.com/gucodero/netman/mcp", "netmanMCPRuntime")
+	g.printf("func composeNetmanMCP(api %[1]s.Handler) (%[1]s.Handler, error) {\ncfg := %[2]s.NewConfig(%[3]q,", http, runtime, prog.API.MCP)
 	for _, r := range routes {
-		fmt.Fprintf(&src, `
-	netmanMCPRuntime.Route{
+		g.printf(`
+	%s.Route{
 		RouteID: %q, Name: %q, Description: %q, Method: %q, Pattern: %q, Status: %d,
 		InputSchema: []byte(%q), OutputSchema: []byte(%q),
-		Bindings: netmanMCPRuntime.Bindings{
-`, r.RouteID, r.Tool.Name, r.Tool.Description, r.Method, r.Path, r.Status, string(r.Tool.InputSchema), string(r.Tool.OutputSchema))
+		Bindings: %s.Bindings{
+`, runtime, r.RouteID, r.Tool.Name, r.Tool.Description, r.Method, r.Path, r.Status, string(r.Tool.InputSchema), string(r.Tool.OutputSchema), runtime)
 		for _, group := range []struct{ key, field string }{{"path", "Path"}, {"query", "Query"}, {"headers", "Headers"}} {
 			if bindings, ok := r.Bindings[group.key].(map[string]string); ok {
 				keys := make([]string, 0, len(bindings))
@@ -41,32 +36,112 @@ func composeNetmanMCP(api netmanHTTP.Handler) (netmanHTTP.Handler, error) {
 					keys = append(keys, key)
 				}
 				slices.Sort(keys)
-				fmt.Fprintf(&src, "%s: map[string]string{", group.field)
+				g.printf("%s: map[string]string{", group.field)
 				for _, key := range keys {
-					fmt.Fprintf(&src, "%q: %q,", key, bindings[key])
+					g.printf("%q: %q,", key, bindings[key])
 				}
-				src.WriteString("},\n")
+				g.buf.WriteString("},\n")
 			}
 		}
 		if r.Bindings["body"] != nil {
-			fmt.Fprintln(&src, `Body: "json",`)
+			g.printf("Body: \"json\",\n")
 		}
-		src.WriteString("},\n},")
+		g.buf.WriteString("},\n},")
 	}
-	src.WriteString(")\n")
+	g.buf.WriteString(")\n")
+	if len(contracts) != 0 {
+		g.printf("if err := netmanRegisterMCPStructs(cfg); err != nil { return nil, err }\n")
+	}
 	args := []string{"cfg"}
 	for i, param := range prog.MCPHook.Params {
 		name := fmt.Sprintf("p%d", i)
-		fmt.Fprintf(&src, "%s, err := newmanInstance.%s()\nif err != nil { return nil, err }\n", name, param.Method)
+		g.printf("%s, err := newmanInstance.%s()\nif err != nil { return nil, err }\n", name, param.Method)
 		args = append(args, name)
 	}
-	fmt.Fprintf(&src, "if err := NetmanMCP(%s); err != nil { return nil, err }\nreturn cfg.ComposeWithRoutes(api", strings.Join(args, ", "))
+	g.printf("if err := NetmanMCP(%s); err != nil { return nil, err }\nreturn cfg.ComposeWithRoutes(api", strings.Join(args, ", "))
 	for _, route := range prog.Routes {
-		fmt.Fprintf(&src, ", %q", route.Pattern)
+		g.printf(", %q", route.Pattern)
 	}
 	if prog.API.OpenAPI != "" {
-		fmt.Fprintf(&src, ", %q", prog.API.OpenAPI)
+		g.printf(", %q", prog.API.OpenAPI)
 	}
-	src.WriteString(")\n}\n")
+	g.buf.WriteString(")\n}\n")
+	if len(contracts) != 0 {
+		g.printf("func netmanRegisterMCPStructs(cfg *%s.Config) error {\n", runtime)
+		for i, op := range prog.MCPOperations {
+			g.mcpStruct(runtime, op, contracts[i])
+		}
+		g.printf("return nil\n}\n")
+	}
+	src.WriteByte('\n')
+	g.writeImports(&src)
+	src.Write(g.buf.Bytes())
 	return format.Source(src.Bytes())
+}
+
+func (g *generator) mcpStruct(runtime string, op *analysis.MCPOperation, c openapi.MCPContract) {
+	ctx := g.pkg("context", "netmanContext")
+	fmtPkg := g.pkg("fmt", "netmanFmt")
+	inType := "struct{}"
+	if op.In != nil {
+		inType = g.typ(op.In)
+	}
+	g.printf("if err := %s.RegisterStruct(cfg, %s.StructOperation{Kind:%q, ID:%q, Name:%q, Description:%q, MIME:%q,\n",
+		runtime, runtime, op.Kind, op.ID, op.Name, op.Doc, op.MIME)
+	if op.Kind == "tool" {
+		g.printf("InputSchema: []byte(%q), OutputSchema: []byte(%q),\n", string(c.InputSchema), string(c.OutputSchema))
+		g.printf("Annotations: %s.Annotations{ReadOnlyHint:%t, IdempotentHint:%t, DestructiveHint:new(%t), OpenWorldHint:new(%t)},\n",
+			runtime, c.Annotations["readOnlyHint"], c.Annotations["idempotentHint"], c.Annotations["destructiveHint"], c.Annotations["openWorldHint"])
+	}
+	if op.Kind == "prompt" && len(c.Arguments) != 0 {
+		sdk := g.pkg("github.com/modelcontextprotocol/go-sdk/mcp", "netmanMCPSDK")
+		g.printf("Arguments: []*%s.PromptArgument{", sdk)
+		for _, arg := range c.Arguments {
+			g.printf("{Name:%q, Description:%q, Required:%t},", arg.Name, arg.Description, arg.Required)
+		}
+		g.buf.WriteString("},\n")
+	}
+	g.buf.WriteString("}, ")
+	if len(op.Arguments) == 0 {
+		g.buf.WriteString("nil, ")
+	} else {
+		g.printf("func(in *%s, values map[string]string) {\n", inType)
+		for _, arg := range op.Arguments {
+			if arg.Required {
+				g.printf("in.%s = values[%q]\n", arg.Decl.Name(), arg.Name)
+			} else {
+				g.printf("if value, ok := values[%q]; ok { in.%s = &value }\n", arg.Name, arg.Decl.Name())
+			}
+		}
+		g.buf.WriteString("}, ")
+	}
+	if op.Validate {
+		g.printf("func(in *%s) error { return in.Validate() }, ", inType)
+	} else {
+		g.buf.WriteString("nil, ")
+	}
+	g.printf(`func(ctx %s.Context, in %s, encode func(any) error) (err error) {
+	s := newmanBeginScope(ctx, nil)
+	defer func() {
+ if panicValue := recover(); panicValue != nil {
+ err = s.End(%s.Errorf("mcp operation panicked: %%v", panicValue))
+ return
+ }
+		if err == nil { err = ctx.Err() }
+		err = s.End(err)
+	}()
+	receiver, err := %s
+	if err != nil { return err }
+	if err = ctx.Err(); err != nil { return err }
+	`, ctx, inType, fmtPkg, access(op.Access))
+	args := "ctx"
+	if op.In != nil {
+		args += ", in"
+	}
+	g.printf(`out, err := receiver.%s(%s)
+	if err != nil { return err }
+	if err = ctx.Err(); err != nil { return err }
+	return encode(out)
+	}); err != nil { return err }
+	`, op.Method, args)
 }

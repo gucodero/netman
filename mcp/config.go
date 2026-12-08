@@ -1,4 +1,4 @@
-// Package mcp exposes selected netman HTTP routes as MCP tools. A standalone
+// Package mcp exposes selected netman HTTP routes and declared MCP operations. A standalone
 // server can dispatch routes from a pinned contract after consulting a service.
 //
 // Register route descriptors with NewConfig, install the service's authentication
@@ -32,7 +32,8 @@ import (
 type Principal struct{ Actor, Tenant string }
 
 // Operation identifies an item for authorization. ID is stable across
-// renames. Target is the concrete URI for resource reads.
+// renames. Target is the concrete URI for resource reads and is canonical
+// for resources declared with structs.
 type Operation struct {
 	Kind             string // "route", "tool", "prompt", "resource" or "resource_template"
 	ID, Name, Target string
@@ -138,18 +139,19 @@ type Config struct {
 	// ReservedHeaders lists application security headers that cannot be bound
 	// as tool arguments, such as API keys and tenant or identity headers.
 	// Names are matched case-insensitively in addition to the built-in list.
-	ReservedHeaders []string
-	Authorize       Authorizer
-	Challenge       string // defaults to Bearer without OAuth
-	Limits          Limits
-	MapProblem      ProblemMapper
-	Telemetry       func(Event)
-	gateway         []GatewayService
-	routes          []Route
-	tools           []Tool
-	prompts         []prompt
-	resources       []resource
-	templates       []resourceTemplate
+	ReservedHeaders  []string
+	Authorize        Authorizer
+	Challenge        string // defaults to Bearer without OAuth
+	Limits           Limits
+	MapProblem       ProblemMapper
+	Telemetry        func(Event)
+	gateway          []GatewayService
+	routes           []Route
+	tools            []Tool
+	prompts          []prompt
+	resources        []resource
+	templates        []resourceTemplate
+	structOperations []structOperation
 }
 
 type prompt struct {
