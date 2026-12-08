@@ -9,39 +9,33 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.12.0] - 2026-12-08
+
 ### Agregado
 
-- Structs `*MCP` con directivas de herramienta, recurso, plantilla y prompt
-  para el servidor integrado. La política filtra el descubrimiento y
-  autoriza cada llamada antes de abrir su scope de Newman. Las lecturas de
-  recursos declarados usan la URI canónica para autorizar y responder. Los
-  blobs se copian antes de cerrar el scope.
-- `netman new mcp` crea el receptor y comparte la regla `*MCP` que
-  instala `netman init` para `internal/*/api`. `-inspect`, el
-  catálogo y el MCP de desarrollo muestran las operaciones declaradas.
+- Structs `*MCP` en `internal/<feature>/api`: operaciones que solo existen
+  en el MCP, sin ruta HTTP ni OpenAPI. Newman los construye por llamada,
+  como un controller. `//netman:tool`, `//netman:resource` (URI fija o
+  plantilla; JSON, texto o blob) y `//netman:prompt` declaran sus métodos.
+  `Authorize` filtra los listados y decide cada llamada antes de construir
+  el receptor; los recursos se autorizan y responden con la URI canónica,
+  y el método lee la identidad con `mcp.PrincipalFromContext`. Los
+  argumentos inválidos de un tool devuelven `isError` con
+  `recovery.fields`; los de recursos y prompts, `-32602` con el detalle en
+  `error.data`. Diagnósticos NT508–NT513.
+- `netman new mcp <feature> <Name>` crea el receptor; `netman init`
+  instala la regla `*MCP` de Newman. `-inspect`, el catálogo y el MCP de
+  desarrollo (`new` con `kind: "mcp"`) muestran las operaciones.
+- `netman mcp init -local` y `netman mcp generate -local [-check]`: el
+  binario MCP aparte sirve los structs del módulo con su propio grafo de
+  Newman y su `Authenticate` y `Authorize` locales, obligatorios. Las
+  operaciones locales no consultan la API ni delegan credenciales; si la
+  API no responde, solo se retiran sus rutas. El gateway sigue importando
+  solo rutas HTTP.
 
-- `netman mcp init -local` y `mcp generate -local` sirven las operaciones
-  de structs MCP en un binario aparte con su propio grafo y autorización.
-  Las rutas fijadas conservan el despacho HTTP y la política vigente.
+### Cambiado
 
-### Arreglado
-
-- El binario MCP mixto despacha sus tools locales sin consultar la API
-  ni delegar credenciales. Conserva las colisiones por renombre confirmadas
-  por actor y tenant hasta la siguiente consulta exitosa o un reinicio.
-- La generación MCP local conserva los diagnósticos de Newman y añade
-  por separado el contexto de dependencias y receptores del binario.
-
-- `netman new mcp` añade una regla exacta para un receptor sin cobertura
-  cuando una regla ya cubre otro struct MCP del módulo. Así evita
-  solapamientos con las reglas existentes.
-
-- Los tools de structs MCP devuelven errores de argumentos con `isError`
-  y detalles por campo. Los recursos y prompts incluyen esos detalles
-  en `error.data` de JSON-RPC `-32602`.
-
-- Las URI de recursos MCP declarados normalizan el host a minúsculas al
-  resolver una lectura y detectar solapamientos.
+- netman requiere newman v0.10.0.
 
 ## [0.11.0] - 2026-12-07
 
@@ -599,7 +593,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.11.0...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/gucodero/netman/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/gucodero/netman/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/gucodero/netman/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/gucodero/netman/compare/v0.8.0...v0.9.0
