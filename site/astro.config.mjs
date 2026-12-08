@@ -18,6 +18,11 @@ export default defineConfig({
 	site: 'https://gucodero.github.io',
 	base: '/netman',
 	trailingSlash: 'always',
+	redirects: {
+		'/guias/mcp/': '/netman/mcp/',
+		'/guias/catalogo/': '/netman/mcp/catalogo/',
+		'/guias/mcp-desarrollo/': '/netman/mcp/desarrollo/',
+	},
 	integrations: [
 		starlight({
 			title: 'netman',
@@ -65,10 +70,23 @@ export default defineConfig({
 						'guias/errores',
 						'guias/pruebas',
 						'guias/openapi',
-						'guias/mcp',
-						'guias/catalogo',
-						'guias/mcp-desarrollo',
 						'guias/proyecto-existente',
+					],
+				},
+				{
+					label: 'MCP',
+					items: [
+						'mcp',
+						'mcp/exponer-rutas',
+						'mcp/autenticacion',
+						'mcp/ajustar-herramientas',
+						'mcp/extensiones',
+						'mcp/escrituras',
+						'mcp/errores-y-limites',
+						'mcp/binario-aparte',
+						'mcp/gateway',
+						'mcp/catalogo',
+						'mcp/desarrollo',
 					],
 				},
 				{

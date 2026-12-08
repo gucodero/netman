@@ -104,4 +104,38 @@ func TestEmbeddedOrders(t *testing.T) {
 	if string(data) != `{"available":true,"total":25}` {
 		t.Fatalf("review result = %s", data)
 	}
+	resources, err := reviewer.ListResources(t.Context(), nil)
+	if err != nil || len(resources.Resources) != 1 || resources.Resources[0].URI != "orders://guide" {
+		t.Fatalf("list resources: %+v, %v", resources, err)
+	}
+	templates, err := reviewer.ListResourceTemplates(t.Context(), nil)
+	if err != nil || len(templates.ResourceTemplates) != 1 || templates.ResourceTemplates[0].URITemplate != "orders://items/{sku}" {
+		t.Fatalf("list resource templates: %+v, %v", templates, err)
+	}
+	for uri, want := range map[string]string{
+		"orders://guide":     "Review stock and total before creating an order.",
+		"orders://items/A42": "A42 is in stock.",
+	} {
+		resource, err := reviewer.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: uri})
+		if err != nil || len(resource.Contents) != 1 || resource.Contents[0].URI != uri || resource.Contents[0].Text != want {
+			t.Fatalf("read %s: %+v, %v", uri, resource, err)
+		}
+	}
+	if _, err := reviewer.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: "orders://items/B99"}); err == nil {
+		t.Fatal("read succeeded for an unauthorized item")
+	}
+	prompts, err := reviewer.ListPrompts(t.Context(), nil)
+	if err != nil || len(prompts.Prompts) != 1 || prompts.Prompts[0].Name != "orders_review" {
+		t.Fatalf("list prompts: %+v, %v", prompts, err)
+	}
+	prompt, err := reviewer.GetPrompt(t.Context(), &sdk.GetPromptParams{
+		Name: "orders_review", Arguments: map[string]string{"sku": "A42"},
+	})
+	if err != nil || len(prompt.Messages) != 1 {
+		t.Fatalf("get prompt: %+v, %v", prompt, err)
+	}
+	message, ok := prompt.Messages[0].Content.(*sdk.TextContent)
+	if !ok || prompt.Messages[0].Role != "user" || message.Text != "Use orders_review to check stock and total for SKU A42 before creating an order." {
+		t.Fatalf("prompt message: %+v", prompt.Messages[0])
+	}
 }

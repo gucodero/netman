@@ -38,6 +38,7 @@ site/
 │   │   ├── index.mdx       portada
 │   │   ├── tutorial/       index.mdx y un .mdx por paso
 │   │   ├── guias/
+│   │   ├── mcp/            introducción y guías de MCP
 │   │   └── referencia/
 │   ├── components/         componentes de las páginas: ver su README.md
 │   ├── data/

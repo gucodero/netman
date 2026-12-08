@@ -1,0 +1,36 @@
+---
+title: Errores y límites
+description: Comprueba la generación y configura los límites del servidor MCP.
+---
+
+## Generación
+
+`mcp.json` contiene la selección estática incluso sin montar el servidor.
+`netman -inspect ./...` muestra el ID y el nombre base. `netman -check ./...`
+comprueba que el manifiesto y el Go generado, incluido `mcp_gen.go`,
+estén al día. La extensión se
+mantiene en el archivo de la aplicación.
+
+## Errores
+
+Las rutas MCP requieren bindings compatibles. Las cookies y las cabeceras
+de seguridad no son argumentos. La falta de un comentario en el handler
+genera un aviso. Los errores de la API se convierten en errores de
+herramienta con código y mensaje, y pueden incluir datos de recuperación
+como `Retry-After`. Un nombre oculto o retirado se trata como desconocido.
+
+## Límites y transporte
+
+Los límites predeterminados son 1 MiB para la petición HTTP MCP y la
+salida de cada herramienta, 30 segundos por operación y 16 operaciones
+concurrentes. El mínimo de salida es de 288 bytes y aumenta si la versión
+anunciada requiere más espacio para devolver un error con su ID de
+correlación. La paginación usa 50 elementos por página. Configura
+`Limits` según el servicio. El límite de salida también alcanza los
+resultados de inicialización, listado y paginación.
+
+El transporte Streamable HTTP rechaza lotes JSON-RPC y aplica
+protección de origen. El despacho conserva
+también los límites propios del handler HTTP.
+
+**Siguiente:** [Un binario aparte](/netman/mcp/binario-aparte/).

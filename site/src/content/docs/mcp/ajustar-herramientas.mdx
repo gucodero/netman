@@ -1,0 +1,31 @@
+---
+title: Ajustar las herramientas
+description: Personaliza las herramientas generadas a partir de rutas.
+---
+
+## 1. Identifica la ruta
+
+Busca su ID con `netman -inspect ./...`. En `orders`, el ID
+`OrdersControllerCreate` corresponde al nombre base `orders_create`.
+
+## 2. Ajusta sus metadatos en NetmanMCP
+
+| Método | Efecto |
+| --- | --- |
+| `m.Rename("OrdersControllerCreate", "create_order")` | Cambia el nombre que ve el cliente. El ID sigue siendo el mismo. |
+| `m.Describe("OrdersControllerCreate", "Crea un pedido si hay stock.")` | Reemplaza la descripción que recibe el cliente. |
+| `m.SetAnnotations("OrdersControllerCreate", netmanmcp.Annotations{Title: "Crear pedido"})` | Reemplaza todas las anotaciones de la ruta. |
+| `m.SetDestructiveHint("OrdersControllerCreate", false)` | Cambia solo el indicador destructivo. |
+
+Las anotaciones describen los efectos de la herramienta. La política
+`Authorize` decide el acceso. Devuelve cualquier error de configuración
+desde el hook.
+
+## 3. Retira rutas si hace falta
+
+Usa `m.Remove("OrdersControllerCreate")` para retirar esa herramienta o
+`m.Remove("OrdersController*")` para retirar todas las rutas seleccionadas
+cuyo ID coincide. Los patrones siguen `path.Match`. Si ninguno de los
+IDs coincide, `Remove` devuelve un error.
+
+**Siguiente:** [Herramientas, recursos y prompts propios](/netman/mcp/extensiones/).

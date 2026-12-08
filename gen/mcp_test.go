@@ -12,7 +12,7 @@ import (
 )
 
 func TestMCPGuideExample(t *testing.T) {
-	guide, err := os.ReadFile(filepath.Join("..", "site", "src", "content", "docs", "guias", "mcp.mdx"))
+	guide, err := os.ReadFile(filepath.Join("..", "site", "src", "content", "docs", "mcp", "exponer-rutas.mdx"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestMCPGuideExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, orders, _ := strings.Cut(string(guide), "## Ejemplo orders\n")
+	_, orders, _ := strings.Cut(string(guide), "## Argumentos, resultados e IDs\n")
 	_, afterFence, found := strings.Cut(orders, "```go\n")
 	block, _, closed := strings.Cut(afterFence, "\n```")
 	if !found || !closed || !strings.Contains(string(example), "\n"+block+"\n") {
