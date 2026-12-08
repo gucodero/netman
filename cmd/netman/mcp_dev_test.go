@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"golang.org/x/mod/semver"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,7 +59,8 @@ func TestMCPDevStdio(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	if version := session.InitializeResult().ServerInfo.Version; version != "(devel)" {
+	// A local build reports (devel), or a pseudo-version when Go stamps VCS data.
+	if version := session.InitializeResult().ServerInfo.Version; version != "(devel)" && !semver.IsValid(version) {
 		t.Fatalf("local build reported version %q", version)
 	}
 	tools, err := session.ListTools(ctx, nil)
