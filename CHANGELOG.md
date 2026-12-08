@@ -9,31 +9,32 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.10.0] - 2026-12-07
+
 ### Agregado
 
-- `netman catalog` genera un catálogo JSONL o Markdown de la aplicación
-  con rutas, símbolos, capas, nombres MCP estáticos y relaciones con
-  evidencia de Go y Newman. Las rutas usan el ID MCP explícito o el
-  `operationId`, y los IDs de símbolos son relativos al módulo. Los tipos
-  normalizados marcan los paquetes externos con `ext:`. Un ID duplicado
-  hace fallar el comando con ambas ubicaciones. `-check` detecta deriva
-  sin escribir.
-- El gateway importa operaciones HTTP de contratos OpenAPI 3.0 y 3.1
-  fijados en JSON o YAML. Cada operación requiere un ID estable explícito.
-  El hook de política del servicio confirma la exposición y el acceso por
-  actor y tenant antes de listar o despachar. Un 4xx del servicio llega
-  como `http_<status>`, con el `detail` de su Problem si lo hay. Para añadir OpenAPI a un
-  gateway creado con v0.9.0, actualiza su `main.go` con el de
-  `gateway init` de la nueva versión y conserva tu configuración de
+- `netman catalog ./...` escribe `catalog.jsonl` (o `catalog.md` con
+  `-md`) con las piezas de la aplicación: rutas, controllers, casos de uso,
+  repositorios y sus implementaciones, fuentes de datos y piezas de dominio,
+  con su doc, ubicación y relaciones `uses`/`usedBy` con evidencia. Las
+  rutas se identifican como `route:<routeId>`, como en OpenAPI y MCP; el
+  resto, por paquete relativo al módulo. `-check` detecta deriva sin
+  escribir.
+- El gateway importa servicios sin netman desde un contrato OpenAPI 3.0
+  o 3.1 fijado: cada operación se elige con un ID estable, y
+  `GatewayService.Policy` decide en cada listado y llamada. Un 4xx del
+  servicio llega como `http_<status>`, con el `detail` de su Problem si lo
+  hay. Un gateway creado con v0.9.0 necesita el `main.go` de
+  `netman mcp gateway init` de esta versión para usarlo, conservando su
   `NetmanMCP`.
 
 ### Cambiado
 
-- `netman mcp init` y `netman mcp gateway init` aceptan también un
-  directorio existente vacío.
-- **Incompatible** Los contratos fijados en `gateway.yaml` deben ser
+- **Incompatible:** los contratos fijados en `gateway.yaml` deben ser
   archivos regulares dentro del módulo del gateway y ocupar como máximo
   1 MiB.
+- `netman mcp init` y `netman mcp gateway init` aceptan un directorio
+  existente vacío.
 
 ## [0.9.0] - 2026-12-07
 
@@ -547,7 +548,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.9.0...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/gucodero/netman/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/gucodero/netman/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/gucodero/netman/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/gucodero/netman/compare/v0.6.0...v0.7.0
