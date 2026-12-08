@@ -1,6 +1,6 @@
 ---
 title: 'CLI'
-description: 'Los comandos y flags de netman: generate, init, new, catalog y dev, qué paquetes analiza, qué imprime y sus códigos de salida.'
+description: 'Los comandos y flags de netman: generate, init, new, catalog, mcp dev y dev, qué paquetes analiza, qué imprime y sus códigos de salida.'
 ---
 
 import { Aside, Tabs, TabItem, LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -25,6 +25,7 @@ netman [generate] [flags] [packages]
 netman init [-dir d] [module path]
 netman new <feature|usecase|repository|controller> [flags] ...
 netman catalog [-md] [-check] [-out file] [-tags t] [packages]
+netman mcp dev [-C dir]
 netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 ```
 
@@ -34,9 +35,10 @@ netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 | [`netman init`](#netman-init) | escribe una aplicación nueva | `./...` |
 | [`netman new`](#netman-new) | crea una feature o una pieza de una feature | `./...` para las piezas |
 | [`netman catalog`](#netman-catalog) | escribe o comprueba el catálogo de la aplicación | `./...` |
+| [`netman mcp dev`](/netman/guias/mcp-desarrollo/) | sirve herramientas de desarrollo por stdio | `./...` del módulo seleccionado |
 | [`netman dev`](/netman/referencia/dev/) | sirve la aplicación y la reinicia con cada cambio | `./...` |
 
-`netman -h`, `netman init -h`, `netman new -h`, `netman catalog -h` y `netman dev -h` imprimen la ayuda de cada
+`netman -h`, `netman init -h`, `netman new -h`, `netman catalog -h`, `netman mcp dev -h` y `netman dev -h` imprimen la ayuda de cada
 comando y terminan con 0.
 
 ## `netman generate`

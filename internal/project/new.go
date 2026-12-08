@@ -1,6 +1,7 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/gucodero/netman/gen"
 	"github.com/gucodero/netman/internal/analysis"
 	"github.com/gucodero/netman/internal/entry"
+	"github.com/gucodero/netman/internal/pipeline"
 )
 
 var (
@@ -86,6 +88,17 @@ const newmanYAML = "newman.yaml"
 
 // New plans the scaffold and either prints it or writes it and regenerates.
 func New(ctx context.Context, cwd string, r NewRequest, dryRun bool, stdout, stderr io.Writer) error {
+	return NewGuarded(ctx, cwd, r, dryRun, stdout, stderr, nil, NewGuards{})
+}
+
+// NewGuards validate the module after planning, before generation, and
+// immediately before committing generated files.
+type NewGuards struct {
+	Before func(string) error
+	Verify func(map[string][]byte) error
+}
+
+func NewGuarded(ctx context.Context, cwd string, r NewRequest, dryRun bool, stdout, stderr io.Writer, root *os.Root, guards NewGuards) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
@@ -93,10 +106,15 @@ func New(ctx context.Context, cwd string, r NewRequest, dryRun bool, stdout, std
 	if err != nil {
 		return err
 	}
+	if guards.Before != nil {
+		if err := guards.Before(p.dir); err != nil {
+			return err
+		}
+	}
 	if dryRun {
 		return p.print(stdout)
 	}
-	return p.apply(ctx, stdout, stderr)
+	return p.apply(ctx, stdout, stderr, root, guards)
 }
 
 func planNew(ctx context.Context, cwd string, r NewRequest) (newPlan, error) {
@@ -246,43 +264,99 @@ func existingPath(root, rel string, directory bool) (bool, error) {
 	return true, nil
 }
 
-func (p newPlan) apply(ctx context.Context, stdout, stderr io.Writer) (err error) {
-	var w written
-	restoreYAML := false
-	defer func() {
-		if err == nil {
-			return
-		}
-		if restoreYAML {
-			if restore := os.WriteFile(filepath.Join(p.dir, newmanYAML), p.yamlBefore, 0o644); restore != nil {
-				err = errors.Join(err, fmt.Errorf("restoring %s: %w", newmanYAML, restore))
-			}
-		}
-		if undo := w.undo(); undo != nil {
-			err = errors.Join(err, fmt.Errorf("removing scaffold: %w", undo))
-		}
-	}()
+func (p newPlan) apply(ctx context.Context, stdout, stderr io.Writer, root *os.Root, guards NewGuards) (err error) {
+	// Recheck collisions and the configuration before touching the plan.
 	for _, f := range p.files {
-		if err := w.create(p.dir, filepath.Join(p.dir, f.path), f.src); err != nil {
+		exists, err := existingPath(p.dir, f.path, false)
+		if err != nil {
 			return err
+		}
+		if exists {
+			return fmt.Errorf("%s already exists", f.path)
 		}
 	}
 	if p.yamlAfter != nil {
-		name := filepath.Join(p.dir, newmanYAML)
-		if p.yamlBefore == nil {
-			if err := w.create(p.dir, name, p.yamlAfter); err != nil {
+		exists, err := existingPath(p.dir, newmanYAML, false)
+		if err != nil {
+			return err
+		}
+		if exists != (p.yamlBefore != nil) {
+			return fmt.Errorf("%s changed while planning; retry", newmanYAML)
+		}
+		if exists {
+			current, err := os.ReadFile(filepath.Join(p.dir, newmanYAML))
+			if err != nil {
 				return err
 			}
-		} else {
-			restoreYAML = true
-			if err := os.WriteFile(name, p.yamlAfter, 0o644); err != nil {
-				return err
+			if !bytes.Equal(current, p.yamlBefore) {
+				return fmt.Errorf("%s changed while planning; retry", newmanYAML)
 			}
 		}
 	}
-	var statuses []gen.FileStatus
+	if root == nil {
+		root, err = os.OpenRoot(p.dir)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+	}
+	txn := pipeline.FileTransaction{Root: root}
+	rollback := true
+	defer func() {
+		if err != nil && rollback {
+			err = txn.Rollback(err)
+		}
+	}()
+	verify := func(expected map[string][]byte) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if guards.Verify != nil {
+			return guards.Verify(expected)
+		}
+		return nil
+	}
+	if err := verify(nil); err != nil {
+		return err
+	}
+	expected := make(map[string][]byte, len(p.files)+1)
+	for _, f := range p.files {
+		if err := txn.MakeParents(f.path); err != nil {
+			return err
+		}
+		if err := txn.Create(f.path, f.src); err != nil {
+			return err
+		}
+		expected[f.path] = f.src
+	}
+	if p.yamlAfter != nil && !bytes.Equal(p.yamlBefore, p.yamlAfter) {
+		current, err := pipeline.ReadLocal(root, newmanYAML)
+		if err != nil {
+			return err
+		}
+		if (current.Info != nil) != (p.yamlBefore != nil) || !bytes.Equal(current.Data, p.yamlBefore) {
+			return fmt.Errorf("%s changed during the operation; request a new preview", newmanYAML)
+		}
+		var writeErr error
+		if current.Info == nil {
+			writeErr = txn.Create(newmanYAML, p.yamlAfter)
+		} else {
+			writeErr = txn.Set(newmanYAML, current, p.yamlAfter, current.Info.Mode().Perm())
+		}
+		if writeErr != nil {
+			return writeErr
+		}
+		expected[newmanYAML] = p.yamlAfter
+	}
+	if err := verify(expected); err != nil {
+		return err
+	}
+	changed := 0
 	if p.piece {
 		res, err := gen.Run(ctx, gen.Config{Dir: p.dir, Patterns: []string{"./..."}})
+		if checkErr := verify(expected); checkErr != nil {
+			return checkErr
+		}
 		if err != nil {
 			return err
 		}
@@ -292,11 +366,28 @@ func (p newPlan) apply(ctx context.Context, stdout, stderr io.Writer) (err error
 		if len(res.Diagnostics) != 0 {
 			fmt.Fprintln(stderr, res.Diagnostics.Format(p.dir))
 		}
-		// Apply may have already written part of the result when it fails.
-		w, restoreYAML = written{}, false
-		statuses, err = res.Apply()
+		// The CLI keeps the scaffold once it reaches generated output.
+		// An MCP apply treats the whole operation as one transaction.
+		rollback = guards.Verify != nil
+		var beforeGenerated func() error
+		if rollback {
+			beforeGenerated = func() error { return verify(expected) }
+		}
+		changed, err = applyGenerated(&txn, res.Files, beforeGenerated)
 		if err != nil {
 			return fmt.Errorf("applying generated files: %w", err)
+		}
+		if guards.Verify != nil {
+			for _, f := range res.Files {
+				name, err := filepath.Rel(p.dir, f.Path)
+				if err != nil {
+					return err
+				}
+				expected[name] = f.Source
+			}
+			if err := verify(expected); err != nil {
+				return err
+			}
 		}
 	}
 	for _, f := range p.files {
@@ -306,15 +397,63 @@ func (p newPlan) apply(ctx context.Context, stdout, stderr io.Writer) (err error
 		fmt.Fprintln(stdout, "netman: updated newman.yaml")
 	}
 	if p.piece {
-		changed := 0
-		for _, s := range statuses {
-			if s.Status != gen.UpToDate {
-				changed++
-			}
-		}
 		fmt.Fprintf(stdout, "netman: generated the code (%d files changed)\n", changed)
 	}
 	return nil
+}
+
+// With a guard, capture all destinations before verifying the module. The CLI
+// instead applies each output in order as it did before guarded writes.
+func applyGenerated(txn *pipeline.FileTransaction, files []gen.File, verify func() error) (int, error) {
+	type update struct {
+		name   string
+		before pipeline.FileState
+		source []byte
+	}
+	var updates []update
+	changed := 0
+	write := func(f update) error {
+		if err := txn.Set(f.name, f.before, f.source, 0o644); err != nil {
+			return err
+		}
+		changed++
+		return nil
+	}
+	for _, f := range files {
+		name, err := pipeline.LocalPath(txn.Root, f.Path)
+		if err != nil {
+			return changed, err
+		}
+		before, err := pipeline.ReadLocal(txn.Root, name)
+		if err != nil {
+			return changed, err
+		}
+		if before.Info != nil {
+			if owns := pipeline.MCPOwner(name); owns != nil && !owns(before.Data) {
+				return changed, fmt.Errorf("netman: %s was not generated by netman; move it or rename it", f.Path)
+			}
+		}
+		if pipeline.FileStatus(f.Source, before.Data, before.Info != nil) == string(gen.UpToDate) {
+			continue
+		}
+		file := update{name, before, f.Source}
+		if verify != nil {
+			updates = append(updates, file)
+		} else if err := write(file); err != nil {
+			return changed, err
+		}
+	}
+	if verify != nil {
+		if err := verify(); err != nil {
+			return changed, err
+		}
+	}
+	for _, f := range updates {
+		if err := write(f); err != nil {
+			return changed, err
+		}
+	}
+	return changed, nil
 }
 
 func (p newPlan) print(w io.Writer) error {

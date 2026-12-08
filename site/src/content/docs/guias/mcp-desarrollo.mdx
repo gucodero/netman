@@ -1,0 +1,86 @@
+---
+title: 'MCP de desarrollo'
+description: 'Consulta el catálogo, comprueba la generación y planifica scaffolds desde Claude Code o Codex por stdio.'
+---
+
+`netman mcp dev [-C dir]` conecta un agente al código de una aplicación
+netman por stdio. Usa el módulo Go del directorio inicial o el de `-C`,
+con las dependencias ya disponibles localmente. El catálogo se mantiene
+en memoria y se actualiza cuando cambian los archivos Go del módulo o la
+configuración que afecta al análisis.
+Compara también el contenido de archivos con marcas de tiempo recientes. Si la carga falla, el servidor
+conserva el diagnóstico y vuelve a intentar la carga tras detectar un cambio.
+
+## Conectar el cliente
+
+Si `go.mod` declara netman como herramienta, el servidor se inicia con
+`go tool netman mcp dev` desde la raíz del módulo. Go resuelve y prepara
+la herramienta antes de iniciar el servidor. En esa etapa se aplica el
+entorno de Go del cliente, incluido `go.work` y la configuración de
+descargas. El servidor fija `GOWORK=off` y desactiva las descargas para
+sus propios comandos de Go después de arrancar.
+
+En Claude Code, registra el servidor con alcance local. Sustituye la
+ruta del ejemplo por la de la aplicación. [Configuración MCP de Claude Code](https://code.claude.com/docs/en/mcp#option-3-add-a-local-stdio-server)
+
+```sh
+claude mcp add --transport stdio netman-dev -- go -C /ruta/a/la/app tool netman mcp dev
+```
+
+En Codex, agrega esta tabla a `.codex/config.toml` del proyecto.
+[Configuración MCP de Codex](https://developers.openai.com/codex/mcp)
+
+```toml
+[mcp_servers.netman-dev]
+command = "go"
+args = ["tool", "netman", "mcp", "dev"]
+cwd = "/ruta/a/la/app"
+```
+
+Con el binario instalado, el comando equivalente es
+`netman mcp dev -C /ruta/a/la/app`. La salida estándar lleva el protocolo
+MCP y el cliente puede mostrar stderr para diagnosticar el arranque.
+
+## Herramientas
+
+| Herramienta | Entrada y resultado |
+|---|---|
+| `find` | `query` busca texto en IDs, documentación, rutas y nombres MCP sin distinguir mayúsculas. `limit` predetermina 20 y admite hasta 100 resultados ordenados por ID. Usa `cursor` para continuar. |
+| `feature` | `feature` identifica la feature. Devuelve rutas y piezas con `uses`, `usedBy` y evidencia. Usa `cursor` y `limit` para paginar. |
+| `route` | `selector` acepta un `routeId`, un nombre MCP o, por ejemplo, `GET /orders/{id}`. Devuelve datos de `-inspect`, la ubicación relativa al módulo y las relaciones. |
+| `new` | `kind`, `feature`, `name` para una pieza y `sources` para un repositorio. Devuelve un plan de archivos y configuración. |
+| `check` | Comprueba la generación sin escribir. Devuelve diagnósticos y los archivos ausentes, desactualizados o sobrantes. |
+| `explain` | `code` consulta un diagnóstico NT y su referencia. Sigue disponible si la aplicación tiene errores de compilación. |
+
+Repite la misma consulta o feature con `cursor` igual a `nextCursor`
+para obtener la siguiente página. Una pieza grande puede llegar con
+`truncated: true` y parte de sus relaciones. Pasa su `relationCursor`
+como `cursor` en la misma búsqueda para recuperar las relaciones
+restantes. Si cambia el catálogo, vuelve a consultar desde la primera
+página. El campo `at` localiza el texto completo en el código fuente.
+
+En respuestas grandes de `route` o `check`, repite la llamada con el
+`nextCursor` recibido. Decodifica cada `jsonFragment` desde base64 y
+concatena sus bytes para recuperar el JSON completo. El presupuesto de
+128 KiB incluye el resultado estructurado y su copia en texto.
+
+## Revisar y aplicar con new
+
+Empieza con `{"kind":"controller","feature":"orders","name":"Orders"}`.
+La respuesta es la vista previa de `netman new -dry-run` e incluye
+`revision`. Para escribir, repite los mismos argumentos con
+`apply: true` y la `revision` obligatoria. Si cambiaron los argumentos
+o archivos del módulo desde la vista previa, o si reiniciaste el
+servidor, pide un plan nuevo.
+
+Al aplicar, netman comprueba los destinos y regenera al añadir una pieza.
+Verifica que las entradas y las salidas del generador, incluidos
+`openapi.json` y los manifiestos MCP, sigan intactas antes de aplicar los
+generados. Si falla una escritura, revierte los cambios propios que siguen
+intactos. Si queda algún cambio, el error incluye cada ruta y su estado en
+`remaining`. Si la lista incluye `nextCursor`, repite la llamada con ese
+valor en `cursor` para consultar el resto del informe.
+
+Las escrituras quedan confinadas al módulo. Go puede leer dependencias
+fuera del módulo, incluidas las de un `replace` local. Esas dependencias
+quedan fuera de la revisión y de la comprobación de vigencia del catálogo.

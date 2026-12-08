@@ -729,9 +729,11 @@ internos para la CLI y el futuro MCP de desarrollo.
 
 ### MCP de desarrollo
 
-Para v0.11.0 está previsto que `netman mcp` por stdio ofrezca estas
-operaciones dentro del módulo seleccionado. La salida estándar se
-reservará para el protocolo.
+`netman mcp dev [-C dir]` sirve estas herramientas por stdio con el SDK
+MCP. Resuelve el directorio hasta la raíz de su módulo. La salida estándar
+transporta el protocolo y stderr recibe los diagnósticos de arranque y
+los mensajes del generador. La carga usa las dependencias disponibles
+localmente, con `go.work` desactivado.
 
 | Herramienta | Operación |
 |---|---|
@@ -742,13 +744,30 @@ reservará para el protocolo.
 | `check` | Ejecutar la comprobación del generador y entregar diagnósticos y deriva |
 | `explain` | Consultar un código NT y la forma de corregirlo |
 
-Reusar la validación y planificación de `netman new`
-(`cmd/netman/new.go:21`, `internal/project/new.go:88`,
-`internal/project/new.go:102`) y los diagnósticos de `gen.Run`
-(`gen/gen.go:95`, `cmd/netman/main.go:172`). Limitar toda
-operación al módulo seleccionado, incluidos destinos resueltos con
-symlinks. La escritura usa el plan y las protecciones de `new`,
-con revalidación ante cambios concurrentes.
+El servidor carga el catálogo interno al arrancar y lo recalcula cuando
+cambian los archivos Go del módulo o la configuración que afecta al análisis.
+Compara los metadatos y comprueba el contenido de los archivos recientes
+para cubrir la resolución de las marcas de tiempo. Después de un fallo
+conserva el diagnóstico hasta detectar otro cambio. Las relaciones
+`uses` y `usedBy` conservan la evidencia y ubicación del catálogo.
+`route` combina esa pieza con los datos de `-inspect`. `check` conserva el
+resultado de `-check` con diagnósticos y archivos en deriva. `explain`
+comparte el registro NT con la CLI y funciona aunque el análisis falle.
+
+`new` reutiliza el plan de la CLI. Aplicar exige una `revision` ligada
+a los argumentos y los archivos del módulo, autenticada con una clave
+aleatoria del proceso del servidor. El servidor revalida la
+revisión antes de escribir y comprueba los cambios concurrentes antes de
+aplicar los generados. Las escrituras usan una raíz de archivos abierta
+sobre el módulo. En caso de fallo, el servidor revierte sus cambios
+intactos y devuelve el estado de las rutas pendientes. Go puede leer
+dependencias externas al módulo sin incluirlas en la revisión.
+
+La búsqueda devuelve hasta 100 piezas por llamada. `find` y `feature`
+paginan las piezas y sus relaciones con `cursor`. Cada cursor identifica
+la versión del catálogo y la pieza por su ID. Si cambia el catálogo,
+el cliente empieza de nuevo. El presupuesto de 128 KiB incluye el
+resultado estructurado y su representación en texto.
 
 ## 8. Plan de implementación y publicaciones
 
@@ -764,7 +783,7 @@ severidad acordado siguen en v0.7.0 según
 | 2. MCP embebido | v0.8.0 | Opt-in, manifiesto, extensión, ejemplos y guía. Con cliente del SDK, dos actores ven conjuntos distintos y paginación coherente. Probar llamada directa a herramienta oculta, revocación entre listado y llamada, acceso a otro tenant y denegación de recursos, prompts y compuestas. Las denegaciones no llegan al caso de uso. Verificar reenvío de `Authorization`, guards, middlewares, Problem y `Retry-After`, límites y esquemas con 204, arrays y JSON incompatible. Probar un error con datos de recuperación usando un cliente que conozca el esquema de éxito. Comprobar límite HTTP, origen, versión, cancelación y separación de los dos recorridos. Probar argumentos ausentes y ceros explícitos, diagnóstico de cookies, regeneración, retirada de generados, rechazo de JSON ajeno, `-check`, aplicación sin MCP y preservación de la extensión |
 | 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y una prueba de integración en loopback. La importación OpenAPI con opt-in y política vigente se incorpora en v0.10.0 |
 | 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings hasta la fuente y proyectos sin capas. Verificar inversas, deriva, renombre del módulo, enlaces simbólicos, `go.work`, colisiones de IDs, filtrado de tests y generados, `examples/orders` y una app de `init` + `new` |
-| 5. MCP de desarrollo | v0.11.0 | Cliente sobre stdio, búsqueda local, consultas y comandos reutilizados. Probar salida estándar limpia, borrador de `new` sin escrituras, escritura explícita, colisiones y confinamiento al módulo |
+| 5. MCP de desarrollo | v0.11.0 | Cliente del SDK contra el binario por stdio. Comprueba las seis herramientas, el orden y límite de `find`, los tres selectores de `route`, la deriva, el módulo con errores, el plan sin escrituras, la aplicación explícita, las colisiones, los cambios concurrentes y el confinamiento |
 
 ## 9. Cambios respecto de la propuesta
 
@@ -801,7 +820,7 @@ herramientas de desarrollo y los cinco tramos.
 4. **Límites iniciales.** Recomiendo medir los valores propuestos con
    resultados grandes y llamadas concurrentes antes de declararlos
    valores públicos por defecto.
-5. **Relaciones y escritura desde desarrollo.** Recomiendo publicar
-   primero las relaciones comprobables, con evidencia de su origen, y
-   mantener `new` en simulación por defecto. Evaluar índices externos
-   cuando la búsqueda textual quede corta en un proyecto real.
+5. **Relaciones y escritura desde desarrollo.** Resuelto en §7. El MCP
+   conserva las relaciones comprobables y su evidencia. `new` comienza
+   en simulación y exige `apply: true` para escribir. La búsqueda textual
+   usa el catálogo en memoria.

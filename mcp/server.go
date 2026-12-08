@@ -11,12 +11,12 @@ import (
 	"net/textproto"
 	"net/url"
 	"path"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/gucodero/netman"
+	"github.com/gucodero/netman/internal/buildversion"
 	"github.com/gucodero/netman/internal/dispatch"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -134,8 +134,7 @@ func (c *Config) build(api http.Handler) (*server, error) {
 	if cfg.Challenge == "" {
 		cfg.Challenge = "Bearer"
 	}
-	info, _ := debug.ReadBuildInfo()
-	impl := &sdk.Implementation{Name: "netman-mcp", Version: netmanVersion(info)}
+	impl := &sdk.Implementation{Name: "netman-mcp", Version: buildversion.Netman()}
 	// The SDK adds server info and the result type after receiving middleware.
 	// Reserve room for both fields on the new protocol, including a separator.
 	fields, _ := json.Marshal(map[string]any{
@@ -197,28 +196,6 @@ func (c *Config) build(api http.Handler) (*server, error) {
 	}
 	s.protocol.AddReceivingMiddleware(s.receive)
 	return s, nil
-}
-
-// netmanVersion reports the version linked into the application.
-func netmanVersion(info *debug.BuildInfo) string {
-	const module = "github.com/gucodero/netman"
-	if info != nil {
-		if info.Main.Path == module && info.Main.Version != "" {
-			return info.Main.Version
-		}
-		for _, dep := range info.Deps {
-			if dep.Path == module {
-				if dep.Replace != nil {
-					dep = dep.Replace
-				}
-				if dep.Version != "" {
-					return dep.Version
-				}
-				break
-			}
-		}
-	}
-	return "(devel)"
 }
 
 // minOutputBytes is the lower bound for the limit, even in a development build.
