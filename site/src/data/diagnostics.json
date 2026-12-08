@@ -277,7 +277,7 @@
 		{
 			"code": "NT512",
 			"severity": "error",
-			"title": "La operación MCP depende de una petición HTTP",
+			"title": "Dependencia de una operación MCP no disponible en el proceso",
 			"group": "MCP"
 		},
 		{

@@ -193,7 +193,8 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 				return nil, unavailable()
 			}
 			catalog := s.tools
-			if s.gateway || len(s.remotes) != 0 {
+			localStandalone := s.cfg.standaloneLocal && s.tools[req.Params.Name].info != nil
+			if !localStandalone && (s.gateway || len(s.remotes) != 0) {
 				catalog = s.remoteCall(ctx, req.Params.Arguments, req.Params.Name)
 			}
 			item, ok := catalog[req.Params.Name]
@@ -205,6 +206,7 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 			op := item.op
 			op.Action, op.Arguments = "call", req.Params.Arguments
 			if !ok || !s.allowed(ctx, op, item.authorize) ||
+				(localStandalone && s.hasRemoteCollision(ctx, op.Name)) ||
 				(s.gateway && item.remote != nil && !s.confirmGatewayCall(ctx, item, op.Arguments)) {
 				if ctx.Err() != nil {
 					return operationTimeout(method)

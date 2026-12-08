@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"go/token"
 	"go/types"
 	"net/http"
 	"net/textproto"
@@ -136,10 +137,18 @@ func (a *analyzer) mcpHook() *ServerConfig {
 	if a.api.MCP == "" {
 		return nil
 	}
+	params, at := a.mcpHookSignature()
+	if params == nil {
+		return nil
+	}
+	return a.startupParams(&ServerConfig{Pos: at, Err: true}, MCPHookName, diag.BadMCPHook, params, 1)
+}
+
+func (a *analyzer) mcpHookSignature() (*types.Tuple, token.Position) {
 	obj := a.out.Types.Scope().Lookup(MCPHookName)
 	if obj == nil {
 		a.diags.Report(diag.BadMCPHook, a.mcpPos, "an mcp mount requires NetmanMCP to configure authentication and authorization")
-		return nil
+		return nil, a.mcpPos
 	}
 	at := a.fset.Position(obj.Pos())
 	fn, ok := obj.(*types.Func)
@@ -148,10 +157,10 @@ func (a *analyzer) mcpHook() *ServerConfig {
 		if sig.TypeParams().Len() == 0 && !sig.Variadic() && sig.Params().Len() > 0 &&
 			sig.Results().Len() == 1 && isError(sig.Results().At(0).Type()) {
 			if ptr, ok := types.Unalias(sig.Params().At(0).Type()).(*types.Pointer); ok && isNamed(ptr.Elem(), runtimePath+"/mcp", "Config") {
-				return a.startupParams(&ServerConfig{Pos: at, Err: true}, fn.Name(), diag.BadMCPHook, sig.Params(), 1)
+				return sig.Params(), at
 			}
 		}
 	}
 	a.diags.Report(diag.BadMCPHook, at, "declare func NetmanMCP(m *mcp.Config, modules...) error with singleton dependencies")
-	return nil
+	return nil, at
 }

@@ -145,6 +145,7 @@ type Config struct {
 	Limits           Limits
 	MapProblem       ProblemMapper
 	Telemetry        func(Event)
+	standaloneLocal  bool
 	gateway          []GatewayService
 	routes           []Route
 	tools            []Tool

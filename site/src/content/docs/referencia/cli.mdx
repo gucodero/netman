@@ -25,6 +25,8 @@ netman [generate] [flags] [packages]
 netman init [-dir d] [module path]
 netman new <feature|usecase|repository|controller> [flags] ...
 netman catalog [-md] [-check] [-out file] [-tags t] [packages]
+netman mcp init [-local] [-manifest file] ./cmd/mcp
+netman mcp generate [-local] [-check] [directory]
 netman mcp dev [-C dir]
 netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 ```
@@ -35,6 +37,7 @@ netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 | [`netman init`](#netman-init) | escribe una aplicación nueva | `./...` |
 | [`netman new`](#netman-new) | crea una feature o una pieza de una feature | `./...` para las piezas |
 | [`netman catalog`](#netman-catalog) | escribe o comprueba el catálogo de la aplicación | `./...` |
+| [`netman mcp init`, `netman mcp generate`](/netman/mcp/binario-aparte/) | fija rutas HTTP y, con `-local`, genera los adaptadores y el grafo del binario aparte | directorio del comando |
 | [`netman mcp dev`](/netman/mcp/desarrollo/) | sirve herramientas de desarrollo por stdio | `./...` del módulo seleccionado |
 | [`netman dev`](/netman/referencia/dev/) | sirve la aplicación y la reinicia con cada cambio | `./...` |
 

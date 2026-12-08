@@ -27,7 +27,7 @@ const (
 var mainSource string
 
 // Init creates a new command in the module and pins a local manifest copy.
-func Init(cwd, target, manifest string) error {
+func Init(cwd, target, manifest string, local bool) error {
 	dir, err := commandDir(cwd, target, true)
 	if err != nil {
 		return err
@@ -42,6 +42,9 @@ func Init(cwd, target, manifest string) error {
 	generated, err := render(data)
 	if err != nil {
 		return err
+	}
+	if local {
+		return initLocal(dir, data, generated)
 	}
 	return scaffold(dir, []scaffoldFile{
 		{"main.go", []byte(mainSource)},
@@ -104,7 +107,7 @@ func scaffold(dir string, files []scaffoldFile) error {
 }
 
 // Generate uses only the pinned input. Check compares without writing.
-func Generate(cwd, target string, check bool) error {
+func Generate(cwd, target string, check, local bool) error {
 	dir, err := commandDir(cwd, target, false)
 	if err != nil {
 		return err
@@ -116,6 +119,9 @@ func Generate(cwd, target string, check bool) error {
 	src, err := render(data)
 	if err != nil {
 		return err
+	}
+	if local {
+		return generateLocal(dir, src, check)
 	}
 	return writeGenerated(dir, outputFile, "netman mcp generate", src, check)
 }

@@ -20,7 +20,17 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
   instala `netman init` para `internal/*/api`. `-inspect`, el
   catálogo y el MCP de desarrollo muestran las operaciones declaradas.
 
+- `netman mcp init -local` y `mcp generate -local` sirven las operaciones
+  de structs MCP en un binario aparte con su propio grafo y autorización.
+  Las rutas fijadas conservan el despacho HTTP y la política vigente.
+
 ### Arreglado
+
+- El binario MCP mixto despacha sus tools locales sin consultar la API
+  ni delegar credenciales. Conserva las colisiones por renombre confirmadas
+  por actor y tenant hasta la siguiente consulta exitosa o un reinicio.
+- La generación MCP local conserva los diagnósticos de Newman y añade
+  por separado el contexto de dependencias y receptores del binario.
 
 - `netman new mcp` añade una regla exacta para un receptor sin cobertura
   cuando una regla ya cubre otro struct MCP del módulo. Así evita
