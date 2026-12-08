@@ -56,12 +56,30 @@ type scaffoldFile struct {
 }
 
 func scaffold(dir string, files []scaffoldFile) error {
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		return err
+	err := os.Mkdir(dir, 0o755)
+	madeDir := err == nil
+	if !madeDir {
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s must be a directory", dir)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		if len(entries) != 0 {
+			return fmt.Errorf("%s must be empty", dir)
+		}
 	}
 	success := false
 	defer func() {
-		if !success {
+		if madeDir && !success {
 			_ = os.Remove(dir)
 		}
 	}()
@@ -188,7 +206,7 @@ type descriptor struct {
 	Status                    int
 	Bindings                  bindings
 	InputSchema, OutputSchema json.RawMessage
-	Annotations               map[string]bool
+	Annotations               json.RawMessage
 }
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
@@ -228,11 +246,12 @@ func parseManifest(data []byte) ([]descriptor, error) {
 			return nil, fmt.Errorf("invalid or duplicate mcp manifest route %q", r.ID)
 		}
 		ids[r.ID], names[r.Tool.Name] = true, true
+		annotations, _ := json.Marshal(r.Tool.Annotations)
 		routes = append(routes, descriptor{
 			RouteID: r.ID, Name: r.Tool.Name, Description: r.Tool.Description,
 			Method: r.Method, Pattern: r.Path, Status: r.Status, Bindings: r.Bindings,
 			InputSchema: r.Tool.InputSchema, OutputSchema: r.Tool.OutputSchema,
-			Annotations: r.Tool.Annotations,
+			Annotations: annotations,
 		})
 	}
 	return routes, nil

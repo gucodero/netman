@@ -16,10 +16,14 @@ import (
 
 //go:generate go run github.com/gucodero/netman/cmd/netman mcp gateway generate
 
+// Require a main.go that wires OpenAPI hooks when importing an OpenAPI contract.
+const gatewayOpenAPISupport = true
+
 func NetmanMCP(c *mcp.Config, services []mcp.GatewayService) error {
 	// Set Authenticate or OAuth and Authorize for the gateway. Set
 	// Delegate on each service's Remote configuration when using OAuth.
 	// With Authenticate, you can also use AcceptAudience.
+	// Set Policy on every service imported from OpenAPI.
 	return errors.New("configure gateway authentication and service delegation")
 }
 
@@ -47,9 +51,13 @@ func run() error {
 			}
 			base = value
 		}
+		remote := mcp.RemoteConfig{APIBaseURL: base}
+		if !item.OpenAPI {
+			remote.PolicyURL = strings.TrimSuffix(base, "/") + "/mcp"
+		}
 		services = append(services, mcp.GatewayService{
 			Name: item.Name, Prefix: item.Prefix, Routes: item.Routes,
-			Remote: mcp.RemoteConfig{APIBaseURL: base, PolicyURL: strings.TrimSuffix(base, "/") + "/mcp"},
+			Remote: remote, OpenAPI: item.OpenAPI,
 		})
 	}
 	if err := NetmanMCP(cfg, services); err != nil {
