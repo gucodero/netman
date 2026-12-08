@@ -146,6 +146,11 @@ func (s *server) serviceTools(ctx context.Context, remote *remoteService, action
 		maps.Copy(catalog, s.tools)
 	}
 	if !ok {
+		if s.cfg.standaloneLocal {
+			for name := range s.knownRemoteCollisions(ctx) {
+				delete(catalog, name)
+			}
+		}
 		return catalog
 	}
 	names := make(map[string]int)
@@ -175,12 +180,38 @@ func (s *server) serviceTools(ctx context.Context, remote *remoteService, action
 		item.info, item.op.Name, item.routeName = &info, public, d.Name
 		catalog[public] = item
 	}
+	if s.cfg.standaloneLocal {
+		// Only successful policy queries replace the last confirmed collisions.
+		collisions := make(map[string]struct{})
+		for name := range s.tools {
+			if names[name] != 0 {
+				collisions[name] = struct{}{}
+			}
+		}
+		principal := requestIdentity(ctx).principal
+		if len(collisions) == 0 {
+			s.remoteCollisions.Delete(principal)
+		} else {
+			s.remoteCollisions.Store(principal, collisions)
+		}
+	}
 	for name, count := range names {
 		if count > 1 || (!s.gateway && s.tools[name].info != nil) {
 			delete(catalog, name)
 		}
 	}
 	return catalog
+}
+
+func (s *server) knownRemoteCollisions(ctx context.Context) map[string]struct{} {
+	cached, _ := s.remoteCollisions.Load(requestIdentity(ctx).principal)
+	collisions, _ := cached.(map[string]struct{})
+	return collisions
+}
+
+func (s *server) hasRemoteCollision(ctx context.Context, name string) bool {
+	_, found := s.knownRemoteCollisions(ctx)[name]
+	return found
 }
 
 func (s *server) remoteTools(ctx context.Context) map[string]registeredTool {

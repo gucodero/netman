@@ -100,6 +100,9 @@ ejecuta `go run ./examples/orders` y conecta por Streamable HTTP a
 `orders://shop/status` y `orders://shop/stock/A42`. Comprueba que
 solo el comprador puede invocar `orders_create`.
 
+Para servir esos receptores en otro proceso del mismo módulo, sigue el
+[paso de activación de structs en un binario aparte](/netman/mcp/binario-aparte/#2-activa-los-structs-locales-si-los-necesitas).
+
 ## Registro en Go
 
 Para esquemas escritos a mano o handlers dinámicos, registra las

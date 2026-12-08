@@ -11,6 +11,16 @@ import (
 	"github.com/gucodero/netman/internal/openapi"
 )
 
+const (
+	MCPLocalFilename = "mcp_local_gen.go"
+	MCPScopeFilename = "mcp_scope_gen.go"
+)
+
+// MCPScope defines the only input supplied to a standalone operation's scope.
+func MCPScope() []byte {
+	return []byte(analysis.Header + "\n\npackage main\n\nimport \"context\"\n\nfunc NewmanScope(ctx context.Context) {}\n")
+}
+
 // MCP emits the descriptors and startup composition for a mounted server.
 func MCP(prog *analysis.Program, routes []openapi.MCPRoute, contracts []openapi.MCPContract) ([]byte, error) {
 	var src bytes.Buffer
@@ -52,13 +62,8 @@ func MCP(prog *analysis.Program, routes []openapi.MCPRoute, contracts []openapi.
 	if len(contracts) != 0 {
 		g.printf("if err := netmanRegisterMCPStructs(cfg); err != nil { return nil, err }\n")
 	}
-	args := []string{"cfg"}
-	for i, param := range prog.MCPHook.Params {
-		name := fmt.Sprintf("p%d", i)
-		g.printf("%s, err := newmanInstance.%s()\nif err != nil { return nil, err }\n", name, param.Method)
-		args = append(args, name)
-	}
-	g.printf("if err := NetmanMCP(%s); err != nil { return nil, err }\nreturn cfg.ComposeWithRoutes(api", strings.Join(args, ", "))
+	g.mcpHook(prog.MCPHook, "return nil, err")
+	g.printf("return cfg.ComposeWithRoutes(api")
 	for _, route := range prog.Routes {
 		g.printf(", %q", route.Pattern)
 	}
@@ -67,11 +72,7 @@ func MCP(prog *analysis.Program, routes []openapi.MCPRoute, contracts []openapi.
 	}
 	g.buf.WriteString(")\n}\n")
 	if len(contracts) != 0 {
-		g.printf("func netmanRegisterMCPStructs(cfg *%s.Config) error {\n", runtime)
-		for i, op := range prog.MCPOperations {
-			g.mcpStruct(runtime, op, contracts[i])
-		}
-		g.printf("return nil\n}\n")
+		g.mcpRegistration(runtime, contracts, "ctx, nil")
 	}
 	src.WriteByte('\n')
 	g.writeImports(&src)
@@ -79,7 +80,54 @@ func MCP(prog *analysis.Program, routes []openapi.MCPRoute, contracts []openapi.
 	return format.Source(src.Bytes())
 }
 
-func (g *generator) mcpStruct(runtime string, op *analysis.MCPOperation, c openapi.MCPContract) {
+func (g *generator) mcpHook(hook *analysis.ServerConfig, onError string) {
+	args := []string{"cfg"}
+	for i, param := range hook.Params {
+		name := fmt.Sprintf("p%d", i)
+		g.printf("%s, err := newmanInstance.%s()\nif err != nil { %s }\n", name, param.Method, onError)
+		args = append(args, name)
+	}
+	g.printf("if err := NetmanMCP(%s); err != nil { %s }\n", strings.Join(args, ", "), onError)
+}
+
+func (g *generator) mcpRegistration(runtime string, contracts []openapi.MCPContract, scope string) {
+	g.printf("func netmanRegisterMCPStructs(cfg *%s.Config) error {\n", runtime)
+	for i, op := range g.prog.MCPOperations {
+		g.mcpStruct(runtime, op, contracts[i], scope)
+	}
+	g.printf("return nil\n}\n")
+}
+
+// LocalMCP emits the standalone lifecycle and the shared operation adapters.
+func LocalMCP(prog *analysis.Program, contracts []openapi.MCPContract) ([]byte, error) {
+	var src bytes.Buffer
+	fmt.Fprintf(&src, "%s\n\npackage %s\n", analysis.Header, prog.Out.Name())
+	g := newGenerator(prog, []string{"panicValue", "values", "value", "ok", "serve", "routes", "cfg", "err", "ctx", "in", "encode", "s", "receiver", "out"})
+	http := g.pkg("net/http", "netmanHTTP")
+	errs := g.pkg("errors", "netmanErrors")
+	runtime := g.pkg("github.com/gucodero/netman/mcp", "netmanMCPRuntime")
+	g.printf(`func servePinnedMCP(serve func(%s.Handler) error) (err error) {
+	routes, err := pinnedRoutes()
+	if err != nil { return err }
+	if err := newmanStart(); err != nil { return err }
+	defer func() { err = %s.Join(err, newmanClose()) }()
+	cfg := %s.NewConfig("/mcp", routes...)
+	if err := netmanRegisterMCPStructs(cfg); err != nil { return err }
+	`, http, errs, runtime)
+	g.mcpHook(prog.MCPHook, "return err")
+	g.printf(`handler, err := cfg.ComposeStandalone()
+	if err != nil { return err }
+	return serve(handler)
+	}
+	`)
+	g.mcpRegistration(runtime, contracts, "ctx")
+	src.WriteByte('\n')
+	g.writeImports(&src)
+	src.Write(g.buf.Bytes())
+	return format.Source(src.Bytes())
+}
+
+func (g *generator) mcpStruct(runtime string, op *analysis.MCPOperation, c openapi.MCPContract, scope string) {
 	ctx := g.pkg("context", "netmanContext")
 	fmtPkg := g.pkg("fmt", "netmanFmt")
 	inType := "struct{}"
@@ -121,7 +169,7 @@ func (g *generator) mcpStruct(runtime string, op *analysis.MCPOperation, c opena
 		g.buf.WriteString("nil, ")
 	}
 	g.printf(`func(ctx %s.Context, in %s, encode func(any) error) (err error) {
-	s := newmanBeginScope(ctx, nil)
+	s := newmanBeginScope(%s)
 	defer func() {
  if panicValue := recover(); panicValue != nil {
  err = s.End(%s.Errorf("mcp operation panicked: %%v", panicValue))
@@ -133,7 +181,7 @@ func (g *generator) mcpStruct(runtime string, op *analysis.MCPOperation, c opena
 	receiver, err := %s
 	if err != nil { return err }
 	if err = ctx.Err(); err != nil { return err }
-	`, ctx, inType, fmtPkg, access(op.Access))
+	`, ctx, inType, scope, fmtPkg, access(op.Access))
 	args := "ctx"
 	if op.In != nil {
 		args += ", in"

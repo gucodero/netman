@@ -11,8 +11,8 @@ import (
 	"github.com/gucodero/netman/internal/mcpdev"
 )
 
-const mcpUsage = `usage: netman mcp init [-manifest file] ./cmd/mcp
-       netman mcp generate [-check] [directory]
+const mcpUsage = `usage: netman mcp init [-local] [-manifest file] ./cmd/mcp
+       netman mcp generate [-local] [-check] [directory]
        netman mcp dev [-C dir]
        netman mcp gateway init <directory>
        netman mcp gateway generate [-check] [directory]
@@ -59,6 +59,7 @@ func runMCP(cwd string, args []string, stdout, stderr io.Writer) int {
 		defer stop()
 		err = mcpdev.Serve(ctx, *dir, os.Stdin, stdout, stderr)
 	case "init":
+		local := fs.Bool("local", false, "include local MCP structs")
 		manifest := fs.String("manifest", "cmd/server/mcp.json", "local mcp.json to pin")
 		if status, done := parse(fs, args[1:]); done {
 			return status
@@ -67,8 +68,9 @@ func runMCP(cwd string, args []string, stdout, stderr io.Writer) int {
 			fs.Usage()
 			return 2
 		}
-		err = mcpbin.Init(cwd, fs.Arg(0), *manifest)
+		err = mcpbin.Init(cwd, fs.Arg(0), *manifest, *local)
 	case "generate":
+		local := fs.Bool("local", false, "include local MCP structs")
 		check := fs.Bool("check", false, "check the generated file without writing")
 		if status, done := parse(fs, args[1:]); done {
 			return status
@@ -81,7 +83,7 @@ func runMCP(cwd string, args []string, stdout, stderr io.Writer) int {
 		if fs.NArg() == 1 {
 			dir = fs.Arg(0)
 		}
-		err = mcpbin.Generate(cwd, dir, *check)
+		err = mcpbin.Generate(cwd, dir, *check, *local)
 	default:
 		fs.Usage()
 		return 2

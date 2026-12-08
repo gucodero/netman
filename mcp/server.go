@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gucodero/netman"
@@ -25,22 +26,23 @@ import (
 )
 
 type server struct {
-	cfg             Config
-	oauth           *oauthMount
-	api             http.Handler
-	remotes         []*remoteService
-	gateway         bool
-	routesByID      map[string]Route
-	protocol        *sdk.Server
-	slots           chan struct{}
-	cursorKey       []byte
-	wireOverhead    int
-	tools           map[string]registeredTool
-	prompts         map[string]*sdk.Prompt
-	resources       map[string]*sdk.Resource
-	templates       map[string]registeredTemplate
-	structPrompts   map[string]structOperation
-	structResources map[string]structOperation
+	cfg              Config
+	oauth            *oauthMount
+	api              http.Handler
+	remotes          []*remoteService
+	remoteCollisions sync.Map // Principal to immutable set of colliding tool names
+	gateway          bool
+	routesByID       map[string]Route
+	protocol         *sdk.Server
+	slots            chan struct{}
+	cursorKey        []byte
+	wireOverhead     int
+	tools            map[string]registeredTool
+	prompts          map[string]*sdk.Prompt
+	resources        map[string]*sdk.Resource
+	templates        map[string]registeredTemplate
+	structPrompts    map[string]structOperation
+	structResources  map[string]structOperation
 }
 
 type registeredTool struct {
@@ -84,6 +86,19 @@ func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 // passes nil for api.
 func (c *Config) Compose(api http.Handler) (http.Handler, error) {
 	return c.ComposeWithRoutes(api)
+}
+
+// ComposeStandalone starts a server with local authentication and authorization.
+func (c *Config) ComposeStandalone() (http.Handler, error) {
+	if c.Authenticate == nil || c.Authorize == nil {
+		return nil, errors.New("netman/mcp: standalone local authenticate and authorize policies are required")
+	}
+	if len(c.routes) != 0 && c.Remote == nil {
+		return nil, errors.New("netman/mcp: pinned routes require remote configuration")
+	}
+	cfg := *c
+	cfg.standaloneLocal = true
+	return cfg.Compose(nil)
 }
 
 // ComposeWithRoutes also checks the API's HTTP path patterns against the

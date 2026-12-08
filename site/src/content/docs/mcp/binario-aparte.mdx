@@ -5,27 +5,62 @@ description: Sirve herramientas MCP en un proceso separado de la API.
 
 ## 1. Fija el contrato de la API
 
-Genera la API con el [montaje MCP embebido](/netman/mcp/exponer-rutas/). Desde la raíz del
-módulo, ejecuta estos comandos una vez que exista `cmd/server/mcp.json`.
+Si vas a servir rutas HTTP, genera el [montaje MCP embebido](/netman/mcp/exponer-rutas/)
+para obtener `cmd/server/mcp.json`. Desde la raíz del módulo, elige un comando
+según lo que vaya a servir el binario.
 
-```sh
-netman mcp init ./cmd/mcp
-go mod tidy
-```
+| Operaciones del binario | Comando |
+| --- | --- |
+| Rutas HTTP | `netman mcp init ./cmd/mcp` |
+| Structs MCP, con o sin rutas HTTP | `netman mcp init -local ./cmd/mcp` |
 
-El directorio de destino puede ser nuevo o estar vacío. El comando copia
-el contrato a `cmd/mcp/mcp.pinned.json` y genera el cliente HTTP.
-Usa `-manifest ruta/mcp.json` si el manifiesto se generó en otro paquete.
-Para actualizar el contrato, revisa y reemplaza esa copia, ejecuta
-`netman mcp generate ./cmd/mcp` y sube ambos archivos. En CI, compruébalos
-con `netman mcp generate -check ./cmd/mcp`, que funciona con la copia local.
+Ejecuta luego `go mod tidy`. El destino puede ser nuevo o estar vacío.
+El comando copia el contrato a `cmd/mcp/mcp.pinned.json` y genera el cliente
+HTTP. Usa `-manifest ruta/mcp.json` para fijar otro archivo, por ejemplo un
+manifiesto v1 con `routes: []` si solo vas a servir operaciones propias.
 
-## 2. Configura los destinos y la política
+Para actualizar el contrato, revisa y reemplaza la copia fijada. Usa el
+comando de regeneración y el de CI correspondientes al modo que elegiste.
 
-Completa `NetmanMCP` en `cmd/mcp/main.go`. El archivo inicial pide
+| Modo | Regenerar | Comprobar en CI |
+| --- | --- | --- |
+| Rutas HTTP | `netman mcp generate ./cmd/mcp` | `netman mcp generate -check ./cmd/mcp` |
+| Con structs MCP | `netman mcp generate -local ./cmd/mcp` | `netman mcp generate -local -check ./cmd/mcp` |
+
+## 2. Activa los structs locales si los necesitas
+
+Declara los [structs MCP](/netman/mcp/extensiones/) en `internal/<feature>/api`.
+Netman genera sus adaptadores y un grafo de Newman para este comando.
+
+Para activar operaciones locales en un **binario existente**, añade `-local`
+a su directiva `//go:generate` y ejecuta `go generate ./cmd/mcp`. Si
+personalizaste el arranque, llama a `servePinnedMCP` con la función que sirve
+el handler HTTP.
+
+Configura `Authenticate` y `Authorize` en el hook local. La plantilla
+deniega todas las operaciones y devuelve un error de arranque hasta
+que completes la configuración. El hook admite singletons de Newman.
+Declara los constructores que necesita B en paquetes importables del
+módulo, por ejemplo `internal/platform`. Cada llamada local abre su propio
+scope con el contexto de la operación.
+
+Si la copia fijada contiene `routes: []`, deja `RemoteConfig` sin
+configurar. Si incluye rutas, sigue el paso siguiente para activarlas.
+Cada llamada local pasa primero por `Authorize` y se resuelve dentro de B.
+Si una consulta de política para un listado o una ruta confirma un nombre
+remoto que colisiona con un tool local, B retira ambos para ese actor y tenant.
+La última confirmación se conserva en memoria hasta que otra consulta exitosa
+la reemplace o B se reinicie. Durante una caída de la API, los tools locales
+autorizados que sigan libres de colisiones permanecen disponibles.
+
+## 3. Configura los destinos y la política
+
+Si fijas rutas, configura `RemoteConfig` en `NetmanMCP` de `cmd/mcp/main.go`.
+La plantilla para rutas HTTP usa
 `NETMAN_API_URL` para la base de la API y `NETMAN_POLICY_URL` para la URL
 exacta del montaje MCP de la API, por ejemplo `https://api.example.com/mcp`.
-Configura `Authenticate` u `OAuth` y `Authorize` para el nuevo servidor.
+Para el cliente de rutas HTTP, configura `Authenticate` u `OAuth` y `Authorize`.
+Con `-local`, también se exige `Authenticate` si usas `OAuth`.
 Las dos URLs deben compartir origen (esquema, host y puerto).
 Se exige HTTPS salvo en loopback (`localhost`, `127.0.0.0/8` y `::1`).
 
@@ -42,9 +77,9 @@ Se exige HTTPS salvo en loopback (`localhost`, `127.0.0.0/8` y `::1`).
   comprobar que el ID sigue expuesto y corresponde al patrón seleccionado.
   Los guards siguen tomando la decisión final de acceso.
 
-## 3. Arranca ambos servidores
+## 4. Arranca el binario MCP
 
-Arranca la API y luego ejecuta `go run ./cmd/mcp`. Por defecto el nuevo
+Si hay rutas fijadas, arranca también la API. Inicia el binario MCP con `go run ./cmd/mcp`. Por defecto el nuevo
 servidor escucha en `127.0.0.1:8081` y monta el transporte en `/mcp`.
 Al recibir SIGINT o SIGTERM, deja de aceptar peticiones y da hasta 10 segundos
 a las peticiones en curso con la configuración inicial.

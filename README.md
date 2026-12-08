@@ -421,6 +421,20 @@ revisado y ejecuta `netman mcp generate ./cmd/mcp`. En CI usa
 sin acceder al servicio. La guía [MCP](https://gucodero.github.io/netman/mcp/binario-aparte/)
 detalla la configuración.
 
+Para servir también los structs de `internal/*/api` en el segundo binario,
+usa `netman mcp init -local ./cmd/mcp`. En un binario existente añade
+`-local` a su directiva `//go:generate` y regenera. Configura
+`Authenticate` y `Authorize` en el hook local `NetmanMCP`. Sus parámetros
+adicionales son módulos singleton de Newman. B autoriza y despacha las
+operaciones locales sin consultar la API ni delegarle credenciales. Si un
+listado o una llamada a una ruta confirma un renombre que colisiona con un
+tool local, B retira ambos para ese actor y tenant. La colisión se conserva
+en memoria hasta otra consulta exitosa o un reinicio. Los tools locales
+libres de colisiones siguen disponibles cuando falla la API. Una copia con
+`routes: []` permite arrancar sin `RemoteConfig`. Usa
+`netman mcp generate -local -check ./cmd/mcp` para comprobar también los
+adaptadores y el grafo de B.
+
 ### MCP como gateway
 
 `netman mcp gateway init ./mcp-gateway` crea un módulo para publicar
@@ -865,8 +879,9 @@ netman [generate] [flags] [packages]
               muestra qué significa un código de netman y termina
 ```
 
-`netman mcp init [-manifest file] ./cmd/mcp` crea el segundo binario y
-`netman mcp generate [-check] [directory]` genera o comprueba su cliente HTTP.
+`netman mcp init [-local] [-manifest file] ./cmd/mcp` crea el segundo binario y
+`netman mcp generate [-local] [-check] [directory]` genera o comprueba su cliente HTTP.
+Con `-local` genera también los adaptadores, el scope y el grafo de Newman.
 `netman mcp gateway init <directory>` crea el módulo del gateway y
 `netman mcp gateway generate [-check] [directory]` compila los contratos
 de `gateway.yaml` o comprueba la salida. Ambos comandos `mcp … init`
@@ -1158,7 +1173,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT509 | Firma o DTO de MCP inválido | error |
 | NT510 | URI de recurso MCP inválida o solapada | error |
 | NT511 | Falta el montaje de MCP | error |
-| NT512 | La operación MCP depende de una petición HTTP | error |
+| NT512 | Dependencia de una operación MCP no disponible en el proceso | error |
 | NT513 | Falta la regla de Newman para el receptor MCP | error |
 | NT901 | Error interno de netman | error |
 <!-- diagnostics:end -->

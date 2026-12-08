@@ -784,7 +784,7 @@ severidad acordado siguen en v0.7.0 según
 | 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y una prueba de integración en loopback. La importación OpenAPI con opt-in y política vigente se incorpora en v0.10.0 |
 | 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings hasta la fuente y proyectos sin capas. Verificar inversas, deriva, renombre del módulo, enlaces simbólicos, `go.work`, colisiones de IDs, filtrado de tests y generados, `examples/orders` y una app de `init` + `new` |
 | 5. MCP de desarrollo | v0.11.0 | Cliente del SDK contra el binario por stdio. Comprueba las seis herramientas, el orden y límite de `find`, los tres selectores de `route`, la deriva, el módulo con errores, el plan sin escrituras, la aplicación explícita, las colisiones, los cambios concurrentes y el confinamiento |
-| 6. Structs MCP | v0.12.0 | Operaciones declaradas sin ruta HTTP en A y B, scaffolding y catálogo. Cumplir las pruebas de §11, incluida la exclusión en C |
+| 6. Structs MCP | v0.12.0 | Operaciones declaradas sin ruta HTTP en A y B (implementadas), scaffolding y catálogo. Cumplir las pruebas de §11, incluida la exclusión en C |
 
 
 ## 9. Cambios respecto de la propuesta
@@ -980,7 +980,14 @@ Si el solapamiento con una plantilla avanzada del hook no se puede
 decidir al arrancar, rechazar lecturas con varias coincidencias
 cuando intervenga una declaración de struct. En B, un renombre
 confirmado por la política vigente que colisione con un tool local
-retira ambos candidatos de listado y despacho mientras dure el conflicto.
+retira ambos candidatos de listado y despacho para ese actor y tenant.
+B guarda en memoria las colisiones de la última consulta exitosa de
+política para un listado o una llamada a una ruta. El cliente remoto
+no tiene un plazo de expiración para respuestas de política. Las
+colisiones confirmadas duran hasta la siguiente respuesta exitosa o
+hasta reiniciar B. Una llamada local aplica primero `Authorize` y
+revisa esa información en memoria, sin adquirir credenciales ni
+consultar la política de A.
 
 ### Binario aparte y manifiesto
 

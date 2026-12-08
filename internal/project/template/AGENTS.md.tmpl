@@ -206,6 +206,18 @@ header restricts dispatch to the route ID still exposed by the API.
 The API guards enforce access on every HTTP invocation. Use `Remove` with
 a route ID pattern. It returns an error if no exposed ID matches.
 
+To serve MCP structs in the standalone command, use `netman mcp init -local ./cmd/mcp`.
+For an existing command, add `-local` to its generate directive and regenerate.
+Set both `Authenticate` and `Authorize` in the standalone `NetmanMCP` hook.
+Local calls authorize in B without remote policy or delegation. A remote
+rename confirmed while listing or calling a route suppresses both tools for
+that actor and tenant until the next successful policy query or a restart.
+The hook can take Newman singletons from importable providers. Use
+`netman mcp generate -local -check ./cmd/mcp` to check the compiled routes,
+adapters and Newman graph. With an empty routes manifest, omit `RemoteConfig`.
+The gateway imports routes from the manifest and the standalone command
+serves struct operations in its own process.
+
 ## MCP gateway
 
 Run `netman mcp gateway init ./mcp-gateway` to create a separate module in a

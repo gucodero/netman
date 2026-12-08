@@ -59,7 +59,11 @@ func (a *analyzer) scanMCPOperation(pkg *packages.Package, fd *ast.FuncDecl, dir
 		a.mcpReceiver(d)
 		return true
 	}
-	sig := pkg.TypesInfo.Defs[fd.Name].(*types.Func).Signature()
+	fn, ok := pkg.TypesInfo.Defs[fd.Name].(*types.Func)
+	if !ok {
+		return true // The package loader reports the malformed declaration.
+	}
+	sig := fn.Signature()
 	ptr, _ := types.Unalias(sig.Recv().Type()).(*types.Pointer)
 	feature := a.mcpFeature(pkg.PkgPath)
 	var recv *types.Named
@@ -84,10 +88,18 @@ func (a *analyzer) scanMCPOperation(pkg *packages.Package, fd *ast.FuncDecl, dir
 	if !a.mcpOperationArgs(op, d) || !a.mcpSignature(op, sig) {
 		return true
 	}
-	module, ok := a.modules[moduleKey(sig.Recv().Type())]
+	if a.cfg.Newman == nil || a.bindMCPOperation(op) {
+		a.mcpOperations = append(a.mcpOperations, op)
+	}
+	return true
+}
+
+func (a *analyzer) bindMCPOperation(op *MCPOperation) bool {
+	recv := op.Receiver
+	module, ok := a.modules[moduleKey(types.NewPointer(recv))]
 	if !ok || module.Struct == "" {
 		a.diags.Report(diag.MCPModule, a.fset.Position(recv.Obj().Pos()), "mcp receiver needs a struct module rule in newman.yaml")
-		return true
+		return false
 	}
 	op.Access = Access{Method: module.Method, InScope: module.InScope}
 	if at, chain := a.httpDependency(module, map[int]bool{}); len(chain) != 0 {
@@ -96,9 +108,8 @@ func (a *analyzer) scanMCPOperation(pkg *packages.Package, fd *ast.FuncDecl, dir
 		}
 		a.diags.Report(diag.MCPDependency, at, "mcp operation dependency is unavailable in this process or requires an http request").
 			Details = []string{strings.Join(chain, " -> ")}
-		return true
+		return false
 	}
-	a.mcpOperations = append(a.mcpOperations, op)
 	return true
 }
 
@@ -384,6 +395,10 @@ func (a *analyzer) checkMCPStructs() {
 	if len(a.mcpOperations) != 0 && a.api.MCP == "" {
 		a.diags.Report(diag.MCPMountRequired, a.mcpOperations[0].Pos, "mcp struct operations require //netman:mcp <path> in the server output package")
 	}
+	a.checkMCPOperationNames()
+}
+
+func (a *analyzer) checkMCPOperationNames() {
 	type name struct{ kind, id string }
 	names := map[name]token.Position{}
 	for _, r := range a.routes {

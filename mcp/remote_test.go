@@ -114,9 +114,11 @@ func testStandalone(t *testing.T, service string, start func(http.Handler) http.
 	}
 	var current atomic.Pointer[http.Handler]
 	var unreachable, refuseAPI, removeBeforeDispatch atomic.Bool
+	var requests, accepted, delegated atomic.Int64
 	setA := func(h http.Handler) { current.Store(&h) }
 	setA(buildA("write", false, pinned))
 	transport := start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		(*current.Load()).ServeHTTP(w, r)
 	}))
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -135,9 +137,11 @@ func testStandalone(t *testing.T, service string, start func(http.Handler) http.
 	remote := &netmanmcp.RemoteConfig{
 		APIBaseURL: service, PolicyURL: service + "/mcp", Client: client, PolicyTimeout: 250 * time.Millisecond,
 		AcceptAudience: func(_ context.Context, _ netmanmcp.Principal, dest netmanmcp.Destination, incoming string) bool {
+			accepted.Add(1)
 			return dest.Kind == "api" && (incoming == "Bearer alice-api" || incoming == "Bearer valid")
 		},
 		Delegate: func(_ context.Context, p netmanmcp.Principal, dest netmanmcp.Destination, incoming string) (string, error) {
+			delegated.Add(1)
 			if dest.Kind == "policy" {
 				return "Bearer policy-" + p.Actor, nil
 			}
@@ -151,7 +155,7 @@ func testStandalone(t *testing.T, service string, start func(http.Handler) http.
 	auth := b.Authenticate
 	b.Authenticate = func(r *http.Request) (netmanmcp.Principal, string, error) {
 		switch r.Header.Get("Authorization") {
-		case "Bearer alice-api", "Bearer mcp-only":
+		case "Bearer alice-api", "Bearer mcp-only", "Bearer mixed-only":
 			return netmanmcp.Principal{Actor: "alice", Tenant: "north"}, "", nil
 		case "Bearer alice-south":
 			return netmanmcp.Principal{Actor: "alice", Tenant: "south"}, "", nil
@@ -264,6 +268,69 @@ func testStandalone(t *testing.T, service string, start func(http.Handler) http.
 	unreachable.Store(true)
 	wantList(alice)
 	denied(t, alice, "read", "{}")
+
+	// The mixed command uses live names for HTTP routes and authorizes its
+	// own struct tools. A collision suppresses both sides of the name.
+	unreachable.Store(false)
+	setA(buildA("write_current", false, pinned))
+	var localCalls atomic.Int64
+	must(t, netmanmcp.RegisterStruct(b, netmanmcp.StructOperation{
+		Kind: "tool", ID: "local_probe", Name: "local_probe",
+		InputSchema: []byte(emptySchema), OutputSchema: []byte(`{"type":"object","properties":{"data":{"type":"boolean"}},"required":["data"]}`),
+	}, nil, nil, func(_ context.Context, _ struct{}, encode func(any) error) error {
+		localCalls.Add(1)
+		return encode(true)
+	}))
+	b.Authorize = func(_ context.Context, p netmanmcp.Principal, op netmanmcp.Operation) bool {
+		return op.ID != "local_probe" || p.Actor == "alice"
+	}
+	mixed, err := b.ComposeStandalone()
+	must(t, err)
+	mixedClient := connectHTTP(t, mixed, "mixed-only")
+	mixedBob := connectHTTP(t, mixed, "bob")
+	counts := func() [3]int64 { return [3]int64{requests.Load(), accepted.Load(), delegated.Load()} }
+	before := counts()
+	if res := call(t, mixedClient, "local_probe", "{}"); res.IsError {
+		t.Fatalf("direct local call failed: %+v", res)
+	}
+	denied(t, mixedBob, "local_probe", "{}")
+	if got := counts(); got != before || localCalls.Load() != 1 {
+		t.Fatalf("direct local calls changed request or credential counts: %v -> %v, local runs = %d", before, got, localCalls.Load())
+	}
+	checkMixed := func(want ...string) {
+		t.Helper()
+		var got []string
+		for item, err := range mixedClient.Tools(t.Context(), nil) {
+			must(t, err)
+			got = append(got, item.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("mixed tools = %v, want %v", got, want)
+		}
+	}
+	checkMixed("local_probe", "read", "write_current")
+	if res := call(t, mixedClient, "write_current", args); res.IsError {
+		t.Fatalf("mixed route call failed: %+v", res)
+	}
+	receivedMu.Lock()
+	if len(received) != 4 || received[3] != "Bearer exchanged-alice count=" {
+		t.Errorf("mixed route did not use the exchanged API credential: %v", received)
+	}
+	receivedMu.Unlock()
+
+	setA(buildA("local_probe", false, pinned))
+	checkMixed("read")
+	before = counts()
+	denied(t, mixedClient, "local_probe", "{}")
+	if got := counts(); got != before || localCalls.Load() != 1 {
+		t.Fatalf("colliding call changed request or credential counts: %v -> %v, local runs = %d", before, got, localCalls.Load())
+	}
+	unreachable.Store(true)
+	checkMixed()
+	denied(t, mixedClient, "local_probe", "{}")
+	if res := call(t, connectHTTP(t, mixed, "alice-south"), "local_probe", "{}"); res.IsError || localCalls.Load() != 2 {
+		t.Fatalf("uncollided local operation failed after API loss: %+v, calls = %d", res, localCalls.Load())
+	}
 }
 
 func TestRemoteOrigins(t *testing.T) {

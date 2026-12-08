@@ -96,6 +96,10 @@ func Load(ctx context.Context, cfg Config, collectCatalog bool) (*Loaded, error)
 		return failed(FromList(slices.Concat(own.reserved, own.unanalyzed, own.app))), nil
 	}
 
+	if own.patterns != nil {
+		cfg.Patterns = own.patterns
+	}
+
 	// tagman: without the files of newman, which may be stale, and with a
 	// stub of netman_gen.go, so that the code that uses serve or
 	// netmanConfig compiles before netman runs, and with
@@ -104,6 +108,9 @@ func Load(ctx context.Context, cfg Config, collectCatalog bool) (*Loaded, error)
 	// next: a name that newman does not declare after all is an error when
 	// netman loads the packages with its files.
 	ncfg := newman.Config{Dir: dir, Patterns: cfg.Patterns, Tags: cfg.Tags, NoVerify: true}
+	if own.out != nil {
+		ncfg.TargetPackage = own.out.PkgPath
+	}
 	// The newman_gen.go that run removes may refer to code that moved
 	// with main, as its settings: newman and netman load the packages
 	// without it, as tagman does.
@@ -220,6 +227,8 @@ func merge(overlays ...map[string][]byte) map[string][]byte {
 
 // own describes the files of newman and netman on disk.
 type own struct {
+	// patterns excludes standalone MCP commands when a pattern matched one.
+	patterns []string
 	// netman are the paths of the files of netman on disk: each
 	// netman_gen.go with its header, and next to it the netman_gen_test.go
 	// with the header and the openapi.json that netman generated (ownSpec);
@@ -290,8 +299,27 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 		src, _ := os.ReadFile(f)
 		return src
 	}
+	isStandalone := func(p *packages.Package) bool {
+		if p.Name != "main" || len(p.GoFiles) == 0 {
+			return false
+		}
+		dir := filepath.Dir(p.GoFiles[0])
+		header := []byte(analysis.Header + "\n")
+		return bytes.HasPrefix(read(filepath.Join(dir, codegen.MCPScopeFilename)), header) ||
+			bytes.HasPrefix(read(filepath.Join(dir, codegen.MCPLocalFilename)), header)
+	}
 	fset := token.NewFileSet()
 	o := &own{}
+	if slices.ContainsFunc(pkgs, isStandalone) {
+		pkgs = slices.DeleteFunc(pkgs, isStandalone)
+		if len(pkgs) == 0 {
+			_, o.app = entry.Select(fset, nil, read, true)
+			return o, nil
+		}
+		for _, p := range pkgs {
+			o.patterns = append(o.patterns, p.PkgPath)
+		}
+	}
 	o.stubs = make(map[string][]byte)
 	o.isStub = make(map[string]bool)
 	o.blankNewman = make(map[string][]byte)
@@ -316,7 +344,7 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 	seen := make(map[string]bool)
 	newmanFiles := make(map[string]*packages.Package)
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
-		if !roots[p] && (p.Module == nil || !p.Module.Main) {
+		if isStandalone(p) || !roots[p] && (p.Module == nil || !p.Module.Main) {
 			return
 		}
 		seen[p.PkgPath] = true
