@@ -38,7 +38,8 @@ type Destination struct {
 // RemoteConfig connects pinned HTTP routes to a live service. Credential hooks
 // must verify or obtain credentials for the same principal at the destination.
 type RemoteConfig struct {
-	// APIBaseURL and PolicyURL must share an origin and use HTTPS outside loopback.
+	// APIBaseURL uses HTTPS outside loopback. PolicyURL shares its origin for
+	// netman services and is unused for OpenAPI services.
 	APIBaseURL string
 	PolicyURL  string
 	// Client defaults to the standard HTTP client. Custom transports should
@@ -61,13 +62,14 @@ type remoteService struct {
 	tools        map[string]registeredTool
 	contracts    map[string]string
 	cfg          RemoteConfig
+	policy       GatewayPolicy
 	api          url.URL
 	client       http.Client
 	mu           sync.Mutex
 	failures     map[[32]byte]time.Time
 }
 
-func (c *RemoteConfig) build() (*remoteService, error) {
+func (c *RemoteConfig) build(hook GatewayPolicy) (*remoteService, error) {
 	if c == nil {
 		return nil, nil
 	}
@@ -75,16 +77,18 @@ func (c *RemoteConfig) build() (*remoteService, error) {
 	if err != nil {
 		return nil, fmt.Errorf("netman/mcp: remote API base URL: %w", err)
 	}
-	policy, err := serviceURL(c.PolicyURL)
-	if err != nil {
-		return nil, fmt.Errorf("netman/mcp: remote policy URL: %w", err)
-	}
-	if policy.Path == "" || policy.Path == "/" {
-		return nil, errors.New("netman/mcp: invalid remote policy URL")
-	}
-	if api.Scheme != policy.Scheme || serviceHost(api) != serviceHost(policy) ||
-		servicePort(api) != servicePort(policy) {
-		return nil, errors.New("netman/mcp: remote API and policy URLs must share an origin")
+	if hook == nil {
+		policy, err := serviceURL(c.PolicyURL)
+		if err != nil {
+			return nil, fmt.Errorf("netman/mcp: remote policy URL: %w", err)
+		}
+		if policy.Path == "" || policy.Path == "/" {
+			return nil, errors.New("netman/mcp: invalid remote policy URL")
+		}
+		if api.Scheme != policy.Scheme || serviceHost(api) != serviceHost(policy) ||
+			servicePort(api) != servicePort(policy) {
+			return nil, errors.New("netman/mcp: remote API and policy URLs must share an origin")
+		}
 	}
 	if c.AcceptAudience == nil && c.Delegate == nil {
 		return nil, errors.New("netman/mcp: remote credentials require an audience verifier or a delegate")
@@ -92,7 +96,7 @@ func (c *RemoteConfig) build() (*remoteService, error) {
 	if c.PolicyTimeout < 0 {
 		return nil, errors.New("netman/mcp: invalid remote policy timeout")
 	}
-	remote := &remoteService{cfg: *c, api: *api, failures: make(map[[32]byte]time.Time)}
+	remote := &remoteService{cfg: *c, api: *api, policy: hook, failures: make(map[[32]byte]time.Time)}
 	if c.Client != nil {
 		remote.client = *c.Client
 	}
@@ -279,7 +283,11 @@ func (s *server) dispatchRemote(ctx context.Context, remote *remoteService, op O
 		return nil, s.remoteUnavailable(ctx, op.Name, "credential_unavailable")
 	}
 	req.Header.Set("Authorization", credential)
-	req.Header.Set(dispatch.RouteHeader, route.RouteID)
+	if remote.policy == nil {
+		req.Header.Set(dispatch.RouteHeader, route.RouteID)
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
 	start := time.Now()
 	event := Event{Stage: "dispatch", RequestID: requestIdentity(ctx).requestID, Method: "tools/call", Tool: op.Name}
 	defer func() {
@@ -331,5 +339,17 @@ func (s *server) dispatchRemote(ctx context.Context, remote *remoteService, op O
 		return internalError(ctx), nil
 	}
 	w.overflow = n > int64(w.limit)
+	if remote.policy != nil {
+		switch {
+		case w.status >= 400 && w.status < 500:
+			limit := w.limit
+			if wireLimit, ok := ctx.Value(outputLimitKey{}).(int); ok {
+				limit = min(limit, wireLimit)
+			}
+			return openAPIClientError(w, limit), nil
+		case route.Method == http.MethodHead && w.status == route.Status:
+			return s.acknowledge(w, out), nil
+		}
+	}
 	return s.routeResult(ctx, op, route, w, out), nil
 }

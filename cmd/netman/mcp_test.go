@@ -49,6 +49,9 @@ func TestStandaloneMCPCheck(t *testing.T) {
 	)
 	write("go.mod", "module example.com/app\n")
 	write(source, manifest)
+	if err := os.Mkdir(filepath.Join(dir, "cmd/mcp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	run(0, "init", "./cmd/mcp")
 	if pinned := read(pin); string(pinned) != manifest {
 		t.Fatal("manifest copy changed")

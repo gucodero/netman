@@ -408,8 +408,9 @@ detalla la configuración.
 ### MCP como gateway
 
 `netman mcp gateway init ./mcp-gateway` crea un módulo para publicar
-herramientas HTTP de varios servicios MCP. Fija una copia local de sus
-manifiestos en `gateway.yaml` y configura en `NetmanMCP` la autenticación
+herramientas a partir de operaciones HTTP de varios servicios. Para los
+servicios con netman, fija una copia local de sus manifiestos en
+`gateway.yaml` y configura en `NetmanMCP` la autenticación
 del gateway y la delegación por servicio. La política vigente confirma
 cada ruta por `routeId`, actor y tenant. Los filtros `include` y `exclude`
 operan sobre los IDs del servicio. Cada servicio debe tener un `prefix`
@@ -427,6 +428,19 @@ previo al envío a la API, incluido el vencimiento del plazo del salto, el
 cliente recibe `route_unavailable`. La guía
 [MCP](https://gucodero.github.io/netman/guias/mcp/#un-gateway) muestra la
 configuración completa.
+
+Para servicios HTTP sin netman, fija en `openapi` un contrato OpenAPI 3.0
+o 3.1 en JSON o YAML. En `operations`, declara cada `operationId` y su
+`id` estable. Configura en `NetmanMCP` el hook `GatewayService.Policy`,
+que confirma en cada listado y llamada la exposición y el acceso por actor
+y tenant. La API recibe la credencial de su servicio. La autorización final
+corresponde a sus guards. La base de `url` define el destino y el generador
+ignora `servers`. TRACE y CONNECT se rechazan al fijar la operación. Las
+respuestas 4xx se devuelven como errores de herramienta `http_<status>`.
+El detalle o título de un Problem válido se limpia de caracteres de
+control y se recorta a 512 bytes en UTF-8. Si el resultado serializado
+supera el límite de salida, se usa el texto HTTP estándar.
+[Servicios sin netman](https://gucodero.github.io/netman/guias/mcp/#servicios-sin-netman)
 
 ## Generador
 
@@ -832,7 +846,8 @@ netman [generate] [flags] [packages]
 `netman mcp generate [-check] [directory]` genera o comprueba su cliente HTTP.
 `netman mcp gateway init <directory>` crea el módulo del gateway y
 `netman mcp gateway generate [-check] [directory]` compila los contratos
-de `gateway.yaml` o comprueba la salida.
+de `gateway.yaml` o comprueba la salida. Ambos comandos `mcp … init`
+aceptan un directorio nuevo o uno existente vacío.
 
 `netman catalog [-md] [-check] [-out file] [-tags t] [packages]` indexa
 el código de la aplicación. Consulta [Catálogo](#catálogo).

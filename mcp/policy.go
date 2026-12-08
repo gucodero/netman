@@ -22,6 +22,7 @@ type policyQuery struct {
 	Action    string          `json:"action"`
 	Name      string          `json:"name,omitempty"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
+	targetID  string          // local gateway policy only
 }
 
 type policyDecision struct {

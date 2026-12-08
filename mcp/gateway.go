@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,11 +15,29 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// Decision confirms exposure and access for one operation. Nil metadata
+// fields preserve the pinned values. Name is local to the service, without
+// the gateway prefix.
+type Decision struct {
+	Exposed, Allowed  bool
+	Name, Description *string
+	Annotations       *Annotations
+}
+
+// GatewayPolicy is called with the verified principal and the operation's
+// stable ID. Operation.Action is "list" or "call". On calls the hook receives
+// a copy of the arguments. Returned metadata is public, and the effective name
+// may appear in telemetry. Do not include arguments or secrets in the metadata.
+// The hook may run concurrently and must respect ctx cancellation.
+type GatewayPolicy func(context.Context, Principal, Operation) (Decision, error)
+
 // GatewayService pairs pinned routes with one service's live policy and API.
 type GatewayService struct {
 	Name, Prefix string
 	Remote       RemoteConfig
 	Routes       []Route
+	OpenAPI      bool // use local policy for an imported HTTP contract
+	Policy       GatewayPolicy
 }
 
 // NewGateway starts a gateway registration. Each service prefix is joined to
@@ -68,7 +87,52 @@ func (s *server) remotePolicy(ctx context.Context, remote *remoteService, q poli
 	if ctx.Err() != nil || len(q.RouteIDs) == 0 {
 		return policyResponse{}, false
 	}
+	if remote.policy != nil {
+		return s.localGatewayPolicy(ctx, remote, q)
+	}
 	return s.queryPolicy(ctx, remote, q)
+}
+
+func (s *server) localGatewayPolicy(ctx context.Context, remote *remoteService, q policyQuery) (policyResponse, bool) {
+	timeout := remote.cfg.PolicyTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		timeout = min(timeout, time.Until(deadline)/2)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	principal := requestIdentity(ctx).principal
+	response := policyResponse{Version: policyVersion, Principal: principal, Routes: make(map[string]policyDecision)}
+	for _, id := range q.RouteIDs {
+		if ctx.Err() != nil {
+			return policyResponse{}, false
+		}
+		item := remote.tools[id]
+		op := item.op
+		op.Action = "list"
+		if q.Action == "call" && id == q.targetID {
+			op.Action, op.Arguments = "call", bytes.Clone(q.Arguments)
+			op.Name = remote.prefix + "." + q.Name
+		}
+		d, err := remote.policy(ctx, principal, op)
+		if err != nil {
+			// An unconfirmed route cannot participate in discovery or dispatch.
+			continue
+		}
+		effective := policyDecision{Exposed: d.Exposed, Allowed: d.Allowed, Name: item.info.Name,
+			Description: item.info.Description, Annotations: Annotations(*item.info.Annotations),
+			ContractHash: remote.contracts[id]}
+		if d.Name != nil {
+			effective.Name = *d.Name
+		}
+		if d.Description != nil {
+			effective.Description = *d.Description
+		}
+		if d.Annotations != nil {
+			effective.Annotations = *d.Annotations
+		}
+		response.Routes[id] = effective
+	}
+	return response, ctx.Err() == nil
 }
 
 func (s *server) serviceTools(ctx context.Context, remote *remoteService, action string, args json.RawMessage, name string) map[string]registeredTool {
@@ -163,7 +227,9 @@ func (s *server) remoteCall(ctx context.Context, args json.RawMessage, name stri
 
 func (s *server) confirmGatewayCall(ctx context.Context, item registeredTool, args json.RawMessage) bool {
 	remote := item.remote
-	response, ok := s.remotePolicy(ctx, remote, remote.policyQuery("call", item.routeName, args))
+	q := remote.policyQuery("call", item.routeName, args)
+	q.targetID = item.op.ID
+	response, ok := s.remotePolicy(ctx, remote, q)
 	d := response.Routes[item.op.ID]
 	if !ok || !d.Exposed || !d.Allowed || d.Name != item.routeName || d.ContractHash != remote.contracts[item.op.ID] {
 		return false

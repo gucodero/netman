@@ -95,6 +95,8 @@ func (s *server) readOperation(uri string) (Operation, bool) {
 	return op, op.ID != ""
 }
 
+type outputLimitKey struct{}
+
 func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (result sdk.Result, err error) {
 		id := requestIdentity(ctx)
@@ -104,6 +106,7 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 		if versioned, ok := req.(interface{ ProtocolVersion() string }); ok &&
 			versioned.ProtocolVersion() >= "2026-07-28" {
 			limit -= s.wireOverhead
+			ctx = context.WithValue(ctx, outputLimitKey{}, limit)
 		}
 		defer func() {
 			if recover() != nil {

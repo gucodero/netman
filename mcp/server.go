@@ -152,7 +152,7 @@ func (c *Config) build(api http.Handler) (*server, error) {
 	if len(cfg.routes) != 0 && api == nil && cfg.Remote == nil {
 		return nil, errors.New("netman/mcp: routes require a wrapped API handler")
 	}
-	remote, err := cfg.Remote.build()
+	remote, err := cfg.Remote.build(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,13 @@ func (c *Config) build(api http.Handler) (*server, error) {
 	}
 	s.gateway = cfg.gateway != nil
 	for _, service := range cfg.gateway {
-		remote, err := service.Remote.build()
+		if service.OpenAPI && service.Policy == nil {
+			return nil, fmt.Errorf("netman/mcp: service %q: OpenAPI requires a policy hook", service.Name)
+		}
+		if !service.OpenAPI && service.Policy != nil {
+			return nil, fmt.Errorf("netman/mcp: service %q: policy hook requires an OpenAPI service", service.Name)
+		}
+		remote, err := service.Remote.build(service.Policy)
 		if err != nil {
 			return nil, fmt.Errorf("netman/mcp: service %q: %w", service.Name, err)
 		}
