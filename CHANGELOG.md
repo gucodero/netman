@@ -9,6 +9,30 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- Structs `*MCP` con directivas de herramienta, recurso, plantilla y prompt
+  para el servidor integrado. La política filtra el descubrimiento y
+  autoriza cada llamada antes de abrir su scope de Newman. Las lecturas de
+  recursos declarados usan la URI canónica para autorizar y responder. Los
+  blobs se copian antes de cerrar el scope.
+- `netman new mcp` crea el receptor y comparte la regla `*MCP` que
+  instala `netman init` para `internal/*/api`. `-inspect`, el
+  catálogo y el MCP de desarrollo muestran las operaciones declaradas.
+
+### Arreglado
+
+- `netman new mcp` añade una regla exacta para un receptor sin cobertura
+  cuando una regla ya cubre otro struct MCP del módulo. Así evita
+  solapamientos con las reglas existentes.
+
+- Los tools de structs MCP devuelven errores de argumentos con `isError`
+  y detalles por campo. Los recursos y prompts incluyen esos detalles
+  en `error.data` de JSON-RPC `-32602`.
+
+- Las URI de recursos MCP declarados normalizan el host a minúsculas al
+  resolver una lectura y detectar solapamientos.
+
 ## [0.11.0] - 2026-12-07
 
 ### Agregado

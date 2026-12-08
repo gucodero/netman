@@ -221,8 +221,8 @@ func TestValidName(t *testing.T) {
 		`a"b`:     false,
 		"a,b":     false,
 	} {
-		if got := validName(name); got != want {
-			t.Errorf("validName(%q) = %v, want %v", name, got, want)
+		if got := analysis.ValidJSONName(name); got != want {
+			t.Errorf("analysis.ValidJSONName(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

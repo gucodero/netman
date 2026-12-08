@@ -25,6 +25,9 @@ Cada directiva va en el comentario de lo que describe, y ocupa toda su línea:
 | `//netman:title Users API` | el paquete de `main` | título de la API en `openapi.json` |
 | `//netman:version 1.2.0` | el paquete de `main` | versión de la API en `openapi.json` |
 | `//netman:openapi /openapi.json` | el paquete de `main` | ruta en la que la aplicación sirve `openapi.json` |
+| `//netman:tool` | un método de un struct `*MCP` | declara una [herramienta](/netman/mcp/extensiones/) |
+| `//netman:resource` | un método de un struct `*MCP` | declara un [recurso o plantilla](/netman/mcp/extensiones/) |
+| `//netman:prompt` | un método de un struct `*MCP` | declara un [prompt](/netman/mcp/extensiones/) |
 | `//netman:mcp` | un método, el tipo del controller o el paquete de `main` | selecciona rutas, excluye un método con `-` o monta MCP con una ruta literal en el paquete |
 
 Escribe las directivas de cada ruta en su controller, dentro de

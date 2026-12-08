@@ -1,12 +1,14 @@
 package gen
 
 import (
+	"encoding/json"
 	"go/types"
 
 	newman "github.com/gucodero/newman/gen"
 	tagman "github.com/gucodero/tagman/gen"
 
 	"github.com/gucodero/netman/internal/analysis"
+	"github.com/gucodero/netman/internal/openapi"
 )
 
 // Program describes what netman generated: the routes, and the programs of
@@ -16,13 +18,41 @@ type Program struct {
 	// netman_gen.go.
 	Package string `json:"package"`
 	// Routes are in the order of their files.
-	Routes []Route `json:"routes"`
+	Routes        []Route        `json:"routes"`
+	MCPOperations []MCPOperation `json:"mcpOperations,omitempty"`
 	// API comes from the doc comment of the package of main.
 	API API `json:"api"`
 	// Server is NetmanConfig, if the application declares it.
 	Server *Server         `json:"server,omitempty"`
 	Newman *newman.Program `json:"newman"`
 	Tagman *tagman.Program `json:"tagman"`
+}
+
+// MCPOperation describes a declaration and its static protocol contract.
+type MCPOperation struct {
+	Kind         string          `json:"kind"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Package      string          `json:"package"`
+	Receiver     string          `json:"receiver"`
+	Method       string          `json:"method"`
+	File         string          `json:"file"`
+	Line         int             `json:"line"`
+	Column       int             `json:"column"`
+	Doc          string          `json:"doc"`
+	InputSchema  json.RawMessage `json:"inputSchema,omitempty"`
+	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
+	Annotations  map[string]bool `json:"annotations,omitempty"`
+	Arguments    []MCPArgument   `json:"arguments,omitempty"`
+	URI          string          `json:"uri,omitempty"`
+	MIME         string          `json:"mime,omitempty"`
+}
+
+// MCPArgument describes a named prompt or resource template argument.
+type MCPArgument struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Required    bool   `json:"required"`
 }
 
 // Route is a route and the handler that serves it.
@@ -89,7 +119,7 @@ type Param struct {
 	Type  string `json:"type"`
 }
 
-func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program) *Program {
+func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program, contracts ...openapi.MCPContract) *Program {
 	p := &Program{Package: prog.Out.Path(), Routes: []Route{}, Newman: n, Tagman: t,
 		API: API{Title: prog.API.Title, Version: prog.API.Version, Description: prog.API.Description, OpenAPI: prog.API.OpenAPI, MCP: prog.API.MCP}}
 	str := func(t types.Type) string { return types.TypeString(t, nil) }
@@ -119,6 +149,17 @@ func describe(prog *analysis.Program, n *newman.Program, t *tagman.Program) *Pro
 			d.Middlewares = append(d.Middlewares, m.Name)
 		}
 		p.Routes = append(p.Routes, d)
+	}
+	for i, op := range prog.MCPOperations {
+		c := contracts[i]
+		obj := op.Receiver.Obj()
+		d := MCPOperation{Kind: op.Kind, ID: op.ID, Name: op.Name, Package: obj.Pkg().Path(), Receiver: obj.Name(), Method: op.Method,
+			File: op.Pos.Filename, Line: op.Pos.Line, Column: op.Pos.Column, Doc: op.Doc,
+			InputSchema: c.InputSchema, OutputSchema: c.OutputSchema, Annotations: c.Annotations, URI: c.URI, MIME: c.MIME}
+		for _, arg := range c.Arguments {
+			d.Arguments = append(d.Arguments, MCPArgument(arg))
+		}
+		p.MCPOperations = append(p.MCPOperations, d)
 	}
 	return p
 }

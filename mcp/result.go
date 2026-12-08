@@ -65,6 +65,10 @@ func busy() *sdk.CallToolResult {
 }
 
 func (s *server) problem(ctx context.Context, op Operation, p netman.Problem, retry string) *sdk.CallToolResult {
+	return failureResult(s.problemFailure(ctx, op, p, retry))
+}
+
+func (s *server) problemFailure(ctx context.Context, op Operation, p netman.Problem, retry string) Failure {
 	code := p.Type
 	if code == "" || code == "about:blank" {
 		code = fmt.Sprintf("http_%d", p.Status)
@@ -89,7 +93,7 @@ func (s *server) problem(ctx context.Context, op Operation, p netman.Problem, re
 	if s.cfg.MapProblem != nil {
 		f = s.cfg.MapProblem(ctx, op, p, f)
 	}
-	return failureResult(f)
+	return f
 }
 
 func internalError(ctx context.Context) *sdk.CallToolResult {
@@ -126,7 +130,7 @@ func readValue(dec *json.Decoder) (any, error) {
 				}
 				name := key.(string) // json.Valid checked the object syntax.
 				if _, exists := items[name]; exists {
-					return nil, errors.New("duplicate JSON property")
+					return nil, duplicateProperty(name)
 				}
 				item, err := readValue(dec)
 				if err != nil {
@@ -184,21 +188,33 @@ func compileSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
 }
 
 func success(value any, schema *jsonschema.Schema, limit int) *sdk.CallToolResult {
-	payload, err := json.Marshal(value)
-	if err != nil {
+	result, err := encodeToolResult(value, schema, limit)
+	switch err {
+	case errStructLimit:
+		return outputTooLarge()
+	case nil:
+		return result
+	default:
 		return contractError()
 	}
+}
+
+func encodeToolResult(value any, schema *jsonschema.Schema, limit int) (*sdk.CallToolResult, error) {
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return nil, errStructOutput
+	}
 	if len(payload) > limit {
-		return outputTooLarge()
+		return nil, errStructLimit
 	}
 	v, err := parseValue(payload)
 	if err != nil || schema.Validate(v) != nil {
-		return contractError()
+		return nil, errStructOutput
 	}
 	return &sdk.CallToolResult{
 		StructuredContent: json.RawMessage(payload),
 		Content:           []sdk.Content{&sdk.TextContent{Text: string(payload)}},
-	}
+	}, nil
 }
 
 func openAPIClientError(w *capture, limit int) *sdk.CallToolResult {

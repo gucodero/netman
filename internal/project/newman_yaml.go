@@ -3,10 +3,15 @@ package project
 import (
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"slices"
 	"strings"
 
 	newman "github.com/gucodero/newman/gen"
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/tools/go/packages"
 )
 
 type layerRule struct {
@@ -26,6 +31,8 @@ func rulesFor(module string, r NewRequest) []layerRule {
 	switch r.Kind {
 	case "usecase":
 		return []layerRule{rule("*UseCase", "usecase", "auto", name)}
+	case "mcp":
+		return []layerRule{rule("*MCP", "api", "auto", name)}
 	case "controller":
 		return []layerRule{rule("*Controller", "api", "auto", name)}
 	default:
@@ -70,7 +77,40 @@ func missingRules(existing []newman.Rule, rules []layerRule) ([]layerRule, error
 	return missing, nil
 }
 
-func addRules(path string, before []byte, rules []layerRule) ([]byte, error) {
+// hasCoveredMCP uses the same active files as scaffold planning. Parsing
+// declarations alone also works before the application has generated code.
+// Newman matches type names first and checks that matched types are structs.
+func hasCoveredMCP(pkgs []*packages.Package, rules []newman.Rule) (bool, error) {
+	fset := token.NewFileSet()
+	for _, pkg := range pkgs {
+		for _, filename := range pkg.GoFiles {
+			file, err := parser.ParseFile(fset, filename, nil, parser.SkipObjectResolution)
+			if file == nil {
+				return false, err
+			}
+			for _, decl := range file.Decls {
+				group, ok := decl.(*ast.GenDecl)
+				if !ok || group.Tok != token.TYPE {
+					continue
+				}
+				for _, spec := range group.Specs {
+					ts := spec.(*ast.TypeSpec)
+					if !strings.HasSuffix(ts.Name.Name, "MCP") {
+						continue
+					}
+					if slices.ContainsFunc(rules, func(rule newman.Rule) bool {
+						return rule.MatchesStruct(ts.Name.Name, pkg.PkgPath)
+					}) {
+						return true, nil
+					}
+				}
+			}
+		}
+	}
+	return false, nil
+}
+
+func addRules(path string, before []byte, rules []layerRule, pkgs []*packages.Package) ([]byte, error) {
 	var after []byte
 	if before == nil {
 		after = []byte("version: 1\nrules:\n" + ruleLines(rules, "  ", "\n"))
@@ -86,6 +126,20 @@ func addRules(path string, before []byte, rules []layerRule) ([]byte, error) {
 		}
 		if len(rules) == 0 {
 			return nil, nil
+		}
+		for i := range rules {
+			rule := &rules[i]
+			if rule.structs != "*MCP" {
+				continue
+			}
+			covered, err := hasCoveredMCP(pkgs, config.Rules)
+			if err != nil {
+				return nil, err
+			}
+			if covered {
+				rule.structs = rule.types[0]
+				rule.packages = rule.targetPackage
+			}
 		}
 		body, bom := strings.CutPrefix(string(before), "\ufeff")
 		var doc yaml.Node

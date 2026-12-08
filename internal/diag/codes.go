@@ -56,6 +56,12 @@ const (
 	MCPNoDoc         Code = "NT505"
 	BadMCPHook       Code = "NT506"
 	ForeignMCP       Code = "NT507"
+	MCPReceiver      Code = "NT508"
+	MCPSignature     Code = "NT509"
+	MCPURI           Code = "NT510"
+	MCPMountRequired Code = "NT511"
+	MCPDependency    Code = "NT512"
+	MCPModule        Code = "NT513"
 	Internal         Code = "NT901"
 )
 
@@ -116,6 +122,12 @@ var registry = []Info{
 	{MCPNoDoc, Warning, "Una ruta MCP carece de comentario", "Agrega un comentario Go al handler que describa qué hace la herramienta."},
 	{BadMCPHook, Error, "La extensión NetmanMCP falta o tiene una firma inválida", "Declara NetmanMCP en el paquete de salida con la firma que indica el diagnóstico."},
 	{ForeignMCP, Error, "Un destino MCP está ocupado por un archivo ajeno", "Mueve el archivo ajeno que ocupa el destino de MCP antes de regenerar."},
+	{MCPReceiver, Error, "Receptor MCP inválido", "Declara la operación en un método exportado con receptor puntero de un struct MCP exportado en internal/<feature>/api."},
+	{MCPSignature, Error, "Firma o DTO de MCP inválido", "Ajusta la firma y el DTO al contrato de la directiva."},
+	{MCPURI, Error, "URI de recurso MCP inválida o solapada", "Usa una URI absoluta o una plantilla de segmentos sin solapamientos."},
+	{MCPMountRequired, Error, "Falta el montaje de MCP", "Añade //netman:mcp /mcp al comentario del paquete de salida y configura NetmanMCP."},
+	{MCPDependency, Error, "La operación MCP depende de una petición HTTP", "Quita la dependencia de la petición HTTP siguiendo la cadena del diagnóstico."},
+	{MCPModule, Error, "Falta la regla de Newman para el receptor MCP", "Añade una regla de struct para el receptor en newman.yaml con lifetime: auto."},
 	{Internal, Error, "Error interno de netman", "Conserva el diagnóstico y un ejemplo mínimo que reproduzca el fallo para reportarlo al proyecto."},
 }
 

@@ -3,9 +3,13 @@
 package main
 
 import (
+	netmanContext "context"
+	netmanFmt "fmt"
 	netmanHTTP "net/http"
 
+	api2 "github.com/gucodero/netman/examples/orders/internal/orders/api"
 	netmanMCPRuntime "github.com/gucodero/netman/mcp"
+	netmanMCPSDK "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func composeNetmanMCP(api netmanHTTP.Handler) (netmanHTTP.Handler, error) {
@@ -19,12 +23,146 @@ func composeNetmanMCP(api netmanHTTP.Handler) (netmanHTTP.Handler, error) {
 				Body:  "json",
 			},
 		})
-	p0, err := newmanInstance.ordersMCPSingleton()
-	if err != nil {
+	if err := netmanRegisterMCPStructs(cfg); err != nil {
 		return nil, err
 	}
-	if err := NetmanMCP(cfg, p0); err != nil {
+	if err := NetmanMCP(cfg); err != nil {
 		return nil, err
 	}
 	return cfg.ComposeWithRoutes(api, "/orders/{tenant}")
+}
+func netmanRegisterMCPStructs(cfg *netmanMCPRuntime.Config) error {
+	if err := netmanMCPRuntime.RegisterStruct(cfg, netmanMCPRuntime.StructOperation{Kind: "tool", ID: "orders_review", Name: "orders_review", Description: "Review checks stock and previews an order.", MIME: "",
+		InputSchema: []byte("{\"additionalProperties\":false,\"properties\":{\"sku\":{\"description\":\"SKU identifies the item to review.\",\"minLength\":1,\"type\":\"string\"}},\"required\":[\"sku\"],\"type\":\"object\"}"), OutputSchema: []byte("{\"$defs\":{\"ReviewOut\":{\"properties\":{\"available\":{\"type\":\"boolean\"},\"total\":{\"format\":\"int64\",\"type\":\"integer\"}},\"type\":\"object\"}},\"additionalProperties\":false,\"properties\":{\"data\":{\"$ref\":\"#/$defs/ReviewOut\"}},\"required\":[\"data\"],\"type\":\"object\"}"),
+		Annotations: netmanMCPRuntime.Annotations{ReadOnlyHint: false, IdempotentHint: false, DestructiveHint: new(true), OpenWorldHint: new(true)},
+	}, nil, func(in *api2.ReviewIn) error { return in.Validate() }, func(ctx netmanContext.Context, in api2.ReviewIn, encode func(any) error) (err error) {
+		s := newmanBeginScope(ctx, nil)
+		defer func() {
+			if panicValue := recover(); panicValue != nil {
+				err = s.End(netmanFmt.Errorf("mcp operation panicked: %v", panicValue))
+				return
+			}
+			if err == nil {
+				err = ctx.Err()
+			}
+			err = s.End(err)
+		}()
+		receiver, err := newmanInstance.ordersMCP()
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		out, err := receiver.Review(ctx, in)
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		return encode(out)
+	}); err != nil {
+		return err
+	}
+	if err := netmanMCPRuntime.RegisterStruct(cfg, netmanMCPRuntime.StructOperation{Kind: "resource", ID: "orders://shop/status", Name: "orders_status", Description: "Status gives the current store status.", MIME: "application/json"}, nil, nil, func(ctx netmanContext.Context, in struct{}, encode func(any) error) (err error) {
+		s := newmanBeginScope(ctx, nil)
+		defer func() {
+			if panicValue := recover(); panicValue != nil {
+				err = s.End(netmanFmt.Errorf("mcp operation panicked: %v", panicValue))
+				return
+			}
+			if err == nil {
+				err = ctx.Err()
+			}
+			err = s.End(err)
+		}()
+		receiver, err := newmanInstance.ordersMCP()
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		out, err := receiver.Status(ctx)
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		return encode(out)
+	}); err != nil {
+		return err
+	}
+	if err := netmanMCPRuntime.RegisterStruct(cfg, netmanMCPRuntime.StructOperation{Kind: "resource_template", ID: "orders://shop/stock/{sku}", Name: "orders_stock", Description: "Stock describes the available stock for one item.", MIME: "text/plain"}, func(in *api2.StockIn, values map[string]string) {
+		in.SKU = values["sku"]
+	}, nil, func(ctx netmanContext.Context, in api2.StockIn, encode func(any) error) (err error) {
+		s := newmanBeginScope(ctx, nil)
+		defer func() {
+			if panicValue := recover(); panicValue != nil {
+				err = s.End(netmanFmt.Errorf("mcp operation panicked: %v", panicValue))
+				return
+			}
+			if err == nil {
+				err = ctx.Err()
+			}
+			err = s.End(err)
+		}()
+		receiver, err := newmanInstance.ordersMCP()
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		out, err := receiver.Stock(ctx, in)
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		return encode(out)
+	}); err != nil {
+		return err
+	}
+	if err := netmanMCPRuntime.RegisterStruct(cfg, netmanMCPRuntime.StructOperation{Kind: "prompt", ID: "orders_summary", Name: "orders_summary", Description: "Summary drafts a prompt for summarizing an item.", MIME: "",
+		Arguments: []*netmanMCPSDK.PromptArgument{{Name: "sku", Description: "SKU identifies the order item to summarize.", Required: true}, {Name: "tone", Description: "Tone optionally sets the summary tone.", Required: false}},
+	}, func(in *api2.SummaryIn, values map[string]string) {
+		in.SKU = values["sku"]
+		if value, ok := values["tone"]; ok {
+			in.Tone = &value
+		}
+	}, nil, func(ctx netmanContext.Context, in api2.SummaryIn, encode func(any) error) (err error) {
+		s := newmanBeginScope(ctx, nil)
+		defer func() {
+			if panicValue := recover(); panicValue != nil {
+				err = s.End(netmanFmt.Errorf("mcp operation panicked: %v", panicValue))
+				return
+			}
+			if err == nil {
+				err = ctx.Err()
+			}
+			err = s.End(err)
+		}()
+		receiver, err := newmanInstance.ordersMCP()
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		out, err := receiver.Summary(ctx, in)
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		return encode(out)
+	}); err != nil {
+		return err
+	}
+	return nil
 }

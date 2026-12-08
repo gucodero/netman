@@ -784,6 +784,8 @@ severidad acordado siguen en v0.7.0 según
 | 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y una prueba de integración en loopback. La importación OpenAPI con opt-in y política vigente se incorpora en v0.10.0 |
 | 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings hasta la fuente y proyectos sin capas. Verificar inversas, deriva, renombre del módulo, enlaces simbólicos, `go.work`, colisiones de IDs, filtrado de tests y generados, `examples/orders` y una app de `init` + `new` |
 | 5. MCP de desarrollo | v0.11.0 | Cliente del SDK contra el binario por stdio. Comprueba las seis herramientas, el orden y límite de `find`, los tres selectores de `route`, la deriva, el módulo con errores, el plan sin escrituras, la aplicación explícita, las colisiones, los cambios concurrentes y el confinamiento |
+| 6. Structs MCP | v0.12.0 | Operaciones declaradas sin ruta HTTP en A y B, scaffolding y catálogo. Cumplir las pruebas de §11, incluida la exclusión en C |
+
 
 ## 9. Cambios respecto de la propuesta
 
@@ -824,3 +826,282 @@ herramientas de desarrollo y los cinco tramos.
    conserva las relaciones comprobables y su evidencia. `new` comienza
    en simulación y exige `apply: true` para escribir. La búsqueda textual
    usa el catálogo en memoria.
+6. **Structs MCP en C.** Queda pendiente diseñar su exposición al
+   gateway y una política remota para operaciones sin ruta HTTP.
+
+## 11. Structs MCP
+
+### Declaraciones
+
+Un struct exportado con sufijo `MCP` en `internal/<feature>/api`
+agrupa operaciones exclusivas de MCP. Newman lo construye e inyecta sus
+campos como en un controller, en la pasada de overlays de
+[`internal/pipeline/load.go`](../internal/pipeline/load.go). El análisis descubre métodos
+exportados con receptor puntero en los paquetes de producción,
+con los patrones, tags y overlays de las rutas. Cada método lleva
+una sola directiva de operación. El modelo conserva las operaciones
+aparte de `analysis.Route`. El router, el cliente de pruebas y OpenAPI
+se generan a partir de las rutas.
+
+```go
+type OrdersMCP struct {
+	review *usecase.ReviewOrderUseCase
+}
+
+// Review checks stock and previews an order.
+//
+//netman:tool readonly=true destructive=false
+func (m *OrdersMCP) Review(ctx context.Context, in ReviewIn) (ReviewOut, error) {
+	return m.review.Execute(ctx, in)
+}
+```
+
+| Directiva | Firma | Nombre y contrato |
+|---|---|---|
+| `//netman:tool [name] [opciones]` | `func(ctx context.Context, in In) (Out, error)` | `OrdersMCP.Review` → `orders_review`, con la conversión de §3 tras quitar el sufijo `MCP`. El primer argumento sin `=` que no es una opción fija el nombre. |
+| `//netman:resource <uri> [mime=tipo/subtipo]` | `func(ctx context.Context) (Out, error)` para URI literal. `func(ctx context.Context, in In) (Out, error)` para plantilla | La URI o plantilla identifica la operación. El nombre del descriptor se deriva como en tool. |
+| `//netman:prompt [name]` | `func(ctx context.Context, in In) (string, error)` | El nombre sigue la regla de tool. El resultado es un mensaje de rol `user` con contenido de texto en `GetPromptResult.Messages`. |
+
+Los nombres explícitos usan la gramática de herramientas de A. Las
+opciones de tool son `readonly`, `destructive`, `idempotent` y
+`openworld`, con valores `true` o `false`. Una opción sin valor equivale a
+`=true`, como en `//netman:tool readonly`. Los valores iniciales son
+`false`, `true`, `false` y `true`, respectivamente. La autorización
+se decide con independencia de las anotaciones.
+
+El comentario del método describe la operación. Para tool, `In` es
+un struct nombrado accesible desde el código generado. Los argumentos
+forman un objeto JSON plano. Se reutilizan la selección de propiedades,
+los esquemas, comentarios y referencias locales de §§2–3, y la
+validación de tagman tras decodificar. `Out` debe tener un esquema
+JSON representable por el generador. Se rechazan claves desconocidas
+y se distingue ausencia de cero explícito. El esquema de salida aplica
+a `{"data": Out}` y se comprueba sobre el JSON serializado. Se pueden
+reutilizar los DTO de cuerpo JSON de rutas. Un tag de binding HTTP en
+un campo de entrada produce un diagnóstico.
+
+Cada recurso tiene una URI absoluta con esquema y autoridad fijos,
+sin credenciales ni fragmento. Las plantillas admiten una variable
+`{nombre}` por segmento completo del path, sin repetirla. `In` declara
+exactamente un campo exportado de tipo `string` por variable, con el
+mismo nombre JSON, sin campos embebidos ni variables en la query. Separar los segmentos antes de decodificar y
+decodificar una sola vez. Rechazar escapes inválidos, segmentos vacíos,
+puntos de navegación y barras decodificadas. Resolver la URI antes de
+autorizar y volver a codificar sus segmentos para obtener la URI canónica.
+El esquema y el host se comparan en minúsculas y se devuelven así en la
+URI canónica. Las grafías equivalentes de un segmento dan el mismo
+`Operation.Target`.
+El receptor recibe los valores decodificados de esa resolución y tagman
+valida el DTO. La URI identifica el recurso y jamás se usa como destino
+de red o ruta de archivo. La lectura devuelve un contenido con la URI
+canónica y su MIME.
+Por defecto serializa `Out` como JSON y entrega `text` con
+`application/json`. Con `mime=text/…` exige `string` UTF-8 y entrega
+`text`. Con otro MIME explícito exige `[]byte` y entrega `blob`
+base64. Fijar `mime=application/json` conserva la serialización JSON.
+
+Para prompt, `In` es un struct nombrado de campos exportados
+`string` (obligatorio) o `*string` (opcional). Usar sus nombres JSON
+y comentarios en `PromptArgument`. Rechazar campos embebidos, nombres
+repetidos, claves desconocidas y obligatorios ausentes. El puntero
+distingue ausencia de cadena vacía. Validar con tagman. En tool y prompt
+un struct vacío representa cero argumentos. El hook admite prompts con
+varios mensajes y otros casos avanzados.
+
+### Registro, política y scope
+
+En A, los métodos declarados requieren `//netman:mcp <path>` en el
+paquete de salida. Sus directivas ya los seleccionan para el registro.
+Instalar el registro generado antes de ejecutar `NetmanMCP`, que
+configura autenticación, política e instrucciones y conserva
+`AddTool`, `AddResource`, `AddResourceTemplate` y `AddPrompt`.
+Los editores de rutas siguen actuando sobre rutas. El hook puede
+restringir las operaciones declaradas por entorno vía `Authorize`.
+El ejemplo de §3 usa registro manual. Al migrar esa herramienta a
+una directiva se retira su llamada a `AddTool`.
+
+| Operación | `Operation.Kind` | `Operation.ID` | `Operation.Name` | `Operation.Target` |
+|---|---|---|---|---|
+| Tool | `tool` | Nombre declarado o derivado | Nombre público | Vacío |
+| Recurso literal | `resource` | URI literal | Nombre del descriptor | URI canónica |
+| Plantilla | `resource_template` | Plantilla | Nombre del descriptor | URI canónica al leer, vacío al listar |
+| Prompt | `prompt` | Nombre declarado o derivado | Nombre público | Vacío |
+
+`Service` queda vacío. `Action` vale `list` o `call`.
+`Arguments` lleva el objeto recibido al ejecutar un tool o prompt.
+Para lecturas, la política usa `Target`. Exigir autenticación y
+`Config.Authorize` al arrancar. Filtrar los cuatro listados antes
+de paginar y reautorizar cada llamada con la identidad actual. Una
+denegación se presenta como operación desconocida. La política
+comprueba el acceso al objeto y su tenant según los argumentos o URI.
+El método obtiene el actor y tenant verificados con
+`mcp.PrincipalFromContext(ctx)` y mantiene sus controles de negocio.
+
+Tras autorizar y validar, abrir un scope de Newman por llamada. A
+usa su grafo de aplicación con `newmanBeginScope(ctx, nil)`. El
+análisis rechaza dependencias directas y transitivas de la petición
+HTTP de `NewmanScope`, incluidas colecciones y providers diferidos.
+Los lifetimes de Newman se conservan, con singletons por proceso y
+módulos scoped por llamada. El adaptador resuelve el receptor e invoca
+el método directamente, fuera del router, guards y middlewares HTTP.
+Los listados y rechazos prescinden del scope. Llamar a `End` una
+vez con el resultado de resolución, ejecución y codificación, también
+al cancelar. Copiar los bytes de un blob validado antes de llamar a `End`.
+Entregar el éxito validado solo si el cierre termina bien.
+
+Aplicar límites de §5 de plazo, cancelación, concurrencia y tamaño
+serializado, incluido base64 y contenido duplicado. En tool,
+`*netman.Problem` usa la traducción y redacción de §5 con `isError`
+y sin `structuredContent`. Los errores de ejecución de recursos y
+prompts devuelven JSON-RPC `-32000` con código y mensaje públicos
+redactados. Los argumentos inválidos se traducen según §5. Los tools
+devuelven `isError: true` y los recursos y prompts devuelven `-32602`
+con el mismo objeto público en `error.data`. El objeto incluye `code`,
+`message` y `recovery.fields` cuando hay campos que corregir. Las
+reglas de tagman producen `http_422` con el puntero, la regla y sus
+parámetros. El JSON inválido, las claves desconocidas y los tipos
+incorrectos producen `http_400` con el puntero correspondiente, incluido
+`#` para el objeto completo. Un mensaje JSON-RPC que no se puede
+leer se rechaza en el transporte. Los fallos
+opacos se registran en servidor y devuelven un error genérico.
+Los errores de tamaño descartan el resultado entero.
+
+El tool y la respuesta HTTP 422 usan el mismo `netman.Invalid` para
+el mismo campo. El texto de un validador propio es público tanto en
+HTTP como en MCP. Escribe mensajes sin el valor recibido ni datos
+internos. En MCP, `MapProblem` puede redactar el texto antes de enviarlo.
+
+Comprobar colisiones entre tools, incluidas rutas MCP, entre prompts,
+y entre URIs, incluidos solapamientos de plantillas y literales.
+Repetir la comprobación sobre el registro final al arrancar, incluidos
+renombres y altas del hook. En B, los nombres base de las rutas fijadas también se reservan.
+Una colisión impide registrar en el SDK.
+Si el solapamiento con una plantilla avanzada del hook no se puede
+decidir al arrancar, rechazar lecturas con varias coincidencias
+cuando intervenga una declaración de struct. En B, un renombre
+confirmado por la política vigente que colisione con un tool local
+retira ambos candidatos de listado y despacho mientras dure el conflicto.
+
+### Binario aparte y manifiesto
+
+`mcp.json` y `mcp.pinned.json` conservan el contrato v1 de rutas HTTP.
+El código Go aporta los structs por separado. Sus operaciones quedan
+fuera del manifiesto y de la consulta por `routeId`. Un servidor con
+solo structs y montaje puede producir un manifiesto con `routes: []`.
+C importa las rutas HTTP de §6 y excluye los structs sin diagnóstico.
+
+`netman mcp init -local [-manifest file] ./cmd/mcp` habilita el
+registro local en el mismo módulo y fija las rutas como en §6.
+Persiste el modo en la directiva `netman mcp generate -local .`.
+Para activar un B existente se añade la opción a su directiva y se
+regenera. Sin la opción se conserva el flujo de §6. La generación
+local descubre las operaciones en `internal/*/api` del módulo con
+los tags efectivos. Conserva `mcp_client_gen.go` para las rutas y
+emite `mcp_local_gen.go` para el registro y los adaptadores locales.
+
+B corre tagman y Newman con las reglas de constructores y bindings
+del módulo. Usa overlays con entrada Newman propia y
+`NewmanScope(ctx context.Context)` en el paquete de B. Las raíces
+son los receptores MCP y los módulos de arranque del `NetmanMCP`
+local, que puede recibir dependencias singleton. Resolver su cierre
+transitivo en paquetes importables del módulo. Seleccionar entrada,
+scope y archivos de grafo por destino. En B, emitir
+`mcp_scope_gen.go` y `newman_gen.go` en su paquete de salida. Ambos
+generadores reconocen el destino propietario de cada grafo antes de
+limpiar archivos obsoletos. Compartir constructores de structs y
+validadores reproducibles para las mismas fuentes y tags. Si Newman
+requiere una API de selección de entrada o raíces, publicarla antes
+de integrar el cambio en netman.
+
+Los repositorios usan constructores en la capa `data` y configuración
+del proceso B, suministrada por providers importables, por ejemplo en
+`internal/platform`. Una dependencia exclusiva de `cmd/server`,
+sin binding en B o ligada a una petición HTTP bloquea la generación
+con la cadena que lleva a ella. Un fallo de configuración impide
+arrancar y los singletons de B se cierran al apagar. Cada llamada
+local abre el scope de B. Para `routes: []` se admite arrancar sin
+`RemoteConfig`.
+
+El hook de B exige autenticación y `Authorize` local. El template
+falla al arrancar hasta configurarlas y la política inicial deniega
+por defecto. B decide cada operación del struct localmente, sin delegar credenciales a la API. Las
+rutas fijadas conservan además la consulta de política vigente, la
+delegación y el cliente HTTP de §6. Una API inaccesible retira sus
+rutas de la vista de B y permite ejecutar las operaciones locales
+autorizadas dentro de su plazo.
+
+### Generación y desarrollo
+
+`-inspect` añade `mcpOperations` con clase, ID, nombre base, paquete,
+receptor, método, ubicación, comentario y contrato por clase
+(esquemas, anotaciones, argumentos o URI y MIME). Muestra la
+selección estática. `-check` de A detecta deriva del registro y
+valida directivas y grafo. `netman mcp generate -local -check` compara
+adaptadores y grafo de B contra fuentes, tags, configuración de
+Newman y copia fijada. Verificar con overlays antes de escribir.
+B genera con dependencias disponibles localmente, sin consultar al
+servicio ni actualizar la copia fijada. Rechazar destinos ajenos y
+conservar los Go propios del paquete de salida con su cabecera y
+cláusula de paquete cuando queden vacíos.
+
+`netman new mcp <feature> <Name>` acepta PascalCase sin sufijo.
+Con `orders Orders` crea `internal/orders/api/orders_mcp.go` con
+`OrdersMCP` vacío. `netman init` incluye en el `newman.yaml` raíz la regla
+`structs: "*MCP"`, con `packages: "<módulo>/internal/*/api"` y
+`lifetime: auto`. `new mcp` añade esa regla si el receptor aún no está
+cubierto y conserva las reglas existentes. NT513 señala receptores sin
+una regla de Newman.
+Reutiliza la previsualización, las colisiones y la aplicación
+transaccional de `new`. El MCP de desarrollo admite `kind: "mcp"`
+en `new` con la misma revisión y solicitud explícita de §7.
+
+El catálogo agrega `mcpStruct`, `mcpTool`, `mcpResource`,
+`mcpResourceTemplate` y `mcpPrompt`. El struct conserva el ID de
+símbolo. El método usa `<paquete relativo>.<Struct>.<Método>`. Cada
+operación enlaza al receptor con evidencia `receiver` y registra las
+llamadas y referencias de su cuerpo. El receptor enlaza al grafo de
+Newman con las evidencias de inyección de §7. Invertir las aristas en
+`usedBy`. `find` busca también por nombre base, URI, comentario e ID.
+`feature` incluye las piezas y mantiene la paginación. `route`
+consulta rutas HTTP.
+
+### Diagnósticos y pruebas del tramo 6
+
+| Código | Texto del diagnóstico | Posición |
+|---|---|---|
+| NT508 | `declare this mcp operation on an exported pointer method of an exported MCP struct in internal/<feature>/api` | Directiva |
+| NT509 | `invalid mcp operation signature or dto for this directive` | Firma, tipo o campo |
+| NT510 | `invalid or overlapping mcp resource uri or template` | URI, con la otra ubicación si colisiona |
+| NT511 | `mcp struct operations require //netman:mcp <path> in the server output package` | Primera operación sin montaje |
+| NT512 | `mcp operation dependency is unavailable in this process or requires an http request` | Campo o parámetro, con cadena de dependencias |
+| NT513 | `mcp receiver needs a struct module rule in newman.yaml` | Receptor |
+
+Son errores. NT501 cubre sintaxis, opciones desconocidas o repetidas
+e incompatibilidad con directivas HTTP. NT503 cubre nombres inválidos
+o repetidos de tool o prompt. NT507 cubre destinos ajenos. Cada código
+nuevo lleva fixture, registro y fila del README. Los conflictos que
+dependen del hook se informan como errores de configuración al arrancar.
+
+- Goldens de esquemas, comentarios, anotaciones, URI y argumentos.
+  Fixtures de diagnósticos y comprobación de que añadir structs deja
+  iguales el router, cliente HTTP y OpenAPI.
+- Con cliente SDK en A, comprobar los cuatro listados y clases de
+  operación con dos actores y tenants. Probar paginación, acceso
+  directo, revocación, identidad en contexto, argumentos ausentes y
+  ceros, validación de tagman con detalles por campo, claves desconocidas,
+  errores de tool y `error.data` en recursos y prompts, escape de URI, JSON, texto, blob y
+  resultado de prompt. Cubrir Problem, errores opacos, límites,
+  cancelación, scopes concurrentes y cierre ante fallo. Verificar
+  que una denegación o un listado prescinden de construir el receptor.
+- Compilar A y B en ambos órdenes de generación. Probar B con
+  repositorio y configuración propios, dependencias inaccesibles,
+  autorización local obligatoria y ejecución sin API. Probar B
+  mixto en loopback con política vigente y delegación de rutas,
+  pérdida de la API y conflictos por renombre. Comprobar colisiones
+  de registros del hook, compatibilidad del manifiesto v1 y
+  exclusión de structs en C.
+- Verificar determinismo, `-inspect`, deriva y ausencia de escrituras
+  con ambos `-check`, retiro de registros, destinos ajenos y
+  regresión de apps sin MCP. Probar catálogo con aristas inversas y
+  `find`, `feature` y `new` por stdio. Cubrir plan y aplicación
+  de `new mcp`, colisiones, revisión vencida y reversión ante fallo.

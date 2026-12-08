@@ -93,9 +93,32 @@ func (*OrdersController) Metadata(_ context.Context, _ struct{}) (OrderOut, erro
 		!strings.Contains(composition, `"/spec"`) {
 		t.Fatalf("compose does not check all HTTP routes:\n%s", generated)
 	}
+
+	base := res
+	structFile := filepath.Join(dir, "internal", "orders", "api", "orders_mcp.go")
+	structSrc, err := os.ReadFile(structFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withoutStructs := bytes.ReplaceAll(structSrc, []byte("//netman:"), []byte("// formerly netman:"))
+	cfg.Overlay = map[string][]byte{structFile: withoutStructs}
+	res = run()
+	check(map[string]Status{analysis.MCPFilename: OutOfDate})
+	for _, name := range []string{analysis.Filename, "netman_gen_test.go", "openapi.json", analysis.MCPManifest} {
+		if !bytes.Equal(file(t, base, name).Source, file(t, res, name).Source) {
+			t.Errorf("%s changes when MCP declarations are removed", name)
+		}
+	}
+	// With a mount and only struct operations, the v1 manifest lists no routes.
+	cfg.Overlay = map[string][]byte{mainFile: bytes.ReplaceAll(src, []byte("//netman:mcp\n"), nil)}
+	res = run()
+	if manifest := string(file(t, res, analysis.MCPManifest).Source); !strings.Contains(manifest, `"routes": []`) ||
+		len(res.Program.MCPOperations) < 4 {
+		t.Fatalf("struct-only manifest or inspection: %s, %+v", manifest, res.Program.MCPOperations)
+	}
 	// Keep the named selection without a transport.
 	src = bytes.ReplaceAll(src, []byte("//netman:mcp /mcp\n"), nil)
-	cfg.Overlay = map[string][]byte{mainFile: src}
+	cfg.Overlay = map[string][]byte{mainFile: src, structFile: withoutStructs}
 	res = run()
 	check(map[string]Status{analysis.Filename: OutOfDate, analysis.MCPFilename: OutOfDate, analysis.MCPManifest: UpToDate})
 	// A controller opt-in with a local exclusion leaves no selected routes.
@@ -145,3 +168,5 @@ func (*OrdersController) Metadata(_ context.Context, _ struct{}) (OrderOut, erro
 		t.Fatalf("unmarked replacement manifest changed: %q, %v", got, err)
 	}
 }
+
+func TestMCPStructScopes(t *testing.T) { runFixture(t, "mcpstruct") }

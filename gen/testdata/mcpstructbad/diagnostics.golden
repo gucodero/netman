@@ -1,0 +1,15 @@
+internal/orders/api/orders.go:11:2: netman: mcp operation dependency is unavailable in this process or requires an http request (NT512)
+	*github.com/gucodero/netman/gen/testdata/mcpstructbad/internal/orders/api.OrdersMCP.request -> *net/http.Request
+internal/orders/api/orders.go:14:6: netman: mcp receiver needs a struct module rule in newman.yaml (NT513)
+internal/orders/api/orders.go:22:7: netman: invalid mcp operation signature or dto for this directive (NT509)
+	this operation returns (string, error)
+internal/orders/api/orders.go:24:1: netman: invalid or overlapping mcp resource uri or template: "orders://items/prefix-{id}" (NT510)
+internal/orders/api/orders.go:30:1: netman: invalid arguments or options for //netman:tool (NT501)
+internal/orders/api/orders.go:39:1: netman: mcp struct operations require //netman:mcp <path> in the server output package (NT511)
+internal/orders/api/orders.go:42:1: netman: invalid or overlapping mcp resource uri or template: "orders://Shop/fixed" (NT510)
+	orders://shop/{id} at internal/orders/api/orders.go:39:1
+internal/orders/api/orders.go:48:1: netman: duplicate mcp prompt name "shared" (NT503)
+	internal/orders/api/orders.go:45:1
+internal/orders/api/orders.go:52:2: netman: mcp operation dependency is unavailable in this process or requires an http request (NT512)
+	*github.com/gucodero/netman/gen/testdata/mcpstructbad/internal/orders/api.IndirectMCP.get -> github.com/gucodero/newman.All[*github.com/gucodero/netman/gen/testdata/mcpstructbad/internal/orders/api.RequestData]. -> *github.com/gucodero/netman/gen/testdata/mcpstructbad/internal/orders/api.RequestData.request -> *net/http.Request
+main.go:7:1: netman: declare this mcp operation on an exported pointer method of an exported MCP struct in internal/<feature>/api (NT508)

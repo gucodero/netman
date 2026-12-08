@@ -197,8 +197,16 @@ func (a *analyzer) buildCatalog(pkgs []*packages.Package, docs Descriptions) (ca
 				return
 			}
 			kind := catalogKind(obj, layer)
+			owner := feature
+			if typ, ok := obj.(*types.TypeName); ok && typ.Exported() && !typ.IsAlias() && strings.HasSuffix(typ.Name(), "MCP") {
+				if _, ok := typ.Type().Underlying().(*types.Struct); ok {
+					if feature := a.mcpFeature(pkg.PkgPath); feature != "" {
+						kind, owner = "mcpStruct", feature
+					}
+				}
+			}
 			if at := b.pos(pkg, obj.Pos()); at != "" && kind != "" {
-				b.add(kind, id, feature, doc, at)
+				b.add(kind, id, owner, doc, at)
 				decls = append(decls, catalogDecl{pkg: pkg, node: node, id: id, value: value})
 			}
 		}
@@ -312,6 +320,30 @@ func (a *analyzer) buildCatalog(pkgs []*packages.Package, docs Descriptions) (ca
 			}
 			b.use(id, target, "middleware", "")
 		}
+	}
+	mcpKinds := map[string]string{"tool": "mcpTool", "resource": "mcpResource", "resource_template": "mcpResourceTemplate", "prompt": "mcpPrompt"}
+	for _, op := range a.mcpOperations {
+		receiver := b.symbolID(op.Receiver.Obj())
+		id := receiver + "." + op.Method
+		piece := b.pieces[receiver]
+		if piece == nil || handlers[id] == "" {
+			continue
+		}
+		feature := a.mcpFeature(op.Receiver.Obj().Pkg().Path())
+		piece.Kind, piece.Feature = "mcpStruct", feature
+		p := b.add(mcpKinds[op.Kind], id, feature, op.Doc, handlers[id])
+		if b.err != nil {
+			return nil, b.err
+		}
+		p.MCPName = op.Name
+		if op.MIME != "" {
+			p.URI = op.ID
+		}
+		b.use(id, receiver, "receiver", handlers[id])
+		if module := moduleAccess[op.Access]; module != receiver {
+			b.use(receiver, module, "injection", "")
+		}
+		routes[id] = id
 	}
 	for _, d := range decls {
 		id := d.id

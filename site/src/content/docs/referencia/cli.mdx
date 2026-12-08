@@ -281,7 +281,7 @@ and try curl localhost:8080/hello/world
 ```
 
 El servidor y el cliente de pruebas generados quedan en `cmd/server`.
-Las cuatro reglas activas de `newman.yaml` registran los módulos de
+Las cinco reglas activas de `newman.yaml` registran los módulos de
 `internal/hello` por capa. Consulta el árbol y los límites de cada
 paquete en [Estructura](/netman/guias/estructura/).
 
@@ -300,7 +300,15 @@ netman new feature [-dry-run] <feature>
 netman new usecase [-dry-run] <feature> <Nombre>
 netman new repository [-dry-run] --source postgres,http,cache,local <feature> <Nombre>
 netman new controller [-dry-run] <feature> <Nombre>
+netman new mcp [-dry-run] <feature> <Nombre>
 ```
+
+`new mcp` crea el receptor vacío y agrega la regla compartida `*MCP` a
+`newman.yaml` si ningún struct MCP del módulo está cubierto. Si una
+regla ya cubre el receptor nuevo, conserva el YAML. Si alguna regla
+cubre otro struct MCP, añade una regla exacta para el tipo nuevo y su
+paquete.
+Consulta el [paso a paso de structs MCP](/netman/mcp/extensiones/).
 
 Ejecuta los comandos desde cualquier directorio del módulo, con los flags
 delante de los argumentos. El nombre de la feature usa palabras ASCII en
@@ -316,6 +324,7 @@ y sin el sufijo que agrega el comando.
 | `usecase` | Un input y un struct `…UseCase` con `Execute` en `usecase`. |
 | `repository` | Interfaz en `domain`, repositorio con bind en `data` y una fuente por opción en `data/datasource`. Usa un modelo existente del mismo nombre o crea uno mínimo. |
 | `controller` | Controller, DTO, mapper y traducción de errores en `api`. Su `GET /<nombre>/{id}` responde 501 hasta que conectes la operación. |
+| `mcp` | Struct vacío `…MCP` en `api` y una regla de Newman si el receptor aún no está cubierto. |
 
 `--source` acepta una lista no vacía de `postgres`, `http`, `cache` y `local`,
 separada por comas, sin espacios ni repeticiones. El repositorio consulta

@@ -1,0 +1,10 @@
+version: 1
+rules:
+  - structs: "OrdersMCP"
+    lifetime: auto
+  - structs: "CleanMCP"
+    lifetime: auto
+  - structs: "IndirectMCP"
+    lifetime: auto
+  - structs: "RequestData"
+    lifetime: auto

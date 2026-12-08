@@ -124,6 +124,11 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
   adds a domain interface, its implementation and data sources. Use
   `--source local` for data in the process without drivers.
 - `go tool netman new controller orders Orders` adds the HTTP files.
+- `go tool netman new mcp orders Orders` adds an MCP receiver. Init supplies the shared `*MCP` rule for
+  `internal/*/api` with `lifetime: auto`. If no rule covers the new receiver,
+  the command adds an exact rule for its type and package when an existing
+  rule covers another MCP struct in the module. If no MCP struct is
+  covered, it adds the shared rule.
 - The pieces reuse the layer rules in the root `newman.yaml` and add a rule
   for any layer with no coverage. Partial coverage of a layer's new types
   fails before writing, including with `-dry-run`. Put `-dry-run` before the
@@ -148,6 +153,27 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
 Mark a route method or controller with `//netman:mcp`. A method can opt
 out with `//netman:mcp -`. Keep a published route ID across Go refactors with
 `//netman:mcp id=OriginalOperationID`. Document selected handlers with Go comments.
+
+Use an exported pointer method of an exported `*MCP` struct under
+`internal/<feature>/api` to declare a direct operation. Give each method
+one directive. Use `//netman:tool readonly` with
+`func(context.Context, In) (Out, error)`, where `In` is a named JSON DTO.
+A bare annotation means `true` and `readonly=false` is also valid.
+Use `//netman:resource orders://shop/status` with
+`func(context.Context) (Out, error)` or add a named DTO with a string
+field per variable for templates such as `orders://shop/stock/{sku}`.
+Use `//netman:prompt` with `func(context.Context, In) (string, error)`
+and string or optional pointer-to-string arguments. Invalid tool arguments
+return `isError` with public field details in `recovery.fields`. Resources
+and prompts return the same details in JSON-RPC `-32602` error data.
+The authorizer runs on the current actor and tenant before Newman resolves
+the receiver in a call scope. For a declared resource read, `Operation.Target`
+and the response use the canonical URI with a lowercase scheme and host.
+The receiver gets the decoded path arguments from the same resolution.
+Read the verified identity with
+`mcp.PrincipalFromContext(ctx)`. Keep HTTP request dependencies out of the
+receiver's dependency graph. Inspect these operations under `mcpOperations`.
+
 Add `//netman:mcp /mcp` to the output package comment to mount the
 transport. The mount path is reserved for all HTTP methods, including
 against wildcard and prefix routes that match it. Create `mcp.go` with

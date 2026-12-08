@@ -22,6 +22,7 @@ type Piece struct {
 	At      string     `json:"at"`
 	Method  string     `json:"method,omitempty"`
 	Pattern string     `json:"pattern,omitempty"`
+	URI     string     `json:"uri,omitempty"`
 	MCPName string     `json:"mcpName,omitempty"`
 	Uses    []Relation `json:"uses"`
 	UsedBy  []Relation `json:"usedBy"`
@@ -88,6 +89,9 @@ func (c Catalog) Markdown() []byte {
 		}
 		if p.MCPName != "" {
 			fmt.Fprintf(&b, "- MCP name: %s\n", code(p.MCPName))
+		}
+		if p.URI != "" {
+			fmt.Fprintf(&b, "- URI: %s\n", code(p.URI))
 		}
 		if p.Doc != "" {
 			fmt.Fprintf(&b, "\n%s\n", paragraph(p.Doc))

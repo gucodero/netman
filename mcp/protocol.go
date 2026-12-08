@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/gucodero/netman/internal/mcpuri"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yosida95/uritemplate/v3"
@@ -27,7 +28,6 @@ func (s *server) registerExtensions() error {
 			return err
 		}
 		s.prompts[info.Name] = info
-		s.protocol.AddPrompt(info, beforeDeadline(p.run))
 	}
 	for _, r := range s.cfg.resources {
 		if s.resources[r.info.URI] != nil {
@@ -38,7 +38,6 @@ func (s *server) registerExtensions() error {
 			return err
 		}
 		s.resources[info.URI] = info
-		s.protocol.AddResource(info, beforeDeadline(r.run))
 	}
 	for _, t := range s.cfg.templates {
 		if _, ok := s.templates[t.info.URITemplate]; ok {
@@ -53,9 +52,20 @@ func (s *server) registerExtensions() error {
 			return err
 		}
 		s.templates[info.URITemplate] = registeredTemplate{info, match}
-		s.protocol.AddResourceTemplate(info, beforeDeadline(t.run))
 	}
 	return nil
+}
+
+func (s *server) installExtensions() {
+	for _, p := range s.cfg.prompts {
+		s.protocol.AddPrompt(s.prompts[p.info.Name], beforeDeadline(p.run))
+	}
+	for _, r := range s.cfg.resources {
+		s.protocol.AddResource(s.resources[r.info.URI], beforeDeadline(r.run))
+	}
+	for _, t := range s.cfg.templates {
+		s.protocol.AddResourceTemplate(s.templates[t.info.URITemplate].info, beforeDeadline(t.run))
+	}
 }
 
 // The SDK resolves extension handlers after the policy has run.
@@ -78,21 +88,36 @@ func cloneJSON[T any](value T) (*T, error) {
 	return &copy, err
 }
 
-func (s *server) readOperation(uri string) (Operation, bool) {
-	if info := s.resources[uri]; info != nil {
-		return Operation{Kind: "resource", ID: uri, Name: info.Name, Target: uri}, true
+func (s *server) readOperation(uri string) (Operation, map[string]string, bool) {
+	if concrete, err := mcpuri.Parse(uri, false); err == nil {
+		for id, local := range s.structResources {
+			if args, ok := local.uri.Match(concrete); ok {
+				if s.resources[uri] != nil && uri != id {
+					return Operation{}, nil, false
+				}
+				for other, t := range s.templates {
+					if other != id && s.structResources[other].info.Kind == "" && t.match.Regexp().MatchString(uri) {
+						return Operation{}, nil, false
+					}
+				}
+				return Operation{Kind: local.info.Kind, ID: id, Name: local.info.Name, Target: concrete.Canonical()}, args, true
+			}
+		}
+	}
+	if info := s.resources[uri]; info != nil && s.structResources[uri].info.Kind == "" {
+		return Operation{Kind: "resource", ID: uri, Name: info.Name, Target: uri}, nil, true
 	}
 	// An ambiguous resolution has no single policy to apply.
 	var op Operation
 	for id, t := range s.templates {
-		if t.match.Regexp().MatchString(uri) {
+		if s.structResources[id].info.Kind == "" && t.match.Regexp().MatchString(uri) {
 			if op.ID != "" {
-				return Operation{}, false
+				return Operation{}, nil, false
 			}
 			op = Operation{Kind: "resource_template", ID: id, Name: t.info.Name, Target: uri}
 		}
 	}
-	return op, op.ID != ""
+	return op, nil, op.ID != ""
 }
 
 type outputLimitKey struct{}
@@ -160,6 +185,8 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 
 		p := id.principal
 		var called registeredTool
+		var promptOp, resourceOp Operation
+		var resourceArgs map[string]string
 		switch req := req.(type) {
 		case *sdk.CallToolRequest:
 			if req.Params == nil {
@@ -190,8 +217,9 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 				return nil, unavailable()
 			}
 			name := req.Params.Name
-			args, _ := json.Marshal(req.Params.Arguments)
-			if !s.allowed(ctx, Operation{Kind: "prompt", ID: name, Name: name, Action: "call", Arguments: args}, nil) {
+			args := promptArguments(ctx, req.Params.Arguments, s.structPrompts[name].info.Kind != "")
+			promptOp = Operation{Kind: "prompt", ID: name, Name: name, Action: "call", Arguments: args}
+			if !s.allowed(ctx, promptOp, nil) {
 				if ctx.Err() != nil {
 					return operationTimeout(method)
 				}
@@ -202,9 +230,10 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 				return nil, unavailable()
 			}
 			uri := req.Params.URI
-			op, ok := s.readOperation(uri)
-			op.Action = "call"
-			if !ok || !s.allowed(ctx, op, nil) {
+			var ok bool
+			resourceOp, resourceArgs, ok = s.readOperation(uri)
+			resourceOp.Action = "call"
+			if !ok || !s.allowed(ctx, resourceOp, nil) {
 				if ctx.Err() != nil {
 					return operationTimeout(method)
 				}
@@ -248,7 +277,11 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 				cursor = req.Params.Cursor
 			}
 			items := visible(ctx, s, s.resources, func(info *sdk.Resource) Operation {
-				return Operation{Kind: "resource", ID: info.URI, Name: info.Name, Target: info.URI}
+				target := info.URI
+				if local, ok := s.structResources[info.URI]; ok {
+					target = local.uri.Canonical()
+				}
+				return Operation{Kind: "resource", ID: info.URI, Name: info.Name, Target: target}
 			})
 			result, err = page(s, p, method, cursor, items, limit, func(names []string, next string) sdk.Result {
 				return &sdk.ListResourcesResult{Resources: project(names, s.resources, func(r *sdk.Resource) *sdk.Resource { return r }),
@@ -271,6 +304,18 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 			if errors.Is(err, errGatewayRouteUnavailable) {
 				event.Outcome = "unavailable"
 				return nil, unavailable()
+			}
+		case *sdk.GetPromptRequest:
+			if local, ok := s.structPrompts[promptOp.ID]; ok {
+				result, err = s.getStructPrompt(ctx, promptOp, local)
+			} else {
+				result, err = next(ctx, method, req)
+			}
+		case *sdk.ReadResourceRequest:
+			if local, ok := s.structResources[resourceOp.ID]; ok {
+				result, err = s.readStructResource(ctx, resourceOp, resourceArgs, local)
+			} else {
+				result, err = next(ctx, method, req)
 			}
 		default:
 			result, err = next(ctx, method, req)

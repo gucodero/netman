@@ -155,6 +155,7 @@ func TestNewPieces(t *testing.T) {
 		{"repository", "Stock", "cmd/server", "data/stock_repository.go", []string{"--source", "postgres,http,cache"}},
 		{"repository", "Greeting", "cmd/server", "data/greeting_repository.go", []string{"--source", "local"}},
 		{"controller", "Orders", "cmd/server", "api/orders_controller.go", nil},
+		{"mcp", "Orders", "cmd/server", "api/orders_mcp.go", nil},
 		{"repository", "ProductLinux", ".", "data/product_linux_repository.go", []string{"--source", "http"}},
 	} {
 		t.Run(c.kind+"/"+c.name, func(t *testing.T) {
@@ -186,6 +187,18 @@ func TestNewPieces(t *testing.T) {
 			if after["internal/orders/"+c.file] == "" || !strings.Contains(after["newman.yaml"], "# keep rules\r\n") ||
 				!strings.Contains(after["newman.yaml"], "# keep footer") {
 				t.Fatalf("missing scaffold or comments: %s", after["newman.yaml"])
+			}
+			if c.kind == "mcp" {
+				if !strings.Contains(after["newman.yaml"], `structs: "*MCP"`) ||
+					!strings.Contains(after["newman.yaml"], "/internal/*/api") {
+					t.Fatalf("missing shared MCP rule: %s", after["newman.yaml"])
+				}
+				code, out, msg := netman(cwd, "new", "mcp", "orders", "Inventory")
+				second := newSnapshot(t, dir)
+				if code != 0 || strings.Contains(msg, "NM603") || strings.Contains(out, "updated newman.yaml") ||
+					second["newman.yaml"] != after["newman.yaml"] || second["internal/orders/api/inventory_mcp.go"] == "" {
+					t.Fatalf("second MCP scaffold: %d\n%s\n%s", code, out, msg)
+				}
 			}
 			if c.name == "Stock" {
 				if _, ok := after["internal/orders/domain/stock.go"]; ok ||
@@ -255,6 +268,7 @@ func TestNewPiecesAfterInit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
+		{"new", "mcp", "orders", "Orders"},
 		{"new", "usecase", "orders", "CreateOrder"},
 		{"new", "repository", "--source", "postgres,http,cache", "orders", "Stock"},
 		{"new", "controller", "orders", "Orders"},

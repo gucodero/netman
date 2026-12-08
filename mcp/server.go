@@ -25,20 +25,22 @@ import (
 )
 
 type server struct {
-	cfg          Config
-	oauth        *oauthMount
-	api          http.Handler
-	remotes      []*remoteService
-	gateway      bool
-	routesByID   map[string]Route
-	protocol     *sdk.Server
-	slots        chan struct{}
-	cursorKey    []byte
-	wireOverhead int
-	tools        map[string]registeredTool
-	prompts      map[string]*sdk.Prompt
-	resources    map[string]*sdk.Resource
-	templates    map[string]registeredTemplate
+	cfg             Config
+	oauth           *oauthMount
+	api             http.Handler
+	remotes         []*remoteService
+	gateway         bool
+	routesByID      map[string]Route
+	protocol        *sdk.Server
+	slots           chan struct{}
+	cursorKey       []byte
+	wireOverhead    int
+	tools           map[string]registeredTool
+	prompts         map[string]*sdk.Prompt
+	resources       map[string]*sdk.Resource
+	templates       map[string]registeredTemplate
+	structPrompts   map[string]structOperation
+	structResources map[string]structOperation
 }
 
 type registeredTool struct {
@@ -184,6 +186,16 @@ func (c *Config) build(api http.Handler) (*server, error) {
 	if len(cfg.routes)+len(cfg.tools)+len(cfg.gateway) != 0 {
 		capabilities.Tools = &sdk.ToolCapabilities{}
 	}
+	for _, op := range cfg.structOperations {
+		switch op.info.Kind {
+		case "tool":
+			capabilities.Tools = &sdk.ToolCapabilities{}
+		case "prompt":
+			capabilities.Prompts = &sdk.PromptCapabilities{}
+		default:
+			capabilities.Resources = &sdk.ResourceCapabilities{}
+		}
+	}
 	s.protocol = sdk.NewServer(impl, &sdk.ServerOptions{
 		Instructions: cfg.Instructions,
 		Capabilities: capabilities,
@@ -274,8 +286,8 @@ func (s *server) register() error {
 			return fmt.Errorf("netman/mcp: composed tool %q requires an output schema", tool.Name)
 		}
 		op := Operation{Kind: "tool", ID: tool.Name, Name: tool.Name}
-		if err := s.registerTool(s.tools, op, tool.Description, tool.InputSchema, tool.OutputSchema, tool.Annotations,
-			func(ctx context.Context, op Operation, _ map[string]any, out *jsonschema.Schema) (*sdk.CallToolResult, error) {
+		if err := s.registerTool(s.tools, op, tool.Description, tool.InputSchema, tool.OutputSchema, tool.Annotations, false,
+			func(ctx context.Context, op Operation, _ map[string]any, out *jsonschema.Schema, _ func() error) (*sdk.CallToolResult, error) {
 				p := requestIdentity(ctx).principal
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
@@ -304,7 +316,14 @@ func (s *server) register() error {
 		item.authorize = tool.Authorize
 		s.tools[tool.Name] = item
 	}
-	return s.registerExtensions()
+	if err := s.registerExtensions(); err != nil {
+		return err
+	}
+	if err := s.registerStructs(); err != nil {
+		return err
+	}
+	s.installExtensions()
+	return nil
 }
 
 func (s *server) registerRoutes(routes []Route, remote *remoteService, reserved map[string]bool) error {
@@ -345,8 +364,8 @@ func (s *server) registerRoutes(routes []Route, remote *remoteService, reserved 
 		if remote != nil {
 			op.Service = remote.name
 		}
-		if err := s.registerTool(catalog, op, route.Description, route.InputSchema, route.OutputSchema, routeAnnotations(route),
-			func(ctx context.Context, op Operation, args map[string]any, out *jsonschema.Schema) (*sdk.CallToolResult, error) {
+		if err := s.registerTool(catalog, op, route.Description, route.InputSchema, route.OutputSchema, routeAnnotations(route), false,
+			func(ctx context.Context, op Operation, args map[string]any, out *jsonschema.Schema, _ func() error) (*sdk.CallToolResult, error) {
 				id := requestIdentity(ctx)
 				if !tenantMatches(args, id.principal.Tenant, route.TenantSelectors) {
 					if remote != nil {
@@ -385,8 +404,8 @@ func (s *server) registerRoutes(routes []Route, remote *remoteService, reserved 
 	return nil
 }
 
-func (s *server) registerTool(catalog map[string]registeredTool, op Operation, desc string, in, out json.RawMessage, a Annotations,
-	run func(context.Context, Operation, map[string]any, *jsonschema.Schema) (*sdk.CallToolResult, error)) error {
+func (s *server) registerTool(catalog map[string]registeredTool, op Operation, desc string, in, out json.RawMessage, a Annotations, local bool,
+	run func(context.Context, Operation, map[string]any, *jsonschema.Schema, func() error) (*sdk.CallToolResult, error)) error {
 	if !toolName.MatchString(op.Name) || catalog[op.Name].info != nil {
 		return fmt.Errorf("netman/mcp: invalid or duplicate tool name %q", op.Name)
 	}
@@ -415,10 +434,23 @@ func (s *server) registerTool(catalog map[string]registeredTool, op Operation, d
 		}
 		value, err := parseValue(op.Arguments)
 		args, ok := value.(map[string]any)
+		if local {
+			if err != nil {
+				return s.structError(ctx, op, malformedArguments(err))
+			}
+			if !ok {
+				return s.structError(ctx, op, argumentProblem("#", "must be an object"))
+			}
+			// Let the typed adapter report tagman errors before checking
+			// the published schema's constraints.
+			return run(ctx, op, nil, output, func() error {
+				return schemaArgumentProblem(input.Validate(value))
+			})
+		}
 		if err != nil || !ok || input.Validate(value) != nil {
 			return toolError("invalid_arguments", "The arguments do not match the input schema."), nil
 		}
-		return run(ctx, op, args, output)
+		return run(ctx, op, args, output, nil)
 	}}
 	return nil
 }

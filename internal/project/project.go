@@ -270,7 +270,7 @@ func renderInit(file, module string) ([]byte, error) {
 	tmpl.Funcs(template.FuncMap{
 		"initRules": func(module string) string {
 			var rules []layerRule
-			for _, kind := range []string{"controller", "usecase", "repository"} {
+			for _, kind := range []string{"controller", "mcp", "usecase", "repository"} {
 				rules = append(rules, rulesFor(module, NewRequest{Kind: kind})...)
 			}
 			return ruleLines(rules, "  ", "\n")

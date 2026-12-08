@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // What netman copies from the other two generators, which do not export
@@ -87,4 +88,18 @@ func isNamed(t types.Type, pkg, name string) bool {
 // isError reports whether t is error.
 func isError(t types.Type) bool {
 	return types.Identical(t, types.Universe.Lookup("error").Type())
+}
+
+// ValidJSONName reports whether a name of a json tag is one that encoding/json
+// uses; with any other, the field keeps its name.
+func ValidJSONName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if !strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", c) && !unicode.IsLetter(c) && !unicode.IsDigit(c) {
+			return false
+		}
+	}
+	return true
 }

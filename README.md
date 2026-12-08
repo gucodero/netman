@@ -49,7 +49,7 @@ actual o, con `-dir`, en otro, que puede no existir:
   `data/datasource` y `api`. `GET /hello/{name}` pasa por un caso de uso
   que lee el saludo de un repositorio con una fuente local. `?shout=true`
   lo convierte a mayúsculas y `/hello/nobody` devuelve 404.
-- `newman.yaml`, con las cuatro [reglas por capa](#newmanyaml) activas.
+- `newman.yaml`, con las cinco [reglas por capa](#newmanyaml) activas.
   Cubren también las piezas que agrega [`netman new`](#crear-features-y-piezas-con-netman-new).
 - `.gitattributes`, que marca `*_gen.go`, `*_gen_test.go` y
   `cmd/server/openapi.json` como `linguist-generated` para que GitHub
@@ -327,6 +327,22 @@ El paquete `netman` es lo que usan los handlers y el código generado:
 
 ### MCP embebido
 
+Para declarar operaciones de MCP en Go, crea un receptor con
+`netman new mcp orders Orders`. En `internal/orders/api`, añade métodos
+exportados con receptor `*OrdersMCP` y las directivas `//netman:tool`,
+`//netman:resource` o `//netman:prompt`. La opción `readonly` equivale a
+`readonly=true` y puedes escribir `readonly=false` explícitamente.
+
+Configura `NetmanMCP` con autenticación y autorización. La política recibe
+el ID, el tipo, la acción y los argumentos o la URI canónica del recurso
+declarado, con el esquema y el host en minúsculas. El método puede leer el
+actor y el tenant con `mcp.PrincipalFromContext(ctx)`. Newman
+resuelve el receptor en un scope por llamada y rechaza dependencias de
+`*http.Request`. `-inspect` muestra las declaraciones en `mcpOperations`.
+El manifiesto v1 `mcp.json` sigue describiendo las rutas HTTP seleccionadas.
+Consulta la [guía de structs MCP](site/src/content/docs/mcp/extensiones.mdx)
+y el [ejemplo orders](examples/orders).
+
 Escribe `//netman:mcp /mcp` en el comentario del paquete de `main` para
 montar Streamable HTTP. El montaje reserva ese path para todos los métodos
 HTTP. También se rechazan los patrones de ruta con comodines o prefijos
@@ -363,8 +379,8 @@ API que alcance alguno de esos paths impide el arranque. Al componer un
 `http.Handler` propio, reserva ambos paths y usa `ComposeWithRoutes` si
 puedes aportar todos los patrones de ruta.
 
-El [ejemplo orders](examples/orders) añade una herramienta compuesta y
-prueba el transporte con el cliente del SDK. El adaptador despacha las
+El [ejemplo orders](examples/orders) declara una herramienta, un recurso,
+una plantilla y un prompt en `OrdersMCP`. La prueba usa el cliente del SDK. El adaptador despacha las
 rutas por el handler HTTP con sus guards y middlewares.
 
 `mcp.json` describe las rutas seleccionadas aunque se omita el montaje.
@@ -467,6 +483,9 @@ rules:
   - structs: "*Controller"
     packages: "example.com/app/internal/*/api"
     lifetime: auto
+  - structs: "*MCP"
+    packages: "example.com/app/internal/*/api"
+    lifetime: auto
   - structs: "*UseCase"
     packages: "example.com/app/internal/*/usecase"
     lifetime: auto
@@ -492,8 +511,9 @@ Con `lifetime: auto`, un controller es singleton salvo que dependa de algo de
 la petición (un módulo `Scoped`, como uno que lee `*http.Request`): entonces
 newman crea uno por petición. Si una regla por capa no encuentra ningún tipo
 que coincida con su sufijo y su paquete, newman avisa (NM603) y genera igual.
-Por ejemplo, la regla de `*DataSource` avisa si todavía no hay fuentes en
-`internal/*/data/datasource`. Si falta la regla de `*UseCase` y
+La regla de `*MCP` avisa hasta que agregues el primer receptor. La de
+`*DataSource` avisa si todavía no hay fuentes en `internal/*/data/datasource`.
+Si falta la regla de `*UseCase` y
 `HelloController` pide un `*usecase.GreetUseCase`, newman informa
 `no provider for *usecase.GreetUseCase` (NM401).
 
@@ -510,6 +530,9 @@ Cada directiva va en el comentario de lo que describe, y ocupa toda su línea:
 | `//netman:title Users API` | el paquete de `main` | título de la API en `openapi.json` |
 | `//netman:version 1.2.0` | el paquete de `main` | versión de la API en `openapi.json` |
 | `//netman:openapi /openapi.json` | el paquete de `main` | ruta en la que la aplicación sirve `openapi.json` |
+| `//netman:tool readonly` | un método de un struct `*MCP` | declara una herramienta MCP |
+| `//netman:resource orders://shop/status` | un método de un struct `*MCP` | declara un recurso o plantilla MCP |
+| `//netman:prompt preview` | un método de un struct `*MCP` | declara un prompt MCP |
 | `//netman:mcp /mcp` | un método, el tipo del controller o el paquete de `main` | selecciona rutas, excluye con `-` o fija el ID con `id=RouteID` en el método, o monta el transporte en el paquete |
 
 Con `//netman:prefix /users`, `//netman:get /{id}` es `GET /users/{id}`, y
@@ -884,6 +907,7 @@ netman new feature [-dry-run] <feature>
 netman new usecase [-dry-run] <feature> <Nombre>
 netman new repository [-dry-run] --source postgres,http,cache,local <feature> <Nombre>
 netman new controller [-dry-run] <feature> <Nombre>
+netman new mcp [-dry-run] <feature> <Nombre>
 ```
 
 Ejecuta estos comandos desde cualquier directorio del módulo, con los flags
@@ -905,8 +929,12 @@ cubiertos por reglas activas, las conservan con sus tiempos de vida y
 comentarios. Si solo algunos están cubiertos, el comando sale con 1 antes
 de escribir, también con `-dry-run`. El mensaje indica el archivo y la línea
 de las reglas que cubren cada tipo, enumera los tipos sin regla y pide usar
-una regla que los cubra a todos. `netman new` nunca añade reglas exactas
-por tipo. Al regenerar, newman comprueba los solapamientos (NM602).
+una regla que los cubra a todos. Si el receptor nuevo no está cubierto,
+`netman new mcp` añade una regla exacta para su tipo y paquete cuando
+alguna regla ya cubre otro struct MCP del módulo. Si ningún struct MCP
+está cubierto, añade la regla compartida `*MCP` de `init` para
+`internal/*/api`. Las reglas nuevas usan `lifetime: auto`. Al regenerar,
+newman comprueba los solapamientos (NM602).
 Los comandos de pieza
 rechazan un `newman.yaml` en el directorio de la entrada o en cualquier
 directorio entre la entrada y la raíz. El esqueleto solo escribe sus cinco
@@ -930,7 +958,8 @@ Con MCP, `-check` incluye `mcp_gen.go` y `mcp.json`. Al quitar el
 montaje y la última selección se retira el manifiesto que lleva la marca de netman y se conserva
 el Go vacío en el paquete de salida. En `-inspect`, `program.api.mcp` da
 la ruta de montaje y `program.routes[].mcp` da el `routeId` y el nombre base
-de la selección estática.
+de la selección estática. `program.mcpOperations` describe los métodos de
+structs, incluidos el contrato y su ubicación.
 
 #### Catálogo
 
@@ -1125,6 +1154,12 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT505 | Una ruta MCP carece de comentario | aviso |
 | NT506 | La extensión NetmanMCP falta o tiene una firma inválida | error |
 | NT507 | Un destino MCP está ocupado por un archivo ajeno | error |
+| NT508 | Receptor MCP inválido | error |
+| NT509 | Firma o DTO de MCP inválido | error |
+| NT510 | URI de recurso MCP inválida o solapada | error |
+| NT511 | Falta el montaje de MCP | error |
+| NT512 | La operación MCP depende de una petición HTTP | error |
+| NT513 | Falta la regla de Newman para el receptor MCP | error |
 | NT901 | Error interno de netman | error |
 <!-- diagnostics:end -->
 

@@ -101,8 +101,7 @@ func TestREADMEExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The example has no repository or data source: newman warns about
-	// their rules, and nothing else is wrong.
+	// Newman warns about the rules for types the example does not use.
 	for _, d := range res.Diagnostics {
 		if d.Code != "NM603" {
 			t.Errorf("the example of the README does not generate:\n%s\n\n%s", res.Diagnostics.Format(dir), users)

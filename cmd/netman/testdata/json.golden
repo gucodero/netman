@@ -53,6 +53,29 @@ program.routes[].guards[]: string
 program.routes[].middlewares: array, optional
 program.routes[].middlewares[]: string
 program.routes[].client: string
+program.mcpOperations: array, optional
+program.mcpOperations[]: object
+program.mcpOperations[].kind: string
+program.mcpOperations[].id: string
+program.mcpOperations[].name: string
+program.mcpOperations[].package: string
+program.mcpOperations[].receiver: string
+program.mcpOperations[].method: string
+program.mcpOperations[].file: string
+program.mcpOperations[].line: number
+program.mcpOperations[].column: number
+program.mcpOperations[].doc: string
+program.mcpOperations[].inputSchema: encoded by json.RawMessage, optional
+program.mcpOperations[].outputSchema: encoded by json.RawMessage, optional
+program.mcpOperations[].annotations: object by key, optional
+program.mcpOperations[].annotations{}: boolean
+program.mcpOperations[].arguments: array, optional
+program.mcpOperations[].arguments[]: object
+program.mcpOperations[].arguments[].name: string
+program.mcpOperations[].arguments[].description: string, optional
+program.mcpOperations[].arguments[].required: boolean
+program.mcpOperations[].uri: string, optional
+program.mcpOperations[].mime: string, optional
 program.api: object
 program.api.title: string
 program.api.version: string

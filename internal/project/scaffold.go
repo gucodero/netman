@@ -77,10 +77,14 @@ func scaffold(dir, module string, r NewRequest, domainFiles []string) ([]newFile
 		stem := strings.ToLower(strings.Join(parts, "_"))
 		data.Slug = strings.ReplaceAll(stem, "_", "-")
 		data.Private = strings.ToLower(parts[0]) + strings.Join(parts[1:], "")
-		add("domain/errors.go", "errors", true)
+		if r.Kind != "mcp" {
+			add("domain/errors.go", "errors", true)
+		}
 		switch r.Kind {
 		case "usecase":
 			add("usecase/"+productionName(stem, "usecase"), "usecase", false)
+		case "mcp":
+			add("api/"+stem+"_mcp.go", "mcp", false)
 		case "controller":
 			add("api/problems.go", "problems", true)
 			add("api/"+stem+"_controller.go", "controller", false)

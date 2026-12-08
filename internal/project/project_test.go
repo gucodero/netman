@@ -127,7 +127,8 @@ func TestInit(t *testing.T) {
 	} {
 		cmd := exec.Command("go", args...)
 		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 && (args[0] == "generate" || args[0] == "tool") {
+		if out, err := cmd.CombinedOutput(); err != nil ||
+			(args[0] == "generate" || args[0] == "tool") && !strings.HasSuffix(string(out), ": newman: warning: rule structs: \"*MCP\" of newman.yaml matches no type of the scanned packages (NM603)\n") {
 			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
@@ -135,8 +136,7 @@ func TestInit(t *testing.T) {
 		t.Errorf("AGENTS.md: %.40q", b)
 	}
 
-	// The new application generates without a warning: what netman init
-	// writes is the first thing that its user reads.
+	// Newman reports the unused MCP rule until the application adds a receiver.
 	generate := func() gen.Diagnostics {
 		t.Helper()
 		res, err := gen.Run(context.Background(), gen.Config{Dir: dir, Patterns: []string{"./..."}})
@@ -145,8 +145,8 @@ func TestInit(t *testing.T) {
 		}
 		return res.Diagnostics
 	}
-	if diags := generate(); len(diags) > 0 {
-		t.Errorf("the new application generates with diagnostics:\n%s", diags.Format(dir))
+	if diags := generate(); len(diags) != 1 || diags[0].Code != "NM603" || !strings.Contains(diags[0].Message, `structs: "*MCP"`) {
+		t.Errorf("want only the unused MCP rule warning:\n%s", diags.Format(dir))
 	}
 
 	// A second time, it writes nothing.

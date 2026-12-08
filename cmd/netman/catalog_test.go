@@ -332,8 +332,12 @@ func TestCatalogOrders(t *testing.T) {
 	got := readCatalogFile(t, path)
 	catalogGolden(t, "catalog-orders.jsonl", got)
 	for _, p := range catalogPieces(t, got) {
-		if p.Feature != "" || !strings.HasPrefix(p.At, "examples/orders/") {
-			t.Errorf("unexpected feature or path in flat example: %+v", p)
+		wantFeature := ""
+		if strings.HasPrefix(p.Kind, "mcp") {
+			wantFeature = "orders"
+		}
+		if p.Feature != wantFeature || !strings.HasPrefix(p.At, "examples/orders/") {
+			t.Errorf("unexpected feature or path: %+v", p)
 		}
 	}
 }

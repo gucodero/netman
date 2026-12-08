@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/gucodero/netman/examples/orders/internal/orders/api"
 	"github.com/gucodero/newman"
 )
 
@@ -14,9 +15,9 @@ import (
 // modules are cached in lazily initialized slots; factory modules are
 // rebuilt on every resolution.
 type newmanModules struct {
-	ordersMCPSingletonLazy newman.Lazy[*OrdersMCP]
-	ordersGuardLazy        newman.Lazy[*OrdersGuard]
-	ordersControllerLazy   newman.Lazy[*OrdersController]
+	ordersMCPLazy        newman.Lazy[*api.OrdersMCP]
+	ordersGuardLazy      newman.Lazy[*OrdersGuard]
+	ordersControllerLazy newman.Lazy[*OrdersController]
 	// replacements is nil outside tests; see newmanReplace.
 	replacements  *newmanReplacements
 	containerOnce sync.Once
@@ -27,9 +28,9 @@ type newmanModules struct {
 // for a singleton whose Lazy slot holds a replacement, the replacement
 // function for the others.
 type newmanReplacements struct {
-	ordersMCPSingleton bool
-	ordersGuard        bool
-	ordersController   bool
+	ordersMCP        bool
+	ordersGuard      bool
+	ordersController bool
 }
 
 // newmanInstance holds every module. Its zero value is ready to use:
@@ -47,7 +48,7 @@ func (m *newmanModules) setup() *newman.Container {
 // register registers every module in m.container, which calls it before
 // its first lookup. Registering a module does not build it.
 func (m *newmanModules) register(*newman.Container) {
-	newman.Bind[*OrdersMCP](m.container, newman.ScopeSingleton, m.ordersMCPSingleton)
+	newman.Bind[*api.OrdersMCP](m.container, newman.ScopeSingleton, m.ordersMCP)
 	newman.Bind[*OrdersGuard](m.container, newman.ScopeSingleton, m.ordersGuard)
 	newman.Bind[*OrdersController](m.container, newman.ScopeSingleton, m.ordersController)
 }
@@ -88,17 +89,17 @@ func (r newmanReplacer) modules() *newmanModules {
 	return m
 }
 
-// OrdersMCPSingleton replaces the *OrdersMCP module
-// (main.NewOrdersMCPSingleton) with v until the test ends. The value it replaces, if
+// OrdersMCP replaces the *api.OrdersMCP module
+// (api.NewOrdersMCP) with v until the test ends. The value it replaces, if
 // already built, is closed if it has a Close method; v is never closed.
 // Singletons that keep it are built again.
-func (r newmanReplacer) OrdersMCPSingleton(v *OrdersMCP) {
+func (r newmanReplacer) OrdersMCP(v *api.OrdersMCP) {
 	m := r.modules()
-	m.ordersMCPSingletonLazy.Set(v)
-	m.replacements.ordersMCPSingleton = true
+	m.ordersMCPLazy.Set(v)
+	m.replacements.ordersMCP = true
 	r.t.Cleanup(func() {
-		m.replacements.ordersMCPSingleton = false
-		m.ordersMCPSingletonLazy.Reset()
+		m.replacements.ordersMCP = false
+		m.ordersMCPLazy.Reset()
 	})
 }
 
@@ -166,14 +167,14 @@ func (s *newmanScope) End(err error) error {
 	return err
 }
 
-// ordersMCPSingleton provides *OrdersMCP (singleton) using main.NewOrdersMCPSingleton.
-func (m *newmanModules) ordersMCPSingleton() (*OrdersMCP, error) {
-	return m.ordersMCPSingletonLazy.Get(m.buildOrdersMCPSingleton)
+// ordersMCP provides *api.OrdersMCP (singleton) using api.NewOrdersMCP.
+func (m *newmanModules) ordersMCP() (*api.OrdersMCP, error) {
+	return m.ordersMCPLazy.Get(m.buildOrdersMCP)
 }
 
-// buildOrdersMCPSingleton calls main.NewOrdersMCPSingleton. It runs at most once successfully.
-func (m *newmanModules) buildOrdersMCPSingleton() (out *OrdersMCP, err error) {
-	return NewOrdersMCPSingleton(), nil
+// buildOrdersMCP calls api.NewOrdersMCP. It runs at most once successfully.
+func (m *newmanModules) buildOrdersMCP() (out *api.OrdersMCP, err error) {
+	return api.NewOrdersMCP(), nil
 }
 
 // ordersGuard provides *OrdersGuard (singleton) using main.NewOrdersGuard.

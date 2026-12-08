@@ -111,7 +111,7 @@ func allowsLayerImport(feature, layer, path, local string, std, external bool) b
 	case "data/datasource":
 		return external || target == feature && dest == "domain" || under(local, "internal/platform")
 	case "api":
-		return dest == "domain" || dest == "usecase" || path == runtimePath
+		return dest == "domain" || dest == "usecase" || path == runtimePath || path == runtimePath+"/mcp"
 	}
 	return false
 }

@@ -133,7 +133,11 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 	if bug != nil {
 		return failed(append(diags, *bug)), nil
 	}
-	mcpFiles, err := generateMCP(prog, tres.Program, outDir, cfg.Overlay, loaded.NetmanFiles)
+	contracts, err := openapi.MCPContracts(prog, tres.Program)
+	if err != nil {
+		return nil, err
+	}
+	mcpFiles, err := generateMCP(prog, tres.Program, outDir, cfg.Overlay, loaded.NetmanFiles, contracts)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +157,7 @@ func run(ctx context.Context, cfg Config) (*Result, error) {
 		}
 	}
 
-	res := &Result{Program: describe(prog, nres.Program, tres.Program)}
+	res := &Result{Program: describe(prog, nres.Program, tres.Program, contracts...)}
 	for _, f := range tres.Files {
 		res.Files = append(res.Files, File{Path: f.Path, Source: f.Source})
 	}

@@ -294,6 +294,7 @@ func trimPiece(ctx context.Context, piece catalog.Piece, key catalogCursor, offs
 	piece.Method = trimText(piece.Method, 32)
 	piece.Pattern = trimText(piece.Pattern, 1024)
 	piece.MCPName = trimText(piece.MCPName, 128)
+	piece.URI = trimText(piece.URI, 1024)
 	out := pieceOutput{Piece: piece, Truncated: true,
 		Detail: "Pass relationCursor as cursor with the same query or feature for more relations. See the source at at for full text."}
 	next := min(offset, len(uses)+len(usedBy))
@@ -337,7 +338,7 @@ func (d *development) find(ctx context.Context, in findInput) (piecesOutput, err
 		return piecesOutput{}, errors.New("query must contain search text")
 	}
 	return d.pieces(ctx, in.Cursor, "find:"+query, 0, in.Limit, func(p catalog.Piece) bool {
-		return strings.Contains(strings.ToLower(strings.Join([]string{p.ID, p.Doc, p.Kind, p.Feature, p.Method + " " + p.Pattern, p.MCPName}, "\n")), query)
+		return strings.Contains(strings.ToLower(strings.Join([]string{p.ID, p.Doc, p.Kind, p.Feature, p.Method + " " + p.Pattern, p.MCPName, p.URI}, "\n")), query)
 	})
 }
 
@@ -420,7 +421,7 @@ func (d *development) route(ctx context.Context, in routeInput) (routeOutput, er
 }
 
 type newInput struct {
-	Kind     string   `json:"kind" jsonschema:"feature, usecase, repository or controller"`
+	Kind     string   `json:"kind" jsonschema:"feature, usecase, repository, controller or mcp"`
 	Feature  string   `json:"feature" jsonschema:"Feature name in lower case with underscores"`
 	Name     string   `json:"name,omitempty" jsonschema:"PascalCase piece name without the kind suffix"`
 	Sources  []string `json:"sources,omitempty" jsonschema:"Ordered repository sources: postgres, http, cache or local"`

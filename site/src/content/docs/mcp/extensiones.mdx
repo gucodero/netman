@@ -1,79 +1,116 @@
 ---
 title: Herramientas, recursos y prompts propios
-description: Registra operaciones y contenido propios en el hook NetmanMCP.
+description: Declara operaciones MCP con métodos de Go y directivas de netman.
 ---
 
 import { Code } from '@astrojs/starlight/components';
-import example from '../../../../../examples/orders/mcp.go?raw';
+import example from '../../../../../examples/orders/internal/orders/api/orders_mcp.go?raw';
+import config from '../../../../../examples/orders/mcp.go?raw';
 
-export const snippet = (name) => example.match(new RegExp(`^func ${name}[^]*?^}`, 'm'))[0];
+export const snippet = (start, end) => example.slice(example.indexOf(start), end ? example.indexOf(end) : example.length).trim();
 
-Las directivas `//netman:mcp` seleccionan rutas HTTP. Para una
-herramienta propia, un recurso, una plantilla de recurso o un prompt
-no hay directiva. Regístralos en Go dentro de `NetmanMCP` y devuelve
-los errores de registro.
+## 1. Crea el receptor
 
-Los fragmentos salen del [archivo completo del ejemplo orders](https://github.com/gucodero/netman/blob/main/examples/orders/mcp.go).
-El alias `sdk` importa `github.com/modelcontextprotocol/go-sdk/mcp` y
-`netmanmcp` importa `github.com/gucodero/netman/mcp`.
+Desde la raíz de la aplicación, crea el receptor con `netman new mcp`.
+Si la feature es nueva, créala primero con `netman new feature orders`.
 
-## 1. Registra una herramienta con AddTool
+```sh
+netman new mcp -dry-run orders Orders
+netman new mcp orders Orders
+```
 
-`orders_review` recibe un SKU, comprueba el stock y calcula el total
-de la vista previa. Declara los esquemas JSON de entrada y salida, el
-handler y su autorización adicional. El valor que devuelve el handler
-es el resultado estructurado completo.
+El comando escribe `internal/orders/api/orders_mcp.go`. La regla
+`*MCP` de Newman que instala `netman init` cubre esos structs en
+`internal/*/api` con `lifetime: auto`. Si hace falta una regla para el
+receptor nuevo, `netman new mcp` actualiza `newman.yaml`.
 
-<Code lang="go" code={snippet('registerReviewTool') + '\n\n' + snippet('[(][*]OrdersMCP[)] review')} />
+<Code lang="go" code={snippet('// OrdersMCP', 'type ReviewIn')} />
 
-## 2. Registra un recurso con AddResource
+## 2. Declara una herramienta
 
-Publica una guía de pedidos en una URI fija. El cliente la lee por URI.
+`//netman:tool` publica el método como `orders_review`. El nombre se
+deriva del receptor y el método. Netman genera los esquemas a partir
+de los tipos de entrada y salida. `readonly` equivale a `readonly=true`.
 
-<Code lang="go" code={snippet('registerOrderGuide')} />
+<Code lang="go" code={snippet('type ReviewIn', '// Status')} />
 
-## 3. Registra una plantilla con AddResourceTemplate
+## 3. Publica un recurso con URI fija
 
-Publica el patrón `orders://items/{sku}`. El cliente expande la plantilla
-y pide una URI concreta, por ejemplo `orders://items/A42`. El handler
-recibe esa URI y la política del ejemplo permite leer únicamente ese SKU.
+El cliente lee el estado de la tienda en `orders://shop/status`.
+El recurso devuelve JSON por defecto.
 
-<Code lang="go" code={snippet('registerItemTemplate')} />
+<Code lang="go" code={snippet('// Status', 'type StockIn')} />
 
-## 4. Registra un prompt con AddPrompt
+## 4. Publica una plantilla de recurso
 
-Declara el argumento `sku` y devuelve un mensaje que guía al cliente
-para revisar el pedido.
+Cada variable de la URI ocupa un segmento entero y corresponde a un
+campo `string` con el mismo nombre JSON. Por ejemplo, el cliente puede
+leer `orders://shop/stock/A42`.
 
-<Code lang="go" code={snippet('registerReviewPrompt')} />
+<Code lang="go" code={snippet('type StockIn', 'type SummaryIn')} />
 
-## 5. Conecta los registros y la política
+## 5. Declara un prompt
 
-<Code lang="go" code={snippet('NetmanMCP') + '\n\n' + snippet('authorizeOrders')} />
+`//netman:prompt` publica `orders_summary`. Los argumentos `string` son
+obligatorios y los campos `*string` son opcionales.
 
-`Config.Authorize` se aplica al listado y al uso de los cuatro tipos.
-Una herramienta de `AddTool` exige además que su propio `Tool.Authorize`
-permita la operación. `Operation.Kind` distingue las clases, aunque
-una herramienta y un prompt compartan nombre. En un recurso fijo, el
-ID es la URI. En una plantilla, el ID es el patrón y `Target` contiene
-la URI concreta durante la lectura.
+<Code lang="go" code={snippet('type SummaryIn')} />
 
-Estos handlers se ejecutan fuera del despacho de rutas HTTP. Si uno
-necesita módulos scoped, abre un scope por llamada con `newmanBeginScope`
-y los argumentos de `NewmanScope`. Resuelve los módulos en ese scope
-y ciérralo con `End(err)`, propagando el error que devuelve. Para
-obtener el principal verificado en un handler de recursos o prompts usa
-`netmanmcp.PrincipalFromContext(ctx)`.
+## 6. Configura la política y usa el principal
 
-## 6. Prueba el ejemplo
+Monta Streamable HTTP con `//netman:mcp /mcp` en el comentario del
+paquete de salida. Configura `Authenticate` y `Authorize` en `NetmanMCP`.
+El ejemplo permite a ambos actores usar las operaciones propias y
+reserva `orders_create` para el comprador.
 
-Desde la raíz del repositorio, ejecuta `go test ./examples/orders`.
-La prueba usa el cliente oficial del SDK para llamar a la herramienta,
-leer las dos clases de recursos y obtener el prompt.
+<Code lang="go" code={config.slice(config.indexOf('func NetmanMCP')).trim()} />
 
-Para conectarte desde un cliente interactivo, ejecuta
-`go run ./examples/orders` y usa `Authorization: Bearer demo-buyer`
-o `Authorization: Bearer demo-reviewer` en `/mcp`. El comprador también
-puede llamar a `orders_create`.
+`Authorize` se aplica al listado y al uso de cada operación. En una
+lectura de recurso, el ID identifica la URI fija o el patrón y `Target`
+contiene la URI concreta en forma canónica. Por ejemplo,
+`orders://shop/stock/%41%34%32` se autoriza con el mismo `Target` que
+`orders://shop/stock/A42`. Usa los argumentos o el `Target` para
+comprobar el acceso al objeto. El receptor recibe los segmentos
+decodificados y puede consultar el actor y el tenant verificados con
+`mcp.PrincipalFromContext(ctx)`. Newman abre un scope por llamada
+autorizada y validada.
+
+## 7. Comprueba los errores de argumentos
+
+Una herramienta devuelve `isError: true` con un objeto JSON en el
+bloque de texto. Una clave desconocida como `skuu` devuelve
+`http_400` con `#/skuu` en `recovery.fields`. Si falla una regla de
+tagman, devuelve `http_422` con el puntero y los detalles de la regla.
+Los recursos y prompts devuelven `-32602` con el objeto en
+`error.data`. Escribe mensajes de validadores sin valores recibidos
+ni datos internos. `MapProblem` puede redactar el texto enviado por MCP.
+
+## 8. Regenera y prueba
+
+En la aplicación, ejecuta `go generate ./...`. Revisa `mcpOperations`
+con `netman -inspect ./...` y comprueba los archivos generados con
+`netman -check ./...`.
+
+Desde la raíz del repositorio de netman, ejecuta
+`go test ./examples/orders`. Para probar con un cliente interactivo,
+ejecuta `go run ./examples/orders` y conecta por Streamable HTTP a
+`/mcp` con `Authorization: Bearer demo-buyer` o
+`Authorization: Bearer demo-reviewer`. Lista las operaciones, llama a
+`orders_review` y pide `orders_summary` con `{"sku":"A42"}`. Lee
+`orders://shop/status` y `orders://shop/stock/A42`. Comprueba que
+solo el comprador puede invocar `orders_create`.
+
+## Registro en Go
+
+Para esquemas escritos a mano o handlers dinámicos, registra las
+operaciones en `NetmanMCP` con `AddTool`, `AddResource`,
+`AddResourceTemplate` o `AddPrompt`. Devuelve los errores de registro
+y configura la autorización de cada herramienta añadida con `AddTool`,
+además de `Config.Authorize`. Por ejemplo, con un descriptor de recurso
+del SDK y su handler ya definidos, la última línea del hook puede ser:
+
+```go
+return m.AddResource(resource, readResource)
+```
 
 **Siguiente:** [Escrituras con confirmación](/netman/mcp/escrituras/).

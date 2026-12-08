@@ -13,6 +13,7 @@ const newUsage = `usage: netman new feature [-dry-run] <feature>
        netman new usecase [-dry-run] <feature> <Name>
        netman new repository [-dry-run] --source postgres,http,cache,local <feature> <Name>
        netman new controller [-dry-run] <feature> <Name>
+       netman new mcp [-dry-run] <feature> <Name>
 
 Create a feature skeleton or add a piece and regenerate the application.
 Use -dry-run to print the plan without writing files or generating code.
@@ -28,7 +29,7 @@ func runNew(cwd string, args []string, stdout, stderr io.Writer) int {
 	case "-h", "-help", "--help", "--h":
 		fmt.Fprint(stderr, newUsage)
 		return 0
-	case "feature", "usecase", "repository", "controller":
+	case "feature", "usecase", "repository", "controller", "mcp":
 	default:
 		fmt.Fprintf(stderr, "netman: unknown new command %q\n%s", kind, newUsage)
 		return 2

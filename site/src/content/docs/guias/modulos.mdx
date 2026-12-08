@@ -75,6 +75,9 @@ rules:
   - structs: "*Controller"
     packages: "example.com/app/internal/*/api"
     lifetime: auto
+  - structs: "*MCP"
+    packages: "example.com/app/internal/*/api"
+    lifetime: auto
   - structs: "*UseCase"
     packages: "example.com/app/internal/*/usecase"
     lifetime: auto
