@@ -849,6 +849,9 @@ netman [generate] [flags] [packages]
 de `gateway.yaml` o comprueba la salida. Ambos comandos `mcp … init`
 aceptan un directorio nuevo o uno existente vacío.
 
+`netman mcp dev [-C dir]` sirve el [MCP de desarrollo](#mcp-de-desarrollo)
+por stdio desde el módulo de la aplicación.
+
 `netman catalog [-md] [-check] [-out file] [-tags t] [packages]` indexa
 el código de la aplicación. Consulta [Catálogo](#catálogo).
 
@@ -959,6 +962,38 @@ enlace del puerto con su implementación. Consulta el [formato y las clases
 de piezas](doc/diseno-mcp.md#7-catálogo-y-mcp-de-desarrollo) o la
 [guía Catálogo](https://gucodero.github.io/netman/guias/catalogo/).
 
+#### MCP de desarrollo
+
+Ejecuta `go tool netman mcp dev` desde el módulo si netman está declarado
+como herramienta en `go.mod`. Con el binario instalado puedes seleccionar
+otro directorio de la aplicación con `netman mcp dev -C dir`. El cliente
+habla MCP por stdin y stdout. Los diagnósticos de arranque y los mensajes
+del generador van a stderr.
+
+`find` busca en el catálogo en memoria, `feature` lista piezas y rutas con
+sus relaciones, y `route` recibe un ID, un nombre MCP o `METHOD /pattern`.
+`find` y `feature` permiten continuar con `cursor`. Si cambia el catálogo,
+repite la consulta desde la primera página. El catálogo se actualiza
+al detectar cambios en los archivos Go del módulo o en la configuración
+que afecta al análisis. Además de los metadatos, compara el contenido
+cuando la resolución del reloj del sistema de archivos podría ocultar un
+cambio reciente.
+`check` devuelve diagnósticos y deriva. `explain` consulta un código NT
+incluso cuando el análisis falla.
+
+`new` devuelve el plan de `netman new -dry-run` por defecto. Para aplicar,
+repite los mismos argumentos con `apply: true` y la `revision` obligatoria
+de la vista previa emitida por ese servidor. Si cambia el módulo o
+reinicias el servidor, pide otra vista previa. Ante un fallo, el servidor
+revierte los cambios propios que siguen intactos y devuelve los pendientes
+en `remaining`.
+
+Las escrituras se confinan al módulo. Go puede leer dependencias externas,
+incluidos `replace` locales, que quedan fuera de la revisión. El servidor
+desactiva `go.work` y las descargas para sus comandos después de arrancar.
+El comando `go tool` que lo inicia usa el entorno de Go del cliente. La
+guía del sitio incluye la configuración para Claude Code y Codex.
+
 #### La salida JSON
 
 `-json` e `-inspect` escriben en stdout un objeto, que es la interfaz para
@@ -1010,6 +1045,8 @@ err = res.Write()      // o res.Check(), como -check
 
 `res.Apply()` escribe como `Write` y devuelve además qué hizo con cada
 archivo: `written`, `removed` o `up-to-date`.
+`res.CheckIn(root)` y `res.ApplyIn(root)` usan un `*os.Root` abierto en la
+raíz del módulo para limitar las operaciones a ese directorio.
 
 ### Límites
 

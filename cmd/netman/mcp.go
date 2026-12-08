@@ -4,17 +4,21 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 
 	"github.com/gucodero/netman/internal/mcpbin"
+	"github.com/gucodero/netman/internal/mcpdev"
 )
 
 const mcpUsage = `usage: netman mcp init [-manifest file] ./cmd/mcp
        netman mcp generate [-check] [directory]
+       netman mcp dev [-C dir]
        netman mcp gateway init <directory>
        netman mcp gateway generate [-check] [directory]
 `
 
-func runMCP(cwd string, args []string, stderr io.Writer) int {
+func runMCP(cwd string, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprint(stderr, mcpUsage)
 		return 0
@@ -27,6 +31,33 @@ func runMCP(cwd string, args []string, stderr io.Writer) int {
 	fs.Usage = func() { fmt.Fprint(stderr, mcpUsage) }
 	var err error
 	switch args[0] {
+	case "dev":
+		dir := fs.String("C", ".", "directory in the application module")
+		if status, done := parse(fs, args[1:]); done {
+			return status
+		}
+		if *dir == "" || fs.NArg() != 0 {
+			fs.Usage()
+			return 2
+		}
+		if !filepath.IsAbs(*dir) {
+			*dir = filepath.Join(cwd, *dir)
+		}
+		// This command owns the process. Keep all Go subprocesses offline,
+		// inside this module's workspace and in read-only module mode.
+		for key, value := range map[string]string{
+			"GOWORK": "off", "GOPROXY": "off", "GOSUMDB": "off",
+			"GOTOOLCHAIN": "local", "GOFLAGS": "-mod=readonly",
+			"GONOPROXY": "none", "GOVCS": "*:off",
+			"GOPACKAGESDRIVER": "off",
+		} {
+			if err := os.Setenv(key, value); err != nil {
+				return fail(stderr, err)
+			}
+		}
+		ctx, stop := signalContext()
+		defer stop()
+		err = mcpdev.Serve(ctx, *dir, os.Stdin, stdout, stderr)
 	case "init":
 		manifest := fs.String("manifest", "cmd/server/mcp.json", "local mcp.json to pin")
 		if status, done := parse(fs, args[1:]); done {

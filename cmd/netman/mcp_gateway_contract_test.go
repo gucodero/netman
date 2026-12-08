@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -56,7 +57,7 @@ paths:
 	run := func(want string, flags ...string) {
 		t.Helper()
 		var stderr bytes.Buffer
-		code := runMCP(dir, append([]string{"gateway", "generate"}, flags...), &stderr)
+		code := runMCP(dir, append([]string{"gateway", "generate"}, flags...), io.Discard, &stderr)
 		if (want == "" && code != 0) || (want != "" && (code != 1 || !strings.Contains(stderr.String(), want))) {
 			t.Fatalf("exit %d, diagnostic %q, want %q", code, stderr.String(), want)
 		}

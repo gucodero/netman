@@ -9,6 +9,21 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- `netman mcp dev [-C dir]` ofrece seis herramientas de desarrollo por
+  stdio. Consulta rutas y relaciones del catálogo en memoria, comprueba la
+  deriva, explica diagnósticos y planifica scaffolds. Para aplicar `new`,
+  exige `apply: true` y la `revision` de la vista previa para los mismos
+  argumentos y archivos. Si la escritura falla, devuelve los cambios que
+  quedaron tras intentar revertirla. `find` y `feature` admiten
+  paginación, incluso para las relaciones de una pieza grande.
+
+### Cambiado
+
+- `netman new` rechaza destinos generados que sean enlaces simbólicos
+  o estén bajo un directorio enlazado.
+
 ## [0.10.0] - 2026-12-07
 
 ### Agregado

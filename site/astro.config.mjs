@@ -67,6 +67,7 @@ export default defineConfig({
 						'guias/openapi',
 						'guias/mcp',
 						'guias/catalogo',
+						'guias/mcp-desarrollo',
 						'guias/proyecto-existente',
 					],
 				},

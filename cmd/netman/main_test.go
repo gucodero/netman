@@ -80,6 +80,25 @@ func TestGenerateMissingMCPChecksums(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "cmd", "server", "mcp.go"), []byte(hook+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The netman tool now imports the SDK, so Init already records its sums.
+	// Remove those sums to exercise the diagnostic for an incomplete go.sum.
+	sumPath := filepath.Join(dir, "go.sum")
+	sums, err := os.ReadFile(sumPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var remaining strings.Builder
+	for line := range strings.SplitAfterSeq(string(sums), "\n") {
+		if !strings.HasPrefix(line, "github.com/modelcontextprotocol/go-sdk ") {
+			remaining.WriteString(line)
+		}
+	}
+	if remaining.Len() == len(sums) {
+		t.Fatal("init did not record MCP SDK checksums")
+	}
+	if err := os.WriteFile(sumPath, []byte(remaining.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	const message = "missing go.sum entries; run go mod tidy in the application module"
 	if code, stdout, stderr := netman(dir, "./..."); code != 1 || stdout != "" || stderr != "netman: "+message+"\n" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)

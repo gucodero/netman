@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +17,7 @@ func TestMCPGateway(t *testing.T) {
 	run := func(cwd string, wantCode int, args ...string) string {
 		t.Helper()
 		var stderr bytes.Buffer
-		if code := runMCP(cwd, args, &stderr); code != wantCode {
+		if code := runMCP(cwd, args, io.Discard, &stderr); code != wantCode {
 			t.Fatalf("%v: exit %d, want %d: %s", args, code, wantCode, stderr.String())
 		}
 		return stderr.String()
@@ -173,7 +174,7 @@ func TestMCPGatewayOpenAPI(t *testing.T) {
 		t.Helper()
 		var stderr bytes.Buffer
 		args := append([]string{"gateway", "generate"}, flags...)
-		if got := runMCP(dir, args, &stderr); got != want {
+		if got := runMCP(dir, args, io.Discard, &stderr); got != want {
 			t.Fatalf("%v: exit %d, want %d: %s", args, got, want, &stderr)
 		}
 		return stderr.String()

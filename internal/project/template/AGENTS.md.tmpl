@@ -110,6 +110,14 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
   Symbol IDs use module-relative packages, with `.Symbol` at the root.
   Normalized types in IDs prefix external package paths with `ext:`.
   Duplicate piece IDs fail with both source locations.
+- `go tool netman mcp dev` serves development tools over stdio from the
+  module root. Use `find`, `feature`, and `route` to inspect the in-memory
+  catalog, and `check` and `explain` for generator diagnostics. The `new`
+  tool previews by default. To apply, pass the same scaffold arguments,
+  `apply: true`, and the required `revision` from this server's preview.
+  Request another preview if files change or the server restarts. Start
+  a paginated search again if its catalog changes after edits to Go files
+  or analysis configuration.
 - `go tool netman new feature orders` creates the five packages.
 - `go tool netman new usecase orders CreateOrder` adds an operation.
 - `go tool netman new repository --source postgres,http orders Stock`
