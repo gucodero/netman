@@ -9,15 +9,17 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.11.0] - 2026-12-07
+
 ### Agregado
 
-- `netman mcp dev [-C dir]` ofrece seis herramientas de desarrollo por
-  stdio. Consulta rutas y relaciones del catálogo en memoria, comprueba la
-  deriva, explica diagnósticos y planifica scaffolds. Para aplicar `new`,
-  exige `apply: true` y la `revision` de la vista previa para los mismos
-  argumentos y archivos. Si la escritura falla, devuelve los cambios que
-  quedaron tras intentar revertirla. `find` y `feature` admiten
-  paginación, incluso para las relaciones de una pieza grande.
+- `netman mcp dev [-C dir]`: MCP de desarrollo por stdio, confinado al
+  módulo, para agentes como Claude Code o Codex (`go tool netman mcp dev`).
+  `find`, `feature` y `route` consultan el catálogo en memoria; `check`
+  corre el `-check` del generador; `explain` explica un código NT; `new`
+  planifica como `netman new -dry-run` y solo escribe con `apply: true` y
+  la `revision` de su vista previa. Si la escritura falla, revierte lo
+  suyo y devuelve lo que quedó cambiado.
 
 ### Cambiado
 
@@ -563,7 +565,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.10.0...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/gucodero/netman/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/gucodero/netman/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/gucodero/netman/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/gucodero/netman/compare/v0.7.0...v0.8.0
