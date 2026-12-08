@@ -54,7 +54,9 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 		case d.name == "mcp":
 			id := ""
 			if len(d.args) == 1 {
-				id, _ = strings.CutPrefix(d.args[0], "id=")
+				if value, ok := strings.CutPrefix(d.args[0], "id="); ok {
+					id = value
+				}
 			}
 			if r.mcp.IsValid() || !(len(d.args) == 0 || len(d.args) == 1 && (d.args[0] == "-" || mcpRouteID.MatchString(id))) {
 				a.diags.Report(diag.BadMCPDirective, d.pos, "a route takes a single //netman:mcp, //netman:mcp -, or //netman:mcp id=RouteID")

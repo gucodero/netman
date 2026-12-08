@@ -102,6 +102,14 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
 - `go run github.com/gucodero/netman/cmd/netman -check ./...` fails if a
   generated file is out of date: run it before committing.
 - `go run ./cmd/server` serves without reload.
+- `go tool netman catalog ./...` indexes the application in
+  `catalog.jsonl` at the module root. Add `-md` for Markdown before the
+  package pattern. If the catalog is versioned, use
+  `go tool netman catalog -check ./...` in CI. Route IDs are
+  `route:<routeId>` using the explicit MCP ID or the OpenAPI operation ID.
+  Symbol IDs use module-relative packages, with `.Symbol` at the root.
+  Normalized types in IDs prefix external package paths with `ext:`.
+  Duplicate piece IDs fail with both source locations.
 - `go tool netman new feature orders` creates the five packages.
 - `go tool netman new usecase orders CreateOrder` adds an operation.
 - `go tool netman new repository --source postgres,http orders Stock`

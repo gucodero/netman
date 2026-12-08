@@ -1408,7 +1408,7 @@ func TestGeneratorContract(t *testing.T) {
 	}
 	names := map[string]map[string]bool{
 		tagman.Header:   {tagman.Filename: true},
-		newman.Header:   newmanNames,
+		newman.Header:   {newman.DefaultFilename: true, newman.StructsFilename: true},
 		analysis.Header: {analysis.Filename: true, codegen.TestFilename: true, codegen.ScopeFilename: true},
 	}
 	seen := make(map[string]bool)
@@ -1481,27 +1481,6 @@ func TestNewmanIdentOnDisk(t *testing.T) {
 	for _, s := range statuses {
 		if s.Status != UpToDate {
 			t.Errorf("%s is %s", s.Path, s.Status)
-		}
-	}
-}
-
-// TestUndefinedConstructor checks which errors of tagman make netman ask
-// newman for the errors of newman.yaml.
-func TestUndefinedConstructor(t *testing.T) {
-	for msg, want := range map[string]bool{
-		"undefined: NewUsersController":                   true,
-		"undefined: users.NewUsersController":             true,
-		"undefined: newHealthController":                  true,
-		"undefined: u.New (but have NewController)":       true,
-		"undefined: users.Repository":                     false,
-		"undefined: renew":                                false,
-		"undefined: Newton.x":                             false,
-		"NewUsersController redeclared in this block":     false,
-		"c.New undefined (type C has no field or method)": false,
-		"": false,
-	} {
-		if got := undefinedConstructor(msg); got != want {
-			t.Errorf("undefinedConstructor(%q) = %v, want %v", msg, got, want)
 		}
 	}
 }

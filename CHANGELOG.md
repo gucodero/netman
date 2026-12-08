@@ -9,6 +9,16 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- `netman catalog` genera un catálogo JSONL o Markdown de la aplicación
+  con rutas, símbolos, capas, nombres MCP estáticos y relaciones con
+  evidencia de Go y Newman. Las rutas usan el ID MCP explícito o el
+  `operationId`, y los IDs de símbolos son relativos al módulo. Los tipos
+  normalizados marcan los paquetes externos con `ext:`. Un ID duplicado
+  hace fallar el comando con ambas ubicaciones. `-check` detecta deriva
+  sin escribir.
+
 ## [0.9.0] - 2026-12-07
 
 ### Agregado
