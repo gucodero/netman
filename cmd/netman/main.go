@@ -27,6 +27,7 @@ import (
 
 	"github.com/gucodero/netman/gen"
 	"github.com/gucodero/netman/internal/diag"
+	"github.com/gucodero/netman/internal/mcpbin"
 )
 
 func main() {
@@ -210,6 +211,9 @@ func run(cwd string, args []string, stdout, stderr io.Writer) int {
 		// Write does not tell what it did: Check, before it, does. A
 		// file that cannot be read stops both.
 		statuses, err := res.Check()
+		if err == nil {
+			err = mcpbin.CheckOwnPeers(context.Background(), cwd, res)
+		}
 		if err == nil {
 			err = res.Write()
 		}

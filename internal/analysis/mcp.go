@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	MCPFilename = "mcp_gen.go"
-	MCPManifest = "mcp.json"
-	MCPHookName = "NetmanMCP"
+	MCPFilename    = "mcp_gen.go"
+	MCPOwnFilename = "netman_mcp_gen.go"
+	MCPManifest    = "mcp.json"
+	MCPHookName    = "NetmanMCP"
 )
 
 func (a *analyzer) mountMCP(d directive) {
@@ -27,13 +28,17 @@ func (a *analyzer) mountMCP(d directive) {
 	}
 	a.mcpPos = d.pos
 	mount := strings.Join(d.args, " ")
-	u, err := url.ParseRequestURI(mount)
-	if len(d.args) != 1 || err != nil || mount == "/" || path.Clean(mount) != mount ||
-		u.Path != mount || u.Host != "" || !strings.HasPrefix(mount, "/") || strings.ContainsAny(mount, "{}#? \t\r\n") {
+	if len(d.args) != 1 || !ValidMCPMount(mount) {
 		a.diags.Report(diag.BadMCPDirective, d.pos, "//netman:mcp takes a literal mount path such as /mcp")
 		return
 	}
 	a.api.MCP = mount
+}
+
+func ValidMCPMount(mount string) bool {
+	u, err := url.ParseRequestURI(mount)
+	return err == nil && mount != "/" && path.Clean(mount) == mount &&
+		u.Path == mount && u.Host == "" && strings.HasPrefix(mount, "/") && !strings.ContainsAny(mount, "{}#? \t\r\n")
 }
 
 var (
@@ -151,16 +156,28 @@ func (a *analyzer) mcpHookSignature() (*types.Tuple, token.Position) {
 		return nil, a.mcpPos
 	}
 	at := a.fset.Position(obj.Pos())
+	if params := mcpHookParams(obj); params != nil {
+		return params, at
+	}
+	a.diags.Report(diag.BadMCPHook, at, "declare func NetmanMCP(m *mcp.Config, modules...) error with singleton dependencies")
+	return nil, at
+}
+
+// ValidMCPHook reports whether the command declares the required hook signature.
+func ValidMCPHook(pkg *types.Package) bool {
+	return pkg != nil && mcpHookParams(pkg.Scope().Lookup(MCPHookName)) != nil
+}
+
+func mcpHookParams(obj types.Object) *types.Tuple {
 	fn, ok := obj.(*types.Func)
 	if ok {
 		sig := fn.Type().(*types.Signature)
 		if sig.TypeParams().Len() == 0 && !sig.Variadic() && sig.Params().Len() > 0 &&
 			sig.Results().Len() == 1 && isError(sig.Results().At(0).Type()) {
 			if ptr, ok := types.Unalias(sig.Params().At(0).Type()).(*types.Pointer); ok && isNamed(ptr.Elem(), runtimePath+"/mcp", "Config") {
-				return sig.Params(), at
+				return sig.Params()
 			}
 		}
 	}
-	a.diags.Report(diag.BadMCPHook, at, "declare func NetmanMCP(m *mcp.Config, modules...) error with singleton dependencies")
-	return nil, at
+	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"strconv"
 	"strings"
 
@@ -42,6 +43,14 @@ const runtimePath = "github.com/gucodero/netman"
 // tagman report the syntax error, even if the parser recovered a Run call.
 // It also lets tagman report patterns without Go files.
 func Select(fset *token.FileSet, roots []*packages.Package, read func(string) []byte, entryOnly bool) (out *packages.Package, diags diag.List) {
+	return selectEntry(fset, roots, read, entryOnly, CallsRun)
+}
+
+func SelectMCP(fset *token.FileSet, pkg *packages.Package, read func(string) []byte) (*packages.Package, diag.List) {
+	return selectEntry(fset, []*packages.Package{pkg}, read, false, CallsRunMCP)
+}
+
+func selectEntry(fset *token.FileSet, roots []*packages.Package, read func(string) []byte, entryOnly bool, callsEntry func(*ast.File) bool) (out *packages.Package, diags diag.List) {
 	type scope struct {
 		pkg *packages.Package
 		at  token.Position
@@ -80,7 +89,7 @@ func Select(fset *token.FileSet, roots []*packages.Package, read func(string) []
 					scopes = append(scopes, scope{p, fset.Position(fd.Name.Pos())})
 				}
 			}
-			if p.Name == "main" && CallsRun(file) {
+			if p.Name == "main" && callsEntry(file) {
 				calls = true
 			}
 		}
@@ -151,7 +160,30 @@ func reportAppScope(l *diag.List, pos token.Position, pkg string) {
 // CallsRun reports whether file calls Run of the runtime of netman, by the
 // name with which it imports the runtime: a call on that selector, when the
 // file does not declare it. A blank or dot import does not count.
-func CallsRun(file *ast.File) bool {
+func CallsRun(file *ast.File) bool { return callsEntry(file, "Run") }
+
+func CallsRunMCP(file *ast.File) bool { return callsEntry(file, "RunMCP") }
+
+func IsOwnMCP(pkg *packages.Package, read func(string) []byte) bool {
+	if pkg.Name != "main" {
+		return false
+	}
+	for _, name := range pkg.GoFiles {
+		file, _ := parser.ParseFile(token.NewFileSet(), name, read(name), 0)
+		if file != nil && CallsRunMCP(file) {
+			return true
+		}
+	}
+	return false
+}
+
+// ReadSource reads a file from disk for entry point discovery.
+func ReadSource(name string) []byte {
+	src, _ := os.ReadFile(name)
+	return src
+}
+
+func callsEntry(file *ast.File, name string) bool {
 	names := make(map[string]bool)
 	for _, imp := range file.Imports {
 		if path, err := strconv.Unquote(imp.Path.Value); err != nil || path != runtimePath {
@@ -170,7 +202,7 @@ func CallsRun(file *ast.File) bool {
 		if !ok {
 			return !found
 		}
-		if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" {
+		if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && sel.Sel.Name == name {
 			if x, ok := sel.X.(*ast.Ident); ok && x.Obj == nil && names[x.Name] {
 				found = true
 			}

@@ -60,6 +60,12 @@ for step in "${steps[@]}"; do
 		fail "$step" "hay archivos generados desactualizados o errores del generador (corre go generate ./... en el paso)" "$out"
 	[[ "$out" != *": warning:"* ]] || fail "$step" "netman -check emitió avisos" "$out"
 
+	if [ -f cmd/mcp/main.go ]; then
+		echo "    netman mcp generate -check ./cmd/mcp"
+		out="$(go run github.com/gucodero/netman/cmd/netman mcp generate -check ./cmd/mcp 2>&1)" ||
+			fail "$step" "el MCP propio está desactualizado (corre go generate ./... en el paso)" "$out"
+	fi
+
 	echo "    go vet ./..."
 	out="$(go vet ./... 2>&1)" || fail "$step" "go vet ./..." "$out"
 
@@ -68,7 +74,16 @@ for step in "${steps[@]}"; do
 done
 
 if [ "$#" -gt 0 ]; then
-	check=(node "$here/record.mjs" --check "${steps[@]}")
+	check=(node "$here/record.mjs" --check)
+	for step in "${steps[@]}"; do
+		if [ -f "$tutorial/$step/requests.json" ]; then
+			check+=("$step")
+		fi
+	done
+	if [ "${#check[@]}" -eq 3 ]; then
+		echo "verify-tutorial: todo al día (${#steps[@]} pasos)"
+		exit 0
+	fi
 else
 	check=(node "$here/record.mjs" --check)
 fi

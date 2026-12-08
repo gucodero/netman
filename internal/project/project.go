@@ -190,23 +190,29 @@ func Init(ctx context.Context, o Options) (err error) {
 		fmt.Fprintf(o.Log, "netman: written %s\n", f)
 	}
 
-	res, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}})
-	if err != nil {
-		return err
-	}
-	if !res.OK() {
-		return fmt.Errorf("generating the code:\n%s", res.Diagnostics.Format(dir))
-	}
-	statuses, err := res.Check()
-	if err != nil {
-		return err
-	}
-	for _, s := range statuses {
-		if s.Status == gen.Missing {
-			w.files = append(w.files, s.Path)
+	write := func(res *gen.Result, err error) error {
+		if err != nil {
+			return err
 		}
+		if !res.OK() {
+			return fmt.Errorf("generating the code:\n%s", res.Diagnostics.Format(dir))
+		}
+		statuses, err := res.Check()
+		if err != nil {
+			return err
+		}
+		for _, s := range statuses {
+			if s.Status == gen.Missing {
+				w.files = append(w.files, s.Path)
+			}
+		}
+		return res.Write()
 	}
-	if err := res.Write(); err != nil {
+	api, err := gen.Run(ctx, gen.Config{Dir: dir, Patterns: []string{"./..."}})
+	if err != nil {
+		return err
+	}
+	if err := write(gen.WithOwnMCP(ctx, dir, api)); err != nil {
 		return err
 	}
 	fmt.Fprintln(o.Log, "netman: generated the code")
@@ -254,12 +260,21 @@ func rejectExistingEntry(dir string) error {
 				return fmt.Errorf("%s already declares main in %s: netman init writes a new application", dir, d.Name())
 			}
 		}
-		if entry.CallsRun(file) {
+		if entry.CallsRun(file) || entry.CallsRunMCP(file) {
 			rel, _ := filepath.Rel(root, name)
-			return fmt.Errorf("%s already calls netman.Run in %s: netman init writes a new application", dir, rel)
+			name := "Run"
+			if entry.CallsRunMCP(file) {
+				name = "RunMCP"
+			}
+			return fmt.Errorf("%s already calls netman.%s in %s: netman init writes a new application", dir, name, rel)
 		}
 		return nil
 	})
+}
+
+// MCPSource returns the shared standalone MCP scaffold source.
+func MCPSource(file string) ([]byte, error) {
+	return renderInit("cmd/mcp/"+file, "")
 }
 
 func renderInit(file, module string) ([]byte, error) {

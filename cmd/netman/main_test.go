@@ -132,20 +132,20 @@ func TestGenerateMissingMCPChecksums(t *testing.T) {
 		len(contract.Routes) != 1 || contract.Routes[0].RouteID != "PublishedGreeting" {
 		t.Fatalf("manifest route ID: %v, %s", err, manifest)
 	}
-	if code, _, stderr := netman(dir, "mcp", "init", "./cmd/mcp"); code != 0 {
+	if code, _, stderr := netman(dir, "mcp", "init", "-remote", "./cmd/remote"); code != 0 {
 		t.Fatalf("mcp init: exit %d, stderr %q", code, stderr)
 	}
-	if code, _, stderr := netman(dir, "mcp", "generate", "-check", "./cmd/mcp"); code != 0 {
+	if code, _, stderr := netman(dir, "mcp", "generate", "-remote", "-check", "./cmd/remote"); code != 0 {
 		t.Fatalf("mcp generate -check: exit %d, stderr %q", code, stderr)
 	}
-	client, err := os.ReadFile(filepath.Join(dir, "cmd", "mcp", "mcp_client_gen.go"))
+	client, err := os.ReadFile(filepath.Join(dir, "cmd", "remote", "mcp_client_gen.go"))
 	if err != nil || !bytes.Contains(client, []byte("PublishedGreeting")) {
 		t.Fatalf("compiled route ID: %v, %s", err, client)
 	}
 	if code, _, stderr := netman(dir, "-check", "./..."); code != 0 {
 		t.Fatalf("API check with standalone command: exit %d, stderr %q", code, stderr)
 	}
-	build := exec.CommandContext(t.Context(), "go", "test", "./cmd/mcp")
+	build := exec.CommandContext(t.Context(), "go", "test", "./cmd/remote")
 	build.Dir = dir
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("standalone build: %v\n%s", err, output)
@@ -159,8 +159,8 @@ func testStandaloneShutdown(t *testing.T, dir string, edit func(*testing.T, stri
 	if runtime.GOOS == "windows" {
 		t.Skip("requires SIGTERM and an inherited listener")
 	}
-	edit(t, "cmd/mcp/main.go", `"errors"`, "\"errors\"\n\t\"net/http\"")
-	edit(t, "cmd/mcp/main.go", `return errors.New("configure the standalone MCP authentication and delegation")`, `
+	edit(t, "cmd/remote/main.go", `"errors"`, "\"errors\"\n\t\"net/http\"")
+	edit(t, "cmd/remote/main.go", `return errors.New("configure the standalone MCP authentication and delegation")`, `
 		c.Remote.AcceptAudience = func(context.Context, mcp.Principal, mcp.Destination, string) bool { return true }
 		c.Authorize = func(context.Context, mcp.Principal, mcp.Operation) bool { return true }
 		c.Authenticate = func(*http.Request) (mcp.Principal, string, error) {
@@ -172,7 +172,7 @@ func testStandaloneShutdown(t *testing.T, dir string, edit func(*testing.T, stri
 		}
 		return nil`)
 	binary := filepath.Join(t.TempDir(), "standalone")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./cmd/mcp")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./cmd/remote")
 	build.Dir = dir
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("standalone build: %v\n%s", err, output)
@@ -430,7 +430,7 @@ func TestGenerate(t *testing.T) {
 		t.Fatalf("a second time: exit %d: %s", code, stderr)
 	}
 	var res jsonOutcome
-	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 10 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != "NM603" {
+	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 12 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != "NM603" {
 		t.Fatalf("%v: %s", err, out)
 	}
 	checkJSONShape(t, out)

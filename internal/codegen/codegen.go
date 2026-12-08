@@ -233,6 +233,10 @@ func (g *generator) register() {
 	if g.prog.API.MCP != "" {
 		compose = ", Compose: composeNetmanMCP"
 	}
+	if g.prog.InProcessMCP {
+		g.printf("func init() { %[1]s.RegisterMCP(%[1]s.App{Start: newmanStart, Close: newmanClose, Config: netmanConfig, Router: netmanRouter%[2]s}) }\n\n", netman, compose)
+		return
+	}
 	g.printf(`// init registers the application: main runs it with netman.Run().
 func init() {
 	%[1]s.Register(%[1]s.App{Start: newmanStart, Close: newmanClose, Config: netmanConfig, Router: netmanRouter%[2]s})

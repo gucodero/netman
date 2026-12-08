@@ -9,6 +9,7 @@ import (
 // HelloController greets.
 //
 //netman:prefix /hello
+//netman:mcp
 type HelloController struct {
 	greet *usecase.GreetUseCase
 }

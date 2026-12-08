@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/gucodero/newman/main/newman.schema.json
+version: 1
+rules:
+  - structs: "*UseCase"
+    packages: "example.com/tareas/internal/*/usecase"
+    lifetime: auto
+  - structs: "*Repository"
+    packages: "example.com/tareas/internal/*/data"
+    lifetime: auto
+  - structs: "*DataSource"
+    packages: "example.com/tareas/internal/*/data/datasource"
+    lifetime: singleton
+  - structs: "*Controller"
+    packages: "example.com/tareas/internal/*/api"
+    lifetime: auto
+  - structs: "*Guard"
+    packages: "example.com/tareas/internal/*/api"
+    lifetime: auto
+  - structs: "*Middleware"
+    packages: "example.com/tareas/internal/*/api"
+    lifetime: singleton

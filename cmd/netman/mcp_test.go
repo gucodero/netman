@@ -52,7 +52,7 @@ func TestStandaloneMCPCheck(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "cmd/mcp"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	run(0, "init", "./cmd/mcp")
+	run(0, "init", "-remote", "./cmd/mcp")
 	if pinned := read(pin); string(pinned) != manifest {
 		t.Fatal("manifest copy changed")
 	}
@@ -60,18 +60,45 @@ func TestStandaloneMCPCheck(t *testing.T) {
 	if !bytes.Contains(original, []byte("published-id")) || !bytes.Contains(original, []byte("SHA-256")) {
 		t.Fatalf("missing compiled contract: %s", original)
 	}
-	run(1, "init", "./cmd/mcp")
+	run(1, "init", "-remote", "./cmd/mcp")
+	if got := run(1, "generate", "./cmd/mcp"); !strings.Contains(got, "add -remote to its //go:generate directive") {
+		t.Fatalf("missing migration instruction: %s", got)
+	}
 	write(source, "upstream changed")
-	run(0, "generate", "-check", "./cmd/mcp")
+	run(0, "generate", "-remote", "-check", "./cmd/mcp")
 	write(pin, strings.Replace(manifest, "/hello/", "/greet/", 1))
-	if stderr := run(1, "generate", "-check", "./cmd/mcp"); !strings.Contains(stderr, "out of date") {
+	if stderr := run(1, "generate", "-remote", "-check", "./cmd/mcp"); !strings.Contains(stderr, "out of date") {
 		t.Fatalf("missing drift error: %s", stderr)
 	}
 	if !bytes.Equal(original, read(output)) {
 		t.Fatal("-check changed the generated client")
 	}
-	run(0, "generate", "./cmd/mcp")
-	run(0, "generate", "-check", "./cmd/mcp")
+	run(0, "generate", "-remote", "./cmd/mcp")
+	run(0, "generate", "-remote", "-check", "./cmd/mcp")
 	write(pin, strings.Replace(manifest, `"version":1`, `"version":2`, 1))
-	run(1, "generate", "./cmd/mcp")
+	run(1, "generate", "-remote", "./cmd/mcp")
+}
+
+func TestOwnMCPInit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/app\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, err := netman(dir, "mcp", "init", "-local", "./cmd/mcp"); code != 1 || !strings.Contains(err, "require -remote") {
+		t.Fatalf("local without remote: %d %s", code, err)
+	}
+	if code, _, err := netman(dir, "mcp", "init", "./cmd/mcp"); code != 0 {
+		t.Fatalf("init: %d %s", code, err)
+	}
+	main := filepath.Join(dir, "cmd/mcp/main.go")
+	src, err := os.ReadFile(main)
+	if err != nil || !bytes.Contains(src, []byte("netman.RunMCP()")) || !bytes.Contains(src, []byte("mcp generate .")) {
+		t.Fatalf("entry point: %s, %v", src, err)
+	}
+	if code, _, err := netman(dir, "mcp", "init", "./cmd/mcp"); code != 1 || !strings.Contains(err, "must be empty") {
+		t.Fatalf("init in an occupied directory: %d %s", code, err)
+	}
+	if now, err := os.ReadFile(main); err != nil || !bytes.Equal(now, src) {
+		t.Fatalf("init changed the entry point: %v", err)
+	}
 }

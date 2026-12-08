@@ -1,0 +1,70 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+
+	"example.com/app/internal/hello/usecase"
+	"github.com/gucodero/netman/mcp"
+)
+
+var ClosedCalls atomic.Int32
+
+type Call struct{ ctx context.Context }
+
+func NewCallScoped(ctx context.Context) *Call { return &Call{ctx} }
+func (*Call) Close() error {
+	ClosedCalls.Add(1)
+	return nil
+}
+
+type HelloMCP struct {
+	greet *usecase.GreetUseCase
+	call  *Call
+}
+
+type ReadIn struct {
+	Name string `json:"name" validate:"required"`
+}
+
+// Read greets a caller using the same use case as the API.
+//
+//netman:tool
+func (m *HelloMCP) Read(ctx context.Context, in ReadIn) (string, error) {
+	p, ok := mcp.PrincipalFromContext(ctx)
+	if !ok || p.Actor != "alice" || p.Tenant != "north" || m.call.ctx != ctx {
+		return "", errors.New("wrong identity or scope")
+	}
+	out, err := m.greet.Execute(ctx, usecase.GreetInput{Name: in.Name})
+	if err != nil {
+		return "", err
+	}
+	return out.Message, nil
+}
+
+// Status describes demo availability.
+//
+//netman:resource hello://demo/status mime=text/plain
+func (*HelloMCP) Status(context.Context) (string, error) { return "ready", nil }
+
+// Greeting describes a greeting by name.
+//
+//netman:resource hello://demo/greetings/{name} mime=text/plain
+func (*HelloMCP) Greeting(_ context.Context, in ReadIn) (string, error) { return in.Name, nil }
+
+// Welcome creates a greeting prompt.
+//
+//netman:prompt
+func (*HelloMCP) Welcome(_ context.Context, in ReadIn) (string, error) { return in.Name, nil }
+
+var RouteEntered = make(chan struct{})
+
+func (c *Call) Wait(name string) error {
+	if name != "cancel" {
+		return nil
+	}
+	close(RouteEntered)
+	<-c.ctx.Done()
+	return c.ctx.Err()
+}

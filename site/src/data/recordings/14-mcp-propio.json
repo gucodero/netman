@@ -1,0 +1,50 @@
+{
+  "step": "14-mcp-propio",
+  "requests": [
+    {
+      "id": "list-tasks",
+      "label": "Listar tareas pendientes",
+      "method": "POST",
+      "path": "/mcp",
+      "headers": {
+        "Authorization": "Bearer tutorial-demo",
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-03-26"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"tasks_list\",\"arguments\":{}}}",
+      "response": {
+        "status": 200,
+        "statusText": "OK",
+        "headers": {
+          "cache-control": "private, no-store",
+          "content-type": "application/json"
+        },
+        "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"data\\\":[{\\\"id\\\":2,\\\"title\\\":\\\"Escribir el primer controller\\\",\\\"done\\\":false,\\\"priority\\\":\\\"normal\\\",\\\"tags\\\":[\\\"netman\\\",\\\"go\\\"]},{\\\"id\\\":3,\\\"title\\\":\\\"Comprar café\\\",\\\"done\\\":false,\\\"priority\\\":\\\"low\\\",\\\"tags\\\":[\\\"casa\\\"]}]}\"}],\"structuredContent\":{\"data\":[{\"id\":2,\"title\":\"Escribir el primer controller\",\"done\":false,\"priority\":\"normal\",\"tags\":[\"netman\",\"go\"]},{\"id\":3,\"title\":\"Comprar café\",\"done\":false,\"priority\":\"low\",\"tags\":[\"casa\"]}]}}}"
+      }
+    },
+    {
+      "id": "missing-token",
+      "label": "Llamar sin token",
+      "method": "POST",
+      "path": "/mcp",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-03-26"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"tasks_list\",\"arguments\":{}}}",
+      "response": {
+        "status": 401,
+        "statusText": "Unauthorized",
+        "headers": {
+          "cache-control": "private, no-store",
+          "content-type": "text/plain; charset=utf-8",
+          "www-authenticate": "Bearer",
+          "x-content-type-options": "nosniff"
+        },
+        "body": "authentication required\n"
+      }
+    }
+  ]
+}

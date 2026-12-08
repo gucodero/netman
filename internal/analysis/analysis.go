@@ -59,7 +59,9 @@ type Config struct {
 	// what they declare is not the user's.
 	Stubs map[string]bool
 	// Catalog collects the source catalog before discarding the typed packages.
-	Catalog bool
+	Catalog      bool
+	InProcessMCP bool
+	HasOwnMCP    func() bool
 }
 
 // Program is what netman generates code for.
@@ -69,6 +71,7 @@ type Program struct {
 	// netman_scope_gen.go declares NewmanScope, or, in an application of
 	// netman v0.4 that does not call it, the package of its NewmanScope,
 	// which may be a library.
+	InProcessMCP  bool
 	Out           *types.Package
 	Routes        []*Route
 	MCPOperations []*MCPOperation
@@ -80,6 +83,7 @@ type Program struct {
 	Descriptions Descriptions
 	Catalog      catalog.Catalog
 	ModuleDir    string
+	ModulePath   string
 }
 
 // API describes the application, from the doc comment of the package of
@@ -267,6 +271,12 @@ func Load(cfg Config) (*Program, diag.List, error) {
 		}
 		diags.Report(diag.NoRoutes, token.Position{}, message, routeNames())
 	}
+	if cfg.InProcessMCP {
+		a.api.OpenAPI = ""
+		if a.api.MCP == "" {
+			a.diags.Report(diag.BadMCPDirective, token.Position{Filename: a.out.GoFiles[0]}, "the package calling netman.RunMCP requires //netman:mcp <path>")
+		}
+	}
 	a.checkConflicts()
 	a.nameFuncs()
 	a.checkMCP()
@@ -280,7 +290,10 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if api.Version == "" {
 		api.Version = "0.0.0"
 	}
-	prog := &Program{Out: a.out.Types, Routes: a.routes, MCPOperations: a.mcpOperations, Config: config, MCPHook: mcpHook, API: api, Descriptions: collectDescriptions(pkgs, a.out)}
+	prog := &Program{InProcessMCP: cfg.InProcessMCP, Out: a.out.Types, Routes: a.routes, MCPOperations: a.mcpOperations, Config: config, MCPHook: mcpHook, API: api, Descriptions: collectDescriptions(pkgs, a.out)}
+	if a.out.Module != nil {
+		prog.ModulePath = a.out.Module.Path
+	}
 	if cfg.Catalog && !diags.HasErrors() {
 		if a.out.Module == nil || a.out.Module.Dir == "" {
 			return nil, nil, fmt.Errorf("netman: catalog requires a Go module")
@@ -313,6 +326,7 @@ type analyzer struct {
 	diags         *diag.List
 	out           *packages.Package
 	pkgs          []*packages.Package
+	roots         *LocalMCP
 	modules       map[string]newman.Module // by type, the default instance
 	routes        []*Route
 	mcpOperations []*MCPOperation
@@ -416,7 +430,7 @@ func (a *analyzer) checkProgram() {
 
 // registered are the names of the runtime that only netman_gen.go uses: it
 // registers the application with them, which main runs with netman.Run.
-var registered = []string{"Register", "App"}
+var registered = []string{"Register", "RegisterMCP", "App"}
 
 // checkUses reports what the code of the output package uses of serve, which
 // was removed (NT011), and of the names of the runtime with which
@@ -599,7 +613,22 @@ func (a *analyzer) startupParams(c *ServerConfig, name string, code diag.Code, p
 	for i := start; i < params.Len(); i++ {
 		p := params.At(i)
 		t := moduleKey(p.Type())
+		if a.roots != nil {
+			a.roots.require(p.Type(), a.fset.Position(p.Pos()))
+			continue
+		}
 		m, found := a.modules[t]
+		if found && a.cfg.InProcessMCP {
+			if at, chain := a.httpDependency(m, map[int]bool{}); len(chain) != 0 {
+				if !at.IsValid() {
+					at = a.fset.Position(p.Pos())
+				}
+				a.diags.Report(diag.MCPDependency, at, "mcp startup dependency requires an http request").
+					Details = []string{strings.Join(append([]string{name + "." + p.Name()}, chain...), " -> ")}
+				ok = false
+				continue
+			}
+		}
 		switch {
 		case !found:
 			a.diags.Report(code, a.fset.Position(p.Pos()), "parameter %s of %s: %s is not a module of newman", p.Name(), name, a.typ(p.Type())).

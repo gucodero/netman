@@ -369,3 +369,33 @@ func TestRunCompose(t *testing.T) {
 		t.Errorf("calls = %v", got)
 	}
 }
+
+func TestRunMCPClosesOnCompositionFailure(t *testing.T) {
+	rec := recordLog(t)
+	codes := exitCode(t)
+	api := &fakeApp{}
+	register(t, api.app())
+
+	app := &fakeApp{}
+	reg := app.app()
+	reg.Compose = func(http.Handler) (http.Handler, error) {
+		_ = app.call("Compose")
+		return nil, errors.New("mcp policies unavailable")
+	}
+	RegisterMCP(reg)
+	t.Cleanup(func() { registeredMCP = nil })
+
+	RunMCP()
+	if code := <-codes; code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	if got, want := app.calls(), []string{"Start", "Config", "Router", "Compose", "Close"}; !slices.Equal(got, want) {
+		t.Errorf("calls: %v, want %v", got, want)
+	}
+	if got := api.calls(); len(got) != 0 {
+		t.Errorf("API graph started: %v", got)
+	}
+	if got := rec.all(); len(got) != 1 || !strings.Contains(got[0], "mcp policies unavailable") {
+		t.Errorf("launch log: %q", got)
+	}
+}

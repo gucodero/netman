@@ -47,6 +47,7 @@ type Config struct {
 	Tags []string
 	// Overlay holds files that are not written yet, by absolute path.
 	Overlay map[string][]byte
+	MCPDir  string
 }
 
 type Loaded struct {
@@ -58,6 +59,7 @@ type Loaded struct {
 	Patterns                 []string
 	Tags                     string
 	NetmanFiles, NewmanFiles []string
+	MCPObsolete              []string
 	Scope                    string
 	ScopeSource              []byte
 }
@@ -86,8 +88,18 @@ func Load(ctx context.Context, cfg Config, collectCatalog bool) (*Loaded, error)
 		// newman, get the patterns from cfg.
 		cfg.Patterns = []string{defaultPattern}
 	}
+	var selection Config
+	if cfg.MCPDir != "" {
+		// Discover the directive before loading the MCP build graph. Its tags
+		// can change the files of packages that both commands already select.
+		selection, _, err = APISelection(ctx, dir, analysis.TagsFlag(dir, cfg.Tags), cfg.Overlay)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Tags = selection.Tags
+	}
 	tags := analysis.TagsFlag(dir, cfg.Tags)
-	own, err := ownFiles(ctx, cfg, tags)
+	own, err := ownFiles(ctx, cfg, tags, selection)
 	if err != nil {
 		return nil, err
 	}
@@ -139,11 +151,54 @@ func Load(ctx context.Context, cfg Config, collectCatalog bool) (*Loaded, error)
 	tagmanOverlay := tres.Overlay()
 
 	ncfg.Overlay = merge(cfg.Overlay, own.stubs, staleNewman, tagmanOverlay)
+	var scan *analysis.LocalMCP
+	var positions map[string]token.Position
+	if cfg.MCPDir != "" {
+		const typed = packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps | packages.NeedModule
+		pkgs, err := entry.Load(ctx, dir, tags, typed, merge(ncfg.Overlay, own.blankNewman), cfg.Patterns)
+		if err != nil {
+			return nil, err
+		}
+		for _, pkg := range pkgs {
+			if pkg.PkgPath == ncfg.TargetPackage {
+				var scanDiags diag.List
+				scan, scanDiags = analysis.ScanOwnMCP(pkgs, pkg, own.isStub)
+				diags = append(diags, FromList(scanDiags)...)
+				break
+			}
+		}
+		if diags.HasErrors() {
+			return failed(diags), nil
+		}
+		if scan == nil {
+			return nil, fmt.Errorf("could not load mcp target %s", ncfg.TargetPackage)
+		}
+		ncfg.Roots, positions = scan.Roots()
+	}
 	nres, err := newman.Run(ctx, ncfg)
 	if err != nil {
 		return nil, err
 	}
-	diags = append(diags, fromNewman(nres.Diagnostics)...)
+	if scan != nil && !nres.OK() {
+		missing := make(map[string]bool)
+		for _, d := range nres.Diagnostics {
+			if d.Code == "NM409" {
+				key, _ := strings.CutPrefix(d.Message, "no module matches root ")
+				missing[key] = true
+			}
+		}
+		if scan.ValueRoots(ncfg.Roots, missing) {
+			nres, err = newman.Run(ctx, ncfg)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if scan != nil {
+		diags = append(diags, localNewmanDiagnostics(nres.Diagnostics, scan, positions)...)
+	} else {
+		diags = append(diags, fromNewman(nres.Diagnostics)...)
+	}
 	if !nres.OK() {
 		return failed(diags), nil
 	}
@@ -152,7 +207,7 @@ func Load(ctx context.Context, cfg Config, collectCatalog bool) (*Loaded, error)
 	prog, adiags, err := analysis.Load(analysis.Config{
 		Context: ctx, Dir: dir, Patterns: cfg.Patterns, Tags: tags,
 		Overlay: merge(cfg.Overlay, own.stubs, staleNewman, tagmanOverlay, newmanOverlay),
-		Newman:  nres.Program, Stubs: own.isStub, Catalog: collectCatalog,
+		Newman:  nres.Program, Stubs: own.isStub, Catalog: collectCatalog, InProcessMCP: scan != nil, HasOwnMCP: func() bool { return hasOwnMCP(ctx, cfg, tags, own) },
 	})
 	if err != nil {
 		return nil, err
@@ -163,7 +218,7 @@ func Load(ctx context.Context, cfg Config, collectCatalog bool) (*Loaded, error)
 	}
 	return &Loaded{Program: prog, Diagnostics: sorted(diags), Tagman: tres, Newman: nres,
 		Dir: dir, Patterns: cfg.Patterns, Tags: tags, NetmanFiles: own.netman,
-		NewmanFiles: own.newman, Scope: own.scope, ScopeSource: own.stubs[own.scope]}, nil
+		NewmanFiles: own.newman, MCPObsolete: own.mcpObsolete, Scope: own.scope, ScopeSource: own.stubs[own.scope]}, nil
 }
 
 func failed(ds Diagnostics) *Loaded { return &Loaded{Diagnostics: sorted(ds)} }
@@ -227,6 +282,7 @@ func merge(overlays ...map[string][]byte) map[string][]byte {
 
 // own describes the files of newman and netman on disk.
 type own struct {
+	mcpObsolete []string
 	// patterns excludes standalone MCP commands when a pattern matched one.
 	patterns []string
 	// netman are the paths of the files of netman on disk: each
@@ -287,7 +343,7 @@ func IsNewmanFile(name string) bool {
 // import, without type-checking them, to find the generated files. It lists
 // those below Dir too, when the patterns may leave one out, to warn of the
 // ones with directives.
-func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
+func ownFiles(ctx context.Context, cfg Config, tags string, selection Config) (*own, error) {
 	pkgs, err := entry.Load(ctx, cfg.Dir, tags, packages.NeedImports|packages.NeedDeps|packages.NeedModule, cfg.Overlay, cfg.Patterns)
 	if err != nil {
 		return nil, fmt.Errorf("netman: loading packages: %w", err)
@@ -305,12 +361,58 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 		}
 		dir := filepath.Dir(p.GoFiles[0])
 		header := []byte(analysis.Header + "\n")
-		return bytes.HasPrefix(read(filepath.Join(dir, codegen.MCPScopeFilename)), header) ||
+		return entry.IsOwnMCP(p, read) || hasMCPDestination(dir, read) ||
+			bytes.HasPrefix(read(filepath.Join(dir, codegen.MCPScopeFilename)), header) ||
 			bytes.HasPrefix(read(filepath.Join(dir, codegen.MCPLocalFilename)), header)
 	}
 	fset := token.NewFileSet()
 	o := &own{}
-	if slices.ContainsFunc(pkgs, isStandalone) {
+	var target *packages.Package
+	if cfg.MCPDir != "" {
+		server, serverDiags := entry.Select(fset, slices.DeleteFunc(slices.Clone(pkgs), isStandalone), read, false)
+		if serverDiags.HasErrors() {
+			o.app = serverDiags
+			return o, nil
+		}
+		if server == nil {
+			return nil, fmt.Errorf("could not select the api package calling netman.Run for the mcp command")
+		}
+		o.app = serverRouteDependencies(fset, server, read)
+		if o.app.HasErrors() {
+			return o, nil
+		}
+		for _, pkg := range pkgs {
+			if pkg.Module == nil || pkg.Module.Dir != cfg.Dir || pkg.Name != "main" || len(pkg.GoFiles) == 0 {
+				continue
+			}
+			dir := filepath.Dir(pkg.GoFiles[0])
+			if dir == cfg.MCPDir {
+				continue
+			}
+			all := *pkg
+			all.GoFiles = slices.Concat(pkg.GoFiles, pkg.IgnoredFiles)
+			if declares(fset, &all, read, "main") {
+				continue
+			}
+			o.mcpObsolete = append(o.mcpObsolete, ownedMCPFiles(cfg.Dir, dir, read)...)
+		}
+		apiPackages, err := entry.Load(ctx, selection.Dir, tags, packages.NeedModule, cfg.Overlay, selection.Patterns)
+		if err != nil {
+			return nil, err
+		}
+		selected := make(map[string]bool, len(apiPackages))
+		for _, pkg := range apiPackages {
+			selected[pkg.PkgPath] = true
+		}
+		pkgs = slices.DeleteFunc(pkgs, func(pkg *packages.Package) bool {
+			return !selected[pkg.PkgPath] && (len(pkg.GoFiles) == 0 || filepath.Dir(pkg.GoFiles[0]) != cfg.MCPDir)
+		})
+		pkgs, target = targetPackages(pkgs, cfg.Dir, cfg.MCPDir)
+		if target == nil || !entry.IsOwnMCP(target, read) {
+			return nil, fmt.Errorf("%s must contain a main package calling netman.RunMCP", cfg.MCPDir)
+		}
+		o.patterns = packagePatterns(pkgs)
+	} else if slices.ContainsFunc(pkgs, isStandalone) {
 		pkgs = slices.DeleteFunc(pkgs, isStandalone)
 		if len(pkgs) == 0 {
 			_, o.app = entry.Select(fset, nil, read, true)
@@ -344,7 +446,7 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 	seen := make(map[string]bool)
 	newmanFiles := make(map[string]*packages.Package)
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
-		if isStandalone(p) || !roots[p] && (p.Module == nil || !p.Module.Main) {
+		if (p != target && isStandalone(p)) || !roots[p] && (p.Module == nil || !p.Module.Main) {
 			return
 		}
 		seen[p.PkgPath] = true
@@ -364,7 +466,7 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 				if base == newman.DefaultFilename {
 					newmanFiles[f] = p
 				}
-			case (base == codegen.ScopeFilename || base == analysis.MCPFilename) && bytes.HasPrefix(read(f), []byte(analysis.Header+"\n")):
+			case (base == codegen.ScopeFilename || base == analysis.MCPFilename || base == analysis.MCPOwnFilename) && bytes.HasPrefix(read(f), []byte(analysis.Header+"\n")):
 				// Only its package clause, unless it is the one of the
 				// output package, which is written below.
 				o.netman = append(o.netman, f)
@@ -404,7 +506,22 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 	// netman.Run: tagman reports the syntax error, and the code that calls
 	// serve compiles. A library there is not the application, and its
 	// names are its own.
-	o.out, o.app = entry.Select(fset, pkgs, read, false)
+	if target == nil {
+		o.out, o.app = entry.Select(fset, pkgs, read, false)
+	} else {
+		o.out, o.app = entry.SelectMCP(fset, target, read)
+		for _, name := range target.GoFiles {
+			file, _ := parser.ParseFile(fset, name, read(name), parser.SkipObjectResolution)
+			if file == nil {
+				continue
+			}
+			for _, decl := range file.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == applicationName {
+					o.app.Report(diag.HasApplication, fset.Position(fn.Name.Pos()), "an mcp command has no NewmanApplication: netman.RunMCP() is its entry point")
+				}
+			}
+		}
+	}
 	switch {
 	case o.out != nil && !o.app.HasErrors():
 		dir := filepath.Dir(o.out.GoFiles[0])
@@ -435,7 +552,7 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 			return nil, fmt.Errorf("netman: loading packages: %w", err)
 		}
 		for _, p := range below {
-			if !seen[p.PkgPath] {
+			if !seen[p.PkgPath] && !isStandalone(p) {
 				left(p)
 			}
 		}
@@ -457,6 +574,89 @@ func ownFiles(ctx context.Context, cfg Config, tags string) (*own, error) {
 		}
 	}
 	return o, nil
+}
+
+func hasOwnMCP(ctx context.Context, cfg Config, tags string, own *own) bool {
+	if own.out == nil || own.out.Module == nil {
+		return false
+	}
+	root := own.out.Module.Dir
+	pkgs, err := entry.Load(ctx, root, tags, packages.NeedModule, cfg.Overlay, []string{"./..."})
+	if err != nil {
+		return false
+	}
+	fset := token.NewFileSet()
+	read := func(name string) []byte {
+		if source, ok := cfg.Overlay[name]; ok {
+			return source
+		}
+		return entry.ReadSource(name)
+	}
+	var patterns []string
+	for _, pkg := range pkgs {
+		if pkg.Module != nil && pkg.Module.Dir == root && declaresOwnMount(fset, pkg, read) {
+			patterns = append(patterns, pkg.PkgPath)
+		}
+	}
+	if len(patterns) == 0 {
+		return false
+	}
+	typed, err := entry.Load(ctx, root, tags, packages.NeedTypes, cfg.Overlay, patterns)
+	return err == nil && slices.ContainsFunc(typed, func(pkg *packages.Package) bool {
+		return analysis.ValidMCPHook(pkg.Types)
+	})
+}
+
+// OwnMCPCommands finds source entry points in the current module.
+func OwnMCPCommands(ctx context.Context, root string) ([]string, error) {
+	pkgs, err := entry.Load(ctx, root, analysis.TagsFlag(root, nil), packages.NeedModule, nil, []string{"./..."})
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, pkg := range pkgs {
+		if pkg.Module != nil && pkg.Module.Dir == root && entry.IsOwnMCP(pkg, entry.ReadSource) {
+			dirs = append(dirs, filepath.Dir(pkg.GoFiles[0]))
+		}
+	}
+	slices.Sort(dirs)
+	return dirs, nil
+}
+
+func serverRouteDependencies(fset *token.FileSet, pkg *packages.Package, read func(string) []byte) diag.List {
+	var diags diag.List
+	for _, name := range pkg.GoFiles {
+		file, _ := parser.ParseFile(fset, name, read(name), parser.ParseComments|parser.SkipObjectResolution)
+		if file == nil || ast.IsGenerated(file) {
+			continue
+		}
+		diags = append(diags, analysis.CheckServerRouteDependencies(pkg.PkgPath, fset, file)...)
+	}
+	return diags
+}
+
+func declaresOwnMount(fset *token.FileSet, pkg *packages.Package, read func(string) []byte) bool {
+	if !entry.IsOwnMCP(pkg, read) || !declares(fset, pkg, read, analysis.MCPHookName) {
+		return false
+	}
+	mounts := 0
+	for _, name := range pkg.GoFiles {
+		file, _ := parser.ParseFile(fset, name, read(name), parser.ParseComments|parser.PackageClauseOnly)
+		if file == nil || file.Doc == nil {
+			continue
+		}
+		for _, comment := range file.Doc.List {
+			fields := strings.Fields(comment.Text)
+			if len(fields) == 0 || fields[0] != "//netman:mcp" {
+				continue
+			}
+			if len(fields) != 2 || !analysis.ValidMCPMount(fields[1]) {
+				return false
+			}
+			mounts++
+		}
+	}
+	return mounts == 1
 }
 
 // applicationName is the entry point of a program of newman, next to

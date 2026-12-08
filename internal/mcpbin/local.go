@@ -160,7 +160,7 @@ func generateLocal(dir string, client []byte, check bool) error {
 			continue
 		}
 		if check {
-			return fmt.Errorf("%s is missing or out of date; run netman mcp generate -local", f.name)
+			return fmt.Errorf("%s is missing or out of date; run netman mcp generate -remote -local", f.name)
 		}
 		name, err := filepath.Rel(root, f.name)
 		if err != nil {

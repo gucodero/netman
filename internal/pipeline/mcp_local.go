@@ -26,26 +26,17 @@ func LoadLocalMCP(ctx context.Context, root, dir string, overlay map[string][]by
 	if err != nil {
 		return nil, err
 	}
-	var patterns []string
-	var target string
+	selected, targetPkg := targetPackages(list, root, dir)
+	if targetPkg == nil {
+		return nil, fmt.Errorf("no main package at %s", dir)
+	}
+	target := targetPkg.PkgPath
+	patterns := packagePatterns(selected)
 	blank := make(map[string][]byte)
-	for _, pkg := range list {
-		if pkg.Module == nil || pkg.Module.Dir != root || len(pkg.GoFiles) == 0 {
-			continue
-		}
-		isTarget := filepath.Dir(pkg.GoFiles[0]) == dir
-		if isTarget {
-			if pkg.Name != "main" {
-				return nil, fmt.Errorf("%s must contain a main package", dir)
-			}
-			target = pkg.PkgPath
-		} else if pkg.Name == "main" {
-			continue
-		}
-		patterns = append(patterns, pkg.PkgPath)
+	for _, pkg := range selected {
 		for _, path := range slices.Concat(pkg.GoFiles, pkg.IgnoredFiles) {
 			base := filepath.Base(path)
-			if base != newman.StructsFilename && !(isTarget && base == newman.DefaultFilename) {
+			if base != newman.StructsFilename && !(pkg == targetPkg && base == newman.DefaultFilename) {
 				continue
 			}
 			if src, _ := os.ReadFile(path); newman.IsGenerated(src) {
@@ -53,10 +44,6 @@ func LoadLocalMCP(ctx context.Context, root, dir string, overlay map[string][]by
 			}
 		}
 	}
-	if target == "" {
-		return nil, fmt.Errorf("no main package at %s", dir)
-	}
-	slices.Sort(patterns)
 	ncfg := newman.Config{Dir: root, Patterns: patterns, TargetPackage: target, NoVerify: true}
 	tres, err := tagman.Run(ctx, tagman.Config{Dir: root, Patterns: patterns, NoVerify: true,
 		Overlay: merge(overlay, blank), Pending: newman.Declares(ncfg)})
@@ -115,6 +102,33 @@ func LoadLocalMCP(ctx context.Context, root, dir string, overlay map[string][]by
 		Dir: root, Patterns: patterns, Tags: tags}, nil
 }
 
+// targetPackages keeps module libraries and the selected command.
+func targetPackages(list []*packages.Package, root, dir string) ([]*packages.Package, *packages.Package) {
+	var selected []*packages.Package
+	var target *packages.Package
+	for _, pkg := range list {
+		if pkg.Module == nil || pkg.Module.Dir != root || len(pkg.GoFiles) == 0 {
+			continue
+		}
+		if filepath.Dir(pkg.GoFiles[0]) == dir && pkg.Name == "main" {
+			target = pkg
+		} else if pkg.Name == "main" {
+			continue
+		}
+		selected = append(selected, pkg)
+	}
+	return selected, target
+}
+
+func packagePatterns(pkgs []*packages.Package) []string {
+	patterns := make([]string, 0, len(pkgs))
+	for _, pkg := range pkgs {
+		patterns = append(patterns, pkg.PkgPath)
+	}
+	slices.Sort(patterns)
+	return patterns
+}
+
 func localMCPEntryUsed(pkg *packages.Package) bool {
 	if pkg.TypesInfo == nil {
 		return false
@@ -133,12 +147,13 @@ func localMCPEntryUsed(pkg *packages.Package) bool {
 
 func localNewmanDiagnostics(ds newman.Diagnostics, scan *analysis.LocalMCP, positions map[string]token.Position) Diagnostics {
 	out := fromNewman(ds)
-	for _, d := range out {
+	for _, d := range fromNewman(ds) {
 		switch d.Code {
 		case "NM409":
 			key, _ := strings.CutPrefix(d.Message, "no module matches root ")
-			pos := positions[key]
-			d.File, d.Line, d.Column = pos.Filename, pos.Line, pos.Column
+			if pos := positions[key]; pos.IsValid() {
+				d.File, d.Line, d.Column = pos.Filename, pos.Line, pos.Column
+			}
 			if scan.IsReceiver(key) {
 				d.Code, d.Doc = string(diag.MCPModule), diag.DocURL
 				d.Message = "mcp receiver needs a struct module rule in newman.yaml"
@@ -146,7 +161,7 @@ func localNewmanDiagnostics(ds newman.Diagnostics, scan *analysis.LocalMCP, posi
 				continue
 			}
 			fallthrough
-		case "NM401", "NM402", "NM403", "NM408", "NM501", "NM502":
+		case "NM401", "NM402", "NM403", "NM408", "NM501", "NM502", "NM302", "NM303", "NM304", "NM305", "NM306", "NM410":
 			d.Details = append([]string{d.Message}, d.Details...)
 			d.Code, d.Doc = string(diag.MCPDependency), diag.DocURL
 			d.Message = "mcp operation dependency is unavailable in this process or requires an http request"

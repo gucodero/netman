@@ -70,7 +70,9 @@ func TestInit(t *testing.T) {
 	}
 	dir := t.TempDir()
 	testmod.Prepare(t, dir)
-	files := append(Files(), "cmd/server/netman_gen.go", "cmd/server/netman_gen_test.go",
+	files := append(Files(), "cmd/mcp/netman_gen.go", "cmd/mcp/netman_mcp_gen.go",
+		"cmd/mcp/netman_scope_gen.go", "cmd/mcp/newman_gen.go", "cmd/server/mcp_gen.go", "cmd/server/mcp.json",
+		"cmd/server/netman_gen.go", "cmd/server/netman_gen_test.go",
 		"cmd/server/netman_scope_gen.go", "cmd/server/openapi.json", "cmd/server/newman_gen.go",
 		"internal/hello/api/newman_structs_gen.go", "internal/hello/api/tagman_gen.go",
 		"internal/hello/usecase/newman_structs_gen.go", "internal/hello/data/newman_structs_gen.go",
@@ -91,7 +93,7 @@ func TestInit(t *testing.T) {
 	if !errors.Is(err, tidy) || !strings.Contains(err.Error(), "run it again") {
 		t.Fatalf("Init with a go mod tidy that fails: %v", err)
 	}
-	for _, f := range append(files, "internal/hello", "cmd/server") {
+	for _, f := range append(files, "internal/hello", "cmd/server", "cmd/mcp") {
 		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
 			t.Errorf("%s is left after an Init that failed", f)
 		}
@@ -151,7 +153,7 @@ func TestInit(t *testing.T) {
 
 	// A second time, it writes nothing.
 	err = Init(context.Background(), Options{Dir: dir})
-	if err == nil || !strings.Contains(err.Error(), "already has .gitattributes, AGENTS.md, cmd/server/main.go") {
+	if err == nil || !strings.Contains(err.Error(), "already has .gitattributes, AGENTS.md, cmd/mcp/main.go") {
 		t.Errorf("second init: %v", err)
 	}
 

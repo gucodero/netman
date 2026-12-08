@@ -3,6 +3,11 @@ title: Un binario aparte
 description: Sirve herramientas MCP en un proceso separado de la API.
 ---
 
+Usa `-remote` para fijar rutas y llamar a la API por HTTP. Para despachar en
+memoria con un grafo propio, sigue [MCP propio](/netman/mcp/propio/). Si ya
+tienes un binario HTTP, añade `-remote` a su directiva `mcp generate` y regenera.
+Si `cmd/mcp` ya está ocupado, usa otro destino, como `./cmd/mcp-remote`.
+
 ## 1. Fija el contrato de la API
 
 Si vas a servir rutas HTTP, genera el [montaje MCP embebido](/netman/mcp/exponer-rutas/)
@@ -11,8 +16,8 @@ según lo que vaya a servir el binario.
 
 | Operaciones del binario | Comando |
 | --- | --- |
-| Rutas HTTP | `netman mcp init ./cmd/mcp` |
-| Structs MCP, con o sin rutas HTTP | `netman mcp init -local ./cmd/mcp` |
+| Rutas HTTP | `netman mcp init -remote ./cmd/mcp` |
+| Structs MCP, con o sin rutas HTTP | `netman mcp init -remote -local ./cmd/mcp` |
 
 Ejecuta luego `go mod tidy`. El destino puede ser nuevo o estar vacío.
 El comando copia el contrato a `cmd/mcp/mcp.pinned.json` y genera el cliente
@@ -24,8 +29,8 @@ comando de regeneración y el de CI correspondientes al modo que elegiste.
 
 | Modo | Regenerar | Comprobar en CI |
 | --- | --- | --- |
-| Rutas HTTP | `netman mcp generate ./cmd/mcp` | `netman mcp generate -check ./cmd/mcp` |
-| Con structs MCP | `netman mcp generate -local ./cmd/mcp` | `netman mcp generate -local -check ./cmd/mcp` |
+| Rutas HTTP | `netman mcp generate -remote ./cmd/mcp` | `netman mcp generate -remote -check ./cmd/mcp` |
+| Con structs MCP | `netman mcp generate -remote -local ./cmd/mcp` | `netman mcp generate -remote -local -check ./cmd/mcp` |
 
 ## 2. Activa los structs locales si los necesitas
 

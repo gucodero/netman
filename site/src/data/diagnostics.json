@@ -1,7 +1,7 @@
 {
 	"$comment": "Generado por site/tools/diagnostics.mjs (npm run diagnostics): no editar a mano.",
 	"source": "netman -explain",
-	"version": "v0.11.0",
+	"version": "v0.12.0",
 	"docUrl": "https://github.com/gucodero/netman/blob/main/README.md#diagnósticos",
 	"codes": [
 		{
@@ -271,7 +271,7 @@
 		{
 			"code": "NT511",
 			"severity": "error",
-			"title": "Falta el montaje de MCP",
+			"title": "Falta un destino MCP válido",
 			"group": "MCP"
 		},
 		{

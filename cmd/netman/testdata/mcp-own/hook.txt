@@ -1,0 +1,39 @@
+//netman:mcp /mcp
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"os"
+
+	"github.com/gucodero/netman"
+	"github.com/gucodero/netman/mcp"
+)
+
+type Lifecycle struct{}
+
+func NewLifecycleSingleton() *Lifecycle { return &Lifecycle{} }
+
+func (*Lifecycle) Close() error {
+	slog.Info("fixture singleton closed")
+	return nil
+}
+
+func NetmanConfig() netman.Config { return netman.Config{Addr: "127.0.0.1:0"} }
+
+func NetmanMCP(cfg *mcp.Config, _ *Lifecycle) error {
+	cfg.Authenticate = func(*http.Request) (mcp.Principal, string, error) {
+		return mcp.Principal{Actor: "alice", Tenant: "north"}, "", nil
+	}
+	cfg.Authorize = func(_ context.Context, p mcp.Principal, _ mcp.Operation) bool {
+		return p.Actor == "alice" && p.Tenant == "north"
+	}
+	switch os.Getenv("MCP_FIXTURE_MISSING") {
+	case "authenticate":
+		cfg.Authenticate = nil
+	case "authorize":
+		cfg.Authorize = nil
+	}
+	return nil
+}

@@ -17,14 +17,18 @@ inventa otro.
   `netman init` usa la versión del Go del lector.
 - **Estructura por features desde el primer paso.** `cmd/server` contiene
   la entrada, la configuración, las pruebas HTTP y los generados del
-  servidor. Las features viven en `internal/`. Cada lección incorpora
+  servidor. El primer paso incluye el MCP propio de `netman init` en
+  `cmd/mcp`. El paso 2 lo retira junto con `internal/hello` y los pasos 2–13
+  se centran en la API de tareas. Las features viven en `internal/`. Cada lección incorpora
   las piezas de su capa cuando las necesita.
 - **Archivos generados incluidos** y al día: `tagman_gen.go`, `newman_gen.go`,
   `newman_structs_gen.go`, `netman_gen.go`, `netman_gen_test.go`,
-  `netman_scope_gen.go`, `openapi.json`. No se editan: se cambia el código y
-  se corre `go generate ./...` desde el directorio del paso.
+  `netman_scope_gen.go`, `openapi.json`, `mcp_gen.go`, `netman_mcp_gen.go` y
+  `mcp.json`. Una copia fijada `mcp.pinned.json` es un insumo. Para actualizar
+  los generados, cambia el código y corre `go generate ./...` desde el directorio del paso.
 - **`requests.json`** de cada paso: las peticiones que se graban, en orden.
-  `node site/scripts/record.mjs [paso...]` compila `./cmd/server`, lo arranca con
+  `node site/scripts/record.mjs [paso...]` compila `./cmd/server` o `./cmd/mcp`
+  si la grabación indica `"command": "mcp"`. Arranca el binario con
   `PORT` en un puerto libre, las ejecuta contra un servidor recién arrancado
   (un POST deja estado para las siguientes) y escribe
   `site/src/data/recordings/<paso>.json`, que lee `RequestPlayground`. Con
@@ -32,7 +36,8 @@ inventa otro.
   cabeceras de respuesta quita `date`, `x-request-id`, `content-length` y
   las de la conexión (`transfer-encoding`, `connection`, `keep-alive`).
 - **`bash site/scripts/verify-tutorial.sh [paso...]`**: por paso, `gofmt -l .`
-  vacío, `netman -check ./...` sin avisos, `go vet ./...` y `go test ./...`; al final
+  vacío, `netman -check ./...` sin avisos, `go vet ./...` y `go test ./...`. Si el paso tiene `cmd/mcp`, comprueba
+  también sus generados. Al final
   `record.mjs --check` (si hay node). Es lo que corre CI.
 - Para ver la historia de un paso: `git diff --no-index site/tutorial/06-errores site/tutorial/07-servicios`
   (los `*_gen*.go` y `openapi.json` cambian en casi todos: en la prosa
@@ -95,7 +100,7 @@ Decisiones que la prosa debe explicar:
 | Paso | Rutas | Archivos escritos a mano |
 |---|---|---|
 | 01 | `GET /hello/{name}` | `cmd/server/{main,main_test}.go`, `internal/hello/` por capas, `newman.yaml`, `AGENTS.md` y `.gitattributes` de init |
-| 02 | `GET /tasks` | `internal/tasks/` (cinco `doc.go` y los archivos de `new controller`), `cmd/server/main_test.go`, `newman.yaml`. Se quita `internal/hello` |
+| 02 | `GET /tasks` | `internal/tasks/` (cinco `doc.go` y los archivos de `new controller`), `cmd/server/main_test.go`, `newman.yaml`. Se quitan `internal/hello` y `cmd/mcp` |
 | 03 | + `GET /tasks/{id}` | controller, DTOs y pruebas HTTP |
 | 04 | + `POST /tasks`, `PATCH /tasks/{id}`, `DELETE /tasks/{id}` | controller, DTOs y pruebas HTTP |
 | 05 | igual | DTOs (tags `validate`) y pruebas HTTP |
@@ -107,6 +112,7 @@ Decisiones que la prosa debe explicar:
 | 11 | igual | `cmd/server/main_test.go` (aislamiento por repositorio) |
 | 12 | + `GET /openapi.json` | `cmd/server/main.go` (doc y directivas), controller (comentarios) y pruebas HTTP |
 | 13 | + `GET /healthz` | `internal/health/` (esqueleto y controller de salud), `cmd/server/config.go`, `cmd/server/main_test.go` y `.github/workflows/ci.yml` |
+| 14 | `tasks_list` en `POST /mcp` | `cmd/mcp/{main,mcp,demo_test}.go`, controller de tareas y `requests.json` |
 
 Los pasos 2, 7 y 13 empiezan con los comandos `go tool netman new` que se
 reproducen en su sección. Los pasos 3–6 y 8–12 parten del anterior con
@@ -348,7 +354,8 @@ Después de completar el controller y pasar al cliente de tareas en las
 pruebas, se retira el saludo de ejemplo.
 
 ```sh
-rm -r internal/hello
+rm -r internal/hello cmd/mcp
+rm -f cmd/server/mcp_gen.go cmd/server/mcp.json
 ```
 
 **Archivos que cambian:**
@@ -1178,3 +1185,18 @@ https://github.com/gucodero/netman/blob/main/README.md#diagnósticos
   su `go.mod`; se sube netman y se genera.
 - Fijar `Addr` en `NetmanConfig` y que la plataforma no pueda elegir el
   puerto con `PORT`.
+
+## 14-mcp-propio — MCP propio
+
+Continúa la app de tareas del paso 13. Crea el comando con
+`netman mcp init ./cmd/mcp` y marca `TasksController.List` con `//netman:mcp`.
+El hook en `cmd/mcp/mcp.go` limita la demo a `tasks_list`, exige el token
+`tutorial-demo` y escucha en `127.0.0.1:8081` por defecto.
+
+- Generar con `go generate ./...` y comprobar ambos destinos con
+  `go tool netman -check ./...` y `go tool netman mcp generate -check ./cmd/mcp`.
+- Arrancar con `go run ./cmd/mcp`, con `cmd/server` apagado. La llamada
+  `tools/call` para `tasks_list` con `{}` devuelve las dos tareas pendientes
+  de ejemplo. Sin el token, el montaje responde HTTP 401.
+- `requests.json` graba ambas peticiones contra el MCP propio. La prueba de
+  `cmd/mcp` ejecuta las mismas peticiones sin abrir puertos.

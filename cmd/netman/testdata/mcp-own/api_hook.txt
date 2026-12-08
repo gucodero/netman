@@ -1,0 +1,19 @@
+//netman:mcp /api-mcp
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/gucodero/netman/mcp"
+)
+
+func NetmanMCP(cfg *mcp.Config) error {
+	cfg.Challenge = "APIOnly"
+	cfg.Authenticate = func(*http.Request) (mcp.Principal, string, error) {
+		return mcp.Principal{}, "", errors.New("api credential required")
+	}
+	cfg.Authorize = func(context.Context, mcp.Principal, mcp.Operation) bool { return false }
+	return nil
+}

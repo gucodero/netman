@@ -63,14 +63,18 @@ func MCP(prog *analysis.Program, routes []openapi.MCPRoute, contracts []openapi.
 		g.printf("if err := netmanRegisterMCPStructs(cfg); err != nil { return nil, err }\n")
 	}
 	g.mcpHook(prog.MCPHook, "return nil, err")
-	g.printf("return cfg.ComposeWithRoutes(api")
-	for _, route := range prog.Routes {
-		g.printf(", %q", route.Pattern)
+	if prog.InProcessMCP {
+		g.printf("return cfg.ComposeInProcess(api)\n}\n")
+	} else {
+		g.printf("return cfg.ComposeWithRoutes(api")
+		for _, route := range prog.Routes {
+			g.printf(", %q", route.Pattern)
+		}
+		if prog.API.OpenAPI != "" {
+			g.printf(", %q", prog.API.OpenAPI)
+		}
+		g.buf.WriteString(")\n}\n")
 	}
-	if prog.API.OpenAPI != "" {
-		g.printf(", %q", prog.API.OpenAPI)
-	}
-	g.buf.WriteString(")\n}\n")
 	if len(contracts) != 0 {
 		g.mcpRegistration(runtime, contracts, "ctx, nil")
 	}

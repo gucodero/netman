@@ -2,7 +2,8 @@
 // Graba las peticiones de cada paso del tutorial.
 //
 // Para cada paso de site/tutorial (o los que se pasan como argumento),
-// compila la app, la arranca con PORT en un puerto libre, ejecuta en orden
+// compila cmd/server (o cmd/mcp si requests.json indica command: mcp),
+// arranca el binario con PORT en un puerto libre, ejecuta en orden
 // las peticiones de su requests.json y escribe lo que respondió en
 // site/src/data/recordings/<paso>.json, que lee el componente
 // RequestPlayground.
@@ -94,7 +95,7 @@ async function record(step) {
   let app;
   try {
     console.error(`${step}: compilando`);
-    await run('go', ['build', '-o', bin, './cmd/server'], { cwd: dir, env: goEnv });
+    await run('go', ['build', '-o', bin, spec.command === 'mcp' ? './cmd/mcp' : './cmd/server'], { cwd: dir, env: goEnv });
     const port = await freePort();
     app = start(bin, dir, port, spec.env ?? {});
     const base = `http://127.0.0.1:${port}`;
@@ -116,6 +117,9 @@ function validate(step, spec) {
   if (!spec || !Array.isArray(spec.requests)) fail(`${where}: falta el arreglo requests`);
   if (spec.env !== undefined && (typeof spec.env !== 'object' || Array.isArray(spec.env))) {
     fail(`${where}: env tiene que ser un objeto`);
+  }
+  if (spec.command !== undefined && spec.command !== 'mcp') {
+    fail(`${where}: command tiene que ser mcp si se especifica`);
   }
   const ids = new Set();
   for (const [i, r] of spec.requests.entries()) {

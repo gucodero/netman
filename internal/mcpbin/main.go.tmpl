@@ -12,7 +12,7 @@ import (
 	"github.com/gucodero/netman/mcp"
 )
 
-//go:generate go run github.com/gucodero/netman/cmd/netman mcp generate .
+//go:generate go run github.com/gucodero/netman/cmd/netman mcp generate -remote .
 
 func NetmanMCP(c *mcp.Config) error {
 	c.Remote = &mcp.RemoteConfig{

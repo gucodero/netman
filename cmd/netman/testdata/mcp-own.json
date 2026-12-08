@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "module": "example.com/app",
+  "package": "example.com/app/cmd/mcp",
+  "mount": "/mcp",
+  "operations": [
+    {
+      "kind": "tool",
+      "id": "HelloControllerGreet",
+      "name": "hello_greet",
+      "description": "Greet returns a greeting for name.",
+      "routeId": "HelloControllerGreet",
+      "method": "GET",
+      "path": "/hello/{name}",
+      "status": 200,
+      "bindings": {
+        "path": {
+          "name": "name"
+        },
+        "query": {
+          "shout": "shout"
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "maxLength": 40,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "query": {
+            "additionalProperties": false,
+            "properties": {
+              "shout": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "GreetingOut": {
+            "description": "GreetingOut carries the greeting in the HTTP response.",
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/GreetingOut"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "readOnlyHint": true
+      }
+    }
+  ]
+}
