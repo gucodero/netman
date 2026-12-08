@@ -9,6 +9,13 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Arreglado
+
+- `netman dev` evita regeneraciones innecesarias al editar solo el cuerpo
+  de una función fuera de un paquete `main`, incluso justo después de terminar
+  una compilación. Si ya hay una compilación exitosa, arranca su binario
+  antes de compilar el cambio pendiente y sigue atendiendo si ese cambio falla.
+
 ## [0.12.0] - 2026-12-08
 
 ### Agregado

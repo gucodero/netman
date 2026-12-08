@@ -99,6 +99,13 @@ func TestRun(t *testing.T) {
 		}
 	}
 	logs := func(s string) func() bool { return func() bool { return strings.Count(log.String(), s) > 0 } }
+	staging := t.TempDir()
+	mod := time.Now().Add(-time.Hour).Truncate(time.Second)
+	write := func(path string, src []byte) {
+		t.Helper()
+		mod = mod.Add(time.Second)
+		writeWatchedFile(t, staging, path, src, mod)
+	}
 	edit := func(file, old, new string) {
 		t.Helper()
 		p := filepath.Join(dir, filepath.FromSlash(file))
@@ -106,9 +113,7 @@ func TestRun(t *testing.T) {
 		if err != nil || !bytes.Contains(b, []byte(old)) {
 			t.Fatalf("%s has no %q: %v", file, old, err)
 		}
-		if err := os.WriteFile(p, bytes.Replace(b, []byte(old), []byte(new), 1), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		write(p, bytes.Replace(b, []byte(old), []byte(new), 1))
 	}
 
 	// The requests made before the first start wait on the socket.
@@ -149,9 +154,7 @@ func (c *HelloController) Bye(ctx context.Context, in GreetIn) (GreetingOut, err
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "newman.yaml"), append(yaml, "  - structs: \"*Nothing\"\n    lifetime: auto\n"...), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	write(filepath.Join(dir, "newman.yaml"), append(yaml, "  - structs: \"*Nothing\"\n    lifetime: auto\n"...))
 	waitFor("the warning of the rule", logs("(NM603)\nnetman dev: generated the code"))
 
 	// A route whose body does not compile is not generated, and fixing the
@@ -165,8 +168,12 @@ func (c *HelloController) Later(ctx context.Context, in GreetIn) (GreetingOut, e
 
 // Greet returns`)
 	waitFor("the failed generation", logs("the code was not generated"))
+	started := strings.Count(log.String(), "started in")
 	edit(controller, `missing + in.Name`, `"Later, " + in.Name`)
-	waitFor("the route of the fixed body", func() bool { code, _ := get("/hello/later/ada"); return code == 200 })
+	waitFor("the route of the fixed body", func() bool {
+		code, _ := get("/hello/later/ada")
+		return code == 200 && strings.Count(log.String(), "started in") > started
+	})
 
 	// A name that a test of main declares changes the generated code, which
 	// may not give it to an import.
@@ -178,18 +185,23 @@ func (c *HelloController) Later(ctx context.Context, in GreetIn) (GreetingOut, e
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := strings.Count(log.String(), "started in")
-	if err := os.WriteFile(filepath.Join(dir, "cmd", "server", "main_test.go"), append(mainTest, "\nfunc url() string { return \"\" }\n"...), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	started = strings.Count(log.String(), "started in")
+	write(filepath.Join(dir, "cmd", "server", "main_test.go"), append(mainTest, "\nfunc url() string { return \"\" }\n"...))
 	// The cycle ends before the next change, which would cancel it.
 	waitFor("the code generated for the name of the test", func() bool {
 		b, err := os.ReadFile(filepath.Join(dir, "cmd", "server", "netman_gen_test.go"))
 		return err == nil && !bytes.Equal(b, client0) && strings.Count(log.String(), "started in") > started
 	})
 
+	logOffset := len(log.String())
 	edit(source, `"Hi, "`, `undefined + "Hi, "`)
-	waitFor("the failed build", logs("the build failed"))
+	waitFor("the failed build", func() bool {
+		recent := log.String()[logOffset:]
+		return strings.Contains(recent, "the build failed") || strings.Contains(recent, "the code was not generated")
+	})
+	if !strings.Contains(log.String()[logOffset:], "the build failed") {
+		t.Fatalf("the body edit failed in generation instead of the build\n%s", log.String())
+	}
 	if _, body := get("/hello/ada"); !strings.Contains(body, "Hi, ada!") {
 		t.Errorf("the previous version stopped serving: %s", body)
 	}
@@ -348,7 +360,7 @@ func TestOutput(t *testing.T) {
 func TestCycleError(t *testing.T) {
 	var log bytes.Buffer
 	d := &runner{o: Options{Log: &log, Patterns: []string{"./..."}}, dir: filepath.Join(t.TempDir(), "gone")}
-	if d.cycle(context.Background(), true) {
+	if d.cycle(context.Background(), true).generated {
 		t.Error("the cycle generated the code of a directory that does not exist")
 	}
 	if got := log.String(); !strings.HasPrefix(got, "netman dev: loading packages: ") || strings.Count(got, "\n") != 1 {

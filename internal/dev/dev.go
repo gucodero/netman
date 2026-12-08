@@ -154,11 +154,16 @@ func supported(goos string) error {
 // at what they declare: a change in the bodies of their functions starts
 // nothing. When mainDir changes, the tests that it leaves and those that
 // it takes are not a change: the generation that moved it read them.
-// cycle reports whether it generated the code: a generation that failed or
-// was cancelled stays owed to the next cycle. There is one cycle at a
-// time. watch returns when ctx is done, after the cycle in progress, or
-// with an error when a cycle panics.
-func watch(ctx context.Context, root string, mainDir func() string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) (generated bool)) error {
+// cycle reports whether it generated the code and how to publish a successful
+// build. A generation that failed or was cancelled stays owed to the next
+// cycle. There is one cycle at a time. watch returns when ctx is done,
+// after the cycle in progress, or with an error when a cycle panics.
+func watch(ctx context.Context, root string, mainDir func() string, tick <-chan time.Time, cycle func(ctx context.Context, generate bool) cycleResult) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = cyclePanic(r)
+		}
+	}()
 	dir := mainDir()
 	files := scan(root, dir)
 	shapes := make(map[string][32]byte)
@@ -195,8 +200,14 @@ func watch(ctx context.Context, root string, mainDir func() string, tick <-chan 
 			}
 			// A generation that failed is still owed: the next change may
 			// fix it without changing a declaration.
-			needGen = needGen || cur.generate && !cur.generated
+			needGen = needGen || cur.generate && !cur.result.generated
+			result, cancelled := cur.result, cur.cancelled
 			cur = nil
+			// Publish a finished build before starting the next cycle,
+			// so the app can serve even if that cycle fails.
+			if result.restart != nil && !cancelled && ctx.Err() == nil {
+				result.restart()
+			}
 		case <-tick:
 			nd := mainDir()
 			now := scan(root, nd)
@@ -244,8 +255,14 @@ func watch(ctx context.Context, root string, mainDir func() string, tick <-chan 
 				continue
 			}
 			if cur != nil {
-				cur.cancel() // what it does is stale; the next cycle redoes it
-				needGen = needGen || cur.generate
+				select {
+				case <-cur.done:
+					// The cycle finished before or during the scan.
+				default:
+					cur.cancelled = true
+					cur.cancel() // the next cycle redoes work in progress
+					needGen = needGen || cur.generate
+				}
 			}
 			pending = true
 		}
@@ -262,9 +279,9 @@ type job struct {
 	cancel   context.CancelFunc
 	done     chan struct{}
 	generate bool
-	// generated says, once done is closed, that the cycle wrote the
-	// generated code.
-	generated bool
+	// cancelled records that watch superseded the job while it was running.
+	cancelled bool
+	result    cycleResult
 	// panicked is the panic of the cycle, if it did.
 	panicked error
 }
@@ -273,19 +290,23 @@ type job struct {
 // of a generator, would end the process at once, leaving the application
 // and the directory of its builds behind: it goes to the job instead, for
 // Run to return it after stopping the application.
-func begin(ctx context.Context, generate bool, cycle func(context.Context, bool) bool) *job {
+func begin(ctx context.Context, generate bool, cycle func(context.Context, bool) cycleResult) *job {
 	cctx, cancel := context.WithCancel(ctx)
 	j := &job{cancel: cancel, done: make(chan struct{}), generate: generate}
 	go func() {
 		defer close(j.done)
 		defer func() {
 			if r := recover(); r != nil {
-				j.panicked = fmt.Errorf("netman dev: internal error: panic: %v\n\n%s\nplease report it at https://github.com/gucodero/netman/issues", r, debug.Stack())
+				j.panicked = cyclePanic(r)
 			}
 		}()
-		j.generated = cycle(cctx, generate)
+		j.result = cycle(cctx, generate)
 	}()
 	return j
+}
+
+func cyclePanic(r any) error {
+	return fmt.Errorf("netman dev: internal error: panic: %v\n\n%s\nplease report it at https://github.com/gucodero/netman/issues", r, debug.Stack())
 }
 
 type runner struct {
@@ -318,9 +339,14 @@ func (d *runner) print(text string) {
 	_, _ = io.WriteString(d.o.Log, text+"\n")
 }
 
-// cycle generates the code if generate, builds the application and
-// restarts it. It reports whether it generated the code.
-func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
+type cycleResult struct {
+	generated bool
+	restart   func()
+}
+
+// cycle generates the code if generate and builds the application. On
+// success it returns the restart for watch to run once the job is done.
+func (d *runner) cycle(ctx context.Context, generate bool) (result cycleResult) {
 	start := time.Now()
 	if generate {
 		res, err := gen.Run(ctx, gen.Config{Dir: d.dir, Patterns: d.o.Patterns, Tags: d.o.Tags})
@@ -354,7 +380,7 @@ func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 			}
 		}
 		d.logf("generated the code (%d files changed)", written)
-		generated = true
+		result.generated = true
 		if out, ok := output(res.Files); ok {
 			d.mu.Lock()
 			d.out = out
@@ -376,13 +402,15 @@ func (d *runner) cycle(ctx context.Context, generate bool) (generated bool) {
 		d.logf("the build failed; the previous version keeps serving\n%s", strings.TrimSpace(string(out)))
 		return
 	}
-	d.stop()
-	if err := d.start(exe); err != nil {
-		d.logf("starting the application: %v", err)
-		return
+	result.restart = func() {
+		d.stop()
+		if err := d.start(exe); err != nil {
+			d.logf("starting the application: %v", err)
+			return
+		}
+		d.logf("started in %s", time.Since(start).Round(time.Millisecond))
 	}
-	d.logf("started in %s", time.Since(start).Round(time.Millisecond))
-	return generated
+	return result
 }
 
 // output returns the directory where generation writes netman_gen.go.

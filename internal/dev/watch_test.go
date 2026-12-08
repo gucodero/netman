@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -52,7 +53,7 @@ func startWatch(t *testing.T, files map[string]string) *watching {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
 	var running atomic.Int32
-	cycle := func(ctx context.Context, generate bool) bool {
+	cycle := func(ctx context.Context, generate bool) cycleResult {
 		if running.Add(1) > 1 {
 			t.Error("two cycles at the same time")
 		}
@@ -61,13 +62,13 @@ func startWatch(t *testing.T, files map[string]string) *watching {
 		select {
 		case w.cycles <- c:
 		case <-w.released:
-			return false
+			return cycleResult{}
 		}
 		select {
 		case generated := <-c.ret:
-			return generated
+			return cycleResult{generated: generated}
 		case <-w.released:
-			return false
+			return cycleResult{}
 		}
 	}
 	go func() {
@@ -90,26 +91,29 @@ func startWatch(t *testing.T, files map[string]string) *watching {
 	return w
 }
 
-// write writes a file at once, by renaming it, since watch may be looking:
-// a file half written does not parse, and that generates. The file has a
-// modification time of its own, so that the change shows whatever the
-// resolution of the file system.
 func (w *watching) write(name, src string) {
 	w.t.Helper()
 	p := filepath.Join(w.dir, filepath.FromSlash(name))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		w.t.Fatal(err)
 	}
-	tmp := filepath.Join(w.staging, "file")
-	if err := os.WriteFile(tmp, []byte(src), 0o644); err != nil {
-		w.t.Fatal(err)
-	}
 	w.mod = w.mod.Add(time.Second)
-	if err := os.Chtimes(tmp, w.mod, w.mod); err != nil {
-		w.t.Fatal(err)
+	writeWatchedFile(w.t, w.staging, p, []byte(src), w.mod)
+}
+
+// writeWatchedFile replaces a file atomically, with a distinct modification
+// time even on a filesystem with coarse timestamp resolution.
+func writeWatchedFile(t *testing.T, staging, path string, src []byte, mod time.Time) {
+	t.Helper()
+	tmp := filepath.Join(staging, "file")
+	if err := os.WriteFile(tmp, src, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if err := os.Rename(tmp, p); err != nil {
-		w.t.Fatal(err)
+	if err := os.Chtimes(tmp, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -423,6 +427,96 @@ func TestWatchCancel(t *testing.T) {
 	w.finish(w.next(true), true)
 }
 
+// TestWatchCompletedDuringScan lets the first job finish after watch selects
+// a tick, but before it handles the body edit seen on that tick.
+func TestWatchCompletedDuringScan(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		edit  string
+		fails bool
+	}{
+		{name: "valid edit", edit: newBody},
+		{name: "invalid edit", edit: strings.Replace(watchedFile, "return 1", "return missing", 1), fails: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, staging := t.TempDir(), t.TempDir()
+			path := filepath.Join(dir, "a.go")
+			mod := time.Now().Truncate(time.Second)
+			writeWatchedFile(t, staging, path, []byte(watchedFile), mod)
+
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				tick := make(chan time.Time)
+				scanning, resume := make(chan struct{}), make(chan struct{})
+				finish := make(chan struct{})
+				cycles := make(chan bool, 2)
+				firstScan, firstCycle := true, true
+				serving := ""
+				mainDir := func() string {
+					if firstScan {
+						firstScan = false
+					} else {
+						close(scanning)
+						<-resume
+					}
+					return dir
+				}
+				go func() {
+					if err := watch(ctx, dir, mainDir, tick, func(ctx context.Context, generate bool) cycleResult {
+						if firstCycle {
+							firstCycle = false
+							cycles <- generate
+							select {
+							case <-finish:
+								return cycleResult{generated: generate, restart: func() { serving = "first" }}
+							case <-ctx.Done():
+								return cycleResult{}
+							}
+						}
+
+						if serving != "first" {
+							t.Error("the first binary was not published before the next build")
+						}
+						cycles <- generate
+						if tc.fails {
+							return cycleResult{}
+						}
+						return cycleResult{restart: func() { serving = "second" }}
+					}); err != nil {
+						t.Error(err)
+					}
+				}()
+				if !<-cycles {
+					t.Error("the first cycle did not generate")
+				}
+				writeWatchedFile(t, staging, path, []byte(tc.edit), mod.Add(time.Second))
+				tick <- time.Now()
+				<-scanning
+				close(finish)
+				synctest.Wait()
+				close(resume)
+				synctest.Wait()
+				select {
+				case generate := <-cycles:
+					if generate {
+						t.Error("a body edit repeated a completed generation")
+					}
+				default:
+					t.Fatal("the body edit did not start another build")
+				}
+				want := "second"
+				if tc.fails {
+					want = "first"
+				}
+				if serving != want {
+					t.Errorf("serving %q after the second build, want %q", serving, want)
+				}
+			})
+		})
+	}
+}
+
 // TestWatchDone checks that watch returns when its context is done, after
 // the cycle in progress.
 func TestWatchDone(t *testing.T) {
@@ -447,7 +541,7 @@ func TestWatchDone(t *testing.T) {
 // so that Run stops the application and cleans up, instead of ending the
 // process at once.
 func TestWatchPanic(t *testing.T) {
-	err := watch(context.Background(), t.TempDir(), func() string { return "" }, nil, func(context.Context, bool) bool { panic("a bug of a generator") })
+	err := watch(context.Background(), t.TempDir(), func() string { return "" }, nil, func(context.Context, bool) cycleResult { panic("a bug of a generator") })
 	if err == nil || !strings.Contains(err.Error(), "panic: a bug of a generator") || !strings.Contains(err.Error(), "watch_test.go") {
 		t.Errorf("watch returned %v, want the panic and its stack", err)
 	}
