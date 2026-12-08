@@ -1,0 +1,22 @@
+---
+title: Introducción
+description: Elige cómo usar MCP con netman.
+---
+
+MCP (Model Context Protocol) permite que un cliente descubra herramientas, lea recursos y obtenga prompts de un servidor. Netman convierte rutas HTTP seleccionadas en herramientas MCP y permite registrar operaciones y contenido propios en Go.
+
+| Forma | Cuándo usarla |
+| --- | --- |
+| Embebido en el servidor | La API y MCP comparten proceso y quieres reutilizar los guards y middlewares de la API. |
+| Un binario aparte | Quieres desplegar MCP por separado sobre una API de netman y consultar su política vigente. |
+| Un gateway | Quieres reunir operaciones de varios servicios, con contratos MCP u OpenAPI fijados en el gateway. |
+| MCP de desarrollo | Quieres que un agente explore el código de una aplicación y compruebe su generación desde el entorno local. |
+
+## Mapa de la sección
+
+- [Exponer rutas](/netman/mcp/exponer-rutas/), [Autenticación y autorización](/netman/mcp/autenticacion/), [Ajustar las herramientas](/netman/mcp/ajustar-herramientas/) para montar y configurar el servidor.
+- [Herramientas, recursos y prompts propios](/netman/mcp/extensiones/), [Escrituras con confirmación](/netman/mcp/escrituras/), [Errores y límites](/netman/mcp/errores-y-limites/) para añadir operaciones, confirmar cambios y revisar el contrato.
+- [Un binario aparte](/netman/mcp/binario-aparte/) y [Un gateway](/netman/mcp/gateway/) para desplegar fuera del proceso de la API.
+- [Catálogo](/netman/mcp/catalogo/) y [MCP de desarrollo](/netman/mcp/desarrollo/) para recorrer el código y trabajar desde un agente.
+
+**Siguiente:** [Exponer rutas](/netman/mcp/exponer-rutas/).

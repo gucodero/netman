@@ -1,6 +1,6 @@
 ---
-title: 'MCP de desarrollo'
-description: 'Consulta el catálogo, comprueba la generación y planifica scaffolds desde Claude Code o Codex por stdio.'
+title: MCP de desarrollo
+description: Consulta el catálogo, comprueba la generación y planifica cambios por stdio.
 ---
 
 `netman mcp dev [-C dir]` conecta un agente al código de una aplicación
@@ -11,7 +11,7 @@ configuración que afecta al análisis.
 Compara también el contenido de archivos con marcas de tiempo recientes. Si la carga falla, el servidor
 conserva el diagnóstico y vuelve a intentar la carga tras detectar un cambio.
 
-## Conectar el cliente
+## 1. Conecta el cliente
 
 Si `go.mod` declara netman como herramienta, el servidor se inicia con
 `go tool netman mcp dev` desde la raíz del módulo. Go resuelve y prepara
@@ -41,7 +41,7 @@ Con el binario instalado, el comando equivalente es
 `netman mcp dev -C /ruta/a/la/app`. La salida estándar lleva el protocolo
 MCP y el cliente puede mostrar stderr para diagnosticar el arranque.
 
-## Herramientas
+## 2. Consulta el código y la generación
 
 | Herramienta | Entrada y resultado |
 |---|---|
@@ -64,7 +64,7 @@ En respuestas grandes de `route` o `check`, repite la llamada con el
 concatena sus bytes para recuperar el JSON completo. El presupuesto de
 128 KiB incluye el resultado estructurado y su copia en texto.
 
-## Revisar y aplicar con new
+## 3. Revisa y aplica un plan con new
 
 Empieza con `{"kind":"controller","feature":"orders","name":"Orders"}`.
 La respuesta es la vista previa de `netman new -dry-run` e incluye
@@ -84,3 +84,5 @@ valor en `cursor` para consultar el resto del informe.
 Las escrituras quedan confinadas al módulo. Go puede leer dependencias
 fuera del módulo, incluidas las de un `replace` local. Esas dependencias
 quedan fuera de la revisión y de la comprobación de vigencia del catálogo.
+
+**Siguiente:** [consulta los comandos de netman](/netman/referencia/cli/).

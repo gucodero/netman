@@ -68,7 +68,7 @@ func TestGenerateMissingMCPChecksums(t *testing.T) {
 	}
 	edit(t, "cmd/server/main.go", "package main", "//netman:mcp /mcp\npackage main")
 	edit(t, "internal/hello/api/hello_controller.go", "//netman:get /{name}", "//netman:get /{name}\n//netman:mcp id=PublishedGreeting")
-	guide, err := os.ReadFile(repo(t, "site", "src", "content", "docs", "guias", "mcp.mdx"))
+	guide, err := os.ReadFile(repo(t, "site", "src", "content", "docs", "mcp", "exponer-rutas.mdx"))
 	if err != nil {
 		t.Fatal(err)
 	}

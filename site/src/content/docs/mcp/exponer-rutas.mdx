@@ -1,0 +1,111 @@
+---
+title: Exponer rutas
+description: Monta un servidor MCP y llama a una ruta HTTP como herramienta.
+---
+
+## 1. Selecciona las rutas
+
+En una aplicación creada con `netman init`, añade `//netman:mcp /mcp`
+al comentario de paquete de `cmd/server/main.go`. Añade `//netman:mcp`
+al comentario de `HelloController.Greet` para exponer ese método.
+
+Para seleccionar todas las rutas de un controller, pon `//netman:mcp`
+en el comentario de su tipo. Pon `//netman:mcp -` en cada método que quieras excluir.
+
+## 2. Configura el hook
+
+Crea `cmd/server/mcp.go`. Para la primera conexión local, el hook acepta
+la credencial de demostración y autoriza al actor autenticado.
+
+```go
+package main
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/gucodero/netman"
+	netmanmcp "github.com/gucodero/netman/mcp"
+)
+
+func NetmanMCP(m *netmanmcp.Config) error {
+	m.Authenticate = func(r *http.Request) (netmanmcp.Principal, string, error) {
+		if r.Header.Get("Authorization") != "Bearer demo" {
+			return netmanmcp.Principal{}, "", netman.Unauthorized("credentials required")
+		}
+		return netmanmcp.Principal{Actor: "demo"}, "", nil
+	}
+	m.Authorize = func(context.Context, netmanmcp.Principal, netmanmcp.Operation) bool { return true }
+	return nil
+}
+```
+
+## 3. Genera y arranca
+
+Desde la raíz de la aplicación, incorpora las dependencias del SDK,
+regenera y arranca el servidor.
+
+```sh
+go mod tidy
+go generate ./...
+go run ./cmd/server
+```
+
+## 4. Conecta un cliente
+
+Con Claude Code, registra el servidor HTTP. Ajusta el puerto si tu
+aplicación escucha en otro.
+
+```sh
+claude mcp add --transport http netman-local http://localhost:8080/mcp --header "Authorization: Bearer demo"
+```
+
+En MCP Inspector, elige **Streamable HTTP**, introduce
+`http://localhost:8080/mcp`, configura la cabecera `Authorization` con
+el valor `Bearer demo` y conecta. En **Tools**, lista las herramientas y
+ejecuta la que corresponde al saludo.
+
+## Argumentos, resultados e IDs
+
+En el [ejemplo orders](https://github.com/gucodero/netman/tree/main/examples/orders),
+`Create` selecciona una ruta con argumentos de path, query y cuerpo JSON.
+
+```go
+// Create records an order after checking stock for the item.
+//
+//netman:post /orders/{tenant}
+//netman:status 201
+//netman:use OrdersGuard
+//netman:mcp
+func (*OrdersController) Create(_ context.Context, in CreateOrderIn) (OrderOut, error) {
+	if in.Body.SKU != "A42" {
+		return OrderOut{}, netman.NotFound("item unavailable")
+	}
+	if in.DryRun {
+		return OrderOut{ID: "preview"}, nil
+	}
+	return OrderOut{ID: "order-1"}, nil
+}
+```
+
+`OrdersControllerCreate` es el ID de la ruta y `orders_create` el nombre
+base de la herramienta. Los comentarios del handler y los DTO llegan
+al contrato. Un cliente puede enviar
+`{"path":{"tenant":"shop"},"query":{"dryRun":false},"body":{"sku":"A42"}}`.
+El adaptador conserva el `false` explícito. Devuelve el JSON de una
+respuesta correcta dentro de `data`. Para 204 devuelve `{"status":204}`.
+
+Las cabeceras funcionales compatibles van en `headers` cuando la ruta
+las declara. El cliente envía solo los grupos del esquema de entrada.
+
+Ejecuta `netman -inspect ./...` para consultar el montaje en
+`program.api.mcp` y los IDs y nombres base en el campo `mcp` de cada
+ruta seleccionada en `program.routes`. Por defecto, el ID viene del
+`operationId` de OpenAPI. El nombre base
+combina el nombre del controller sin el sufijo `Controller` y el método
+en snake case.
+
+Para conservar un ID al renombrar un handler en Go,
+declara `//netman:mcp id=IDOriginal` en el método.
+
+**Siguiente:** [Autenticación y autorización](/netman/mcp/autenticacion/).

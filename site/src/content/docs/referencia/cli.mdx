@@ -35,7 +35,7 @@ netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 | [`netman init`](#netman-init) | escribe una aplicación nueva | `./...` |
 | [`netman new`](#netman-new) | crea una feature o una pieza de una feature | `./...` para las piezas |
 | [`netman catalog`](#netman-catalog) | escribe o comprueba el catálogo de la aplicación | `./...` |
-| [`netman mcp dev`](/netman/guias/mcp-desarrollo/) | sirve herramientas de desarrollo por stdio | `./...` del módulo seleccionado |
+| [`netman mcp dev`](/netman/mcp/desarrollo/) | sirve herramientas de desarrollo por stdio | `./...` del módulo seleccionado |
 | [`netman dev`](/netman/referencia/dev/) | sirve la aplicación y la reinicia con cada cambio | `./...` |
 
 `netman -h`, `netman init -h`, `netman new -h`, `netman catalog -h`, `netman mcp dev -h` y `netman dev -h` imprimen la ayuda de cada
@@ -67,9 +67,8 @@ mismo.
 | `-dry-run` con `-check`, `-json` o `-inspect` | no hace nada y termina con 2: `netman: -dry-run does not go with -check, -json or -inspect` |
 | `-explain` con cualquier otro flag | solo explica el código: no genera |
 
-Con MCP, `-check` comprueba también `mcp_gen.go` y `mcp.json`.
-`-inspect` incluye la ruta de montaje y la selección estática de
-herramientas con su ID y nombre base. Consulta la [guía MCP](/netman/guias/mcp/).
+Consulta los [archivos generados para MCP](/netman/mcp/errores-y-limites/#generación)
+y cómo [identificar las herramientas](/netman/mcp/exponer-rutas/#argumentos-resultados-e-ids).
 
 La forma del JSON de `-json` e `-inspect` está en
 [Salida JSON](/netman/referencia/json/).
@@ -381,4 +380,4 @@ relaciones de los paquetes seleccionados. Sin patrones analiza `./...`.
 | `-out file` | cambia el destino, con rutas relativas al directorio actual |
 | `-tags t` | añade build tags separados por comas a los de `GOFLAGS` |
 
-Consulta el formato y ejemplos en la [guía Catálogo](/netman/guias/catalogo/).
+Consulta el formato y ejemplos en la [guía Catálogo](/netman/mcp/catalogo/).

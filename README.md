@@ -380,7 +380,7 @@ ASCII entre letras minúsculas, números y guiones bajos.
 Los argumentos se agrupan en `path`, `query`, `headers` y `body`.
 Las cookies y cabeceras de seguridad quedan fuera del contrato.
 El éxito devuelve `{"data": …}` o `{"status":204}`. La guía
-[MCP](https://gucodero.github.io/netman/guias/mcp/) cubre las políticas,
+[MCP](https://gucodero.github.io/netman/mcp/) cubre las políticas,
 las herramientas compuestas y los límites del transporte.
 
 ### MCP en un binario aparte
@@ -402,7 +402,7 @@ expuesta y al patrón que eligió el router.
 Para actualizar el contrato, reemplaza la copia fijada con el manifiesto
 revisado y ejecuta `netman mcp generate ./cmd/mcp`. En CI usa
 `netman mcp generate -check ./cmd/mcp` para comprobar la copia y el generado
-sin acceder al servicio. La guía [MCP](https://gucodero.github.io/netman/guias/mcp/#un-binario-aparte)
+sin acceder al servicio. La guía [MCP](https://gucodero.github.io/netman/mcp/binario-aparte/)
 detalla la configuración.
 
 ### MCP como gateway
@@ -426,7 +426,7 @@ un servicio por nombre e ID con un plazo propio por salto. Cada compuesta
 requiere esquemas de objeto de entrada y salida. Al propagar un fallo de disponibilidad
 previo al envío a la API, incluido el vencimiento del plazo del salto, el
 cliente recibe `route_unavailable`. La guía
-[MCP](https://gucodero.github.io/netman/guias/mcp/#un-gateway) muestra la
+[MCP](https://gucodero.github.io/netman/mcp/gateway/) muestra la
 configuración completa.
 
 Para servicios HTTP sin netman, fija en `openapi` un contrato OpenAPI 3.0
@@ -440,7 +440,7 @@ respuestas 4xx se devuelven como errores de herramienta `http_<status>`.
 El detalle o título de un Problem válido se limpia de caracteres de
 control y se recorta a 512 bytes en UTF-8. Si el resultado serializado
 supera el límite de salida, se usa el texto HTTP estándar.
-[Servicios sin netman](https://gucodero.github.io/netman/guias/mcp/#servicios-sin-netman)
+[Servicios sin netman](https://gucodero.github.io/netman/mcp/gateway/#servicios-sin-netman)
 
 ## Generador
 
@@ -960,7 +960,7 @@ indica su evidencia, como `call` para una llamada del
 handler, `injection` para una dependencia de Newman o `binding` para un
 enlace del puerto con su implementación. Consulta el [formato y las clases
 de piezas](doc/diseno-mcp.md#7-catálogo-y-mcp-de-desarrollo) o la
-[guía Catálogo](https://gucodero.github.io/netman/guias/catalogo/).
+[guía Catálogo](https://gucodero.github.io/netman/mcp/catalogo/).
 
 #### MCP de desarrollo
 

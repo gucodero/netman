@@ -1,11 +1,13 @@
 ---
-title: 'Catálogo'
-description: 'Indexa las rutas y las piezas de tu aplicación con sus relaciones y comprueba la deriva en CI.'
+title: Catálogo
+description: Indexa las rutas y los símbolos de tu aplicación con sus relaciones.
 ---
 
 El catálogo reúne las rutas y los símbolos de tu aplicación Go. Sirve
 para seguir una llamada desde su handler o recorrer un repositorio
 hasta las piezas que lo usan.
+
+## 1. Genera el catálogo
 
 ```sh
 go tool netman catalog ./...
@@ -18,7 +20,7 @@ escribe las mismas piezas en `catalog.md`. Cambia el destino con
 `go tool netman catalog -md -out docs/catalog.md ./...`. La carpeta
 `docs` debe existir y se busca desde el directorio actual.
 
-## Formato
+## 2. Lee las piezas y sus relaciones
 
 Cada línea JSONL contiene una pieza ordenada por su ID. `doc` viene
 del comentario Go y `at` indica el archivo y la línea desde la raíz del
@@ -40,10 +42,12 @@ su evidencia y ubicación. Las llamadas de un handler quedan en su ruta.
 Las aristas de inyección de Newman quedan en la pieza que recibe la
 dependencia, como el controller.
 
-## En CI
+## 3. Comprueba el catálogo en CI
 
 Si guardas el catálogo en el repositorio, ejecuta
 `go tool netman catalog -check ./...` con los mismos patrones y build
 tags usados para generarlo. Si falta el archivo o cambió su contenido,
 el comando termina con código 1. Si usas un índice externo, puedes
 regenerar el catálogo y entregarlo al indexador en CI.
+
+**Siguiente:** [MCP de desarrollo](/netman/mcp/desarrollo/).
