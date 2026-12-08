@@ -1,6 +1,6 @@
 ---
 title: 'CLI'
-description: 'Los comandos y flags de netman: generate, init, new y dev, qué paquetes analiza, qué imprime y sus códigos de salida.'
+description: 'Los comandos y flags de netman: generate, init, new, catalog y dev, qué paquetes analiza, qué imprime y sus códigos de salida.'
 ---
 
 import { Aside, Tabs, TabItem, LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -24,6 +24,7 @@ raíz del módulo: ver [El paquete de salida](#el-paquete-de-salida).
 netman [generate] [flags] [packages]
 netman init [-dir d] [module path]
 netman new <feature|usecase|repository|controller> [flags] ...
+netman catalog [-md] [-check] [-out file] [-tags t] [packages]
 netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 ```
 
@@ -32,9 +33,10 @@ netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 | `netman`, `netman generate` | corre tagman, newman y el generador de netman, y escribe sus archivos solo si todo está bien y el resultado compila | `.` |
 | [`netman init`](#netman-init) | escribe una aplicación nueva | `./...` |
 | [`netman new`](#netman-new) | crea una feature o una pieza de una feature | `./...` para las piezas |
+| [`netman catalog`](#netman-catalog) | escribe o comprueba el catálogo de la aplicación | `./...` |
 | [`netman dev`](/netman/referencia/dev/) | sirve la aplicación y la reinicia con cada cambio | `./...` |
 
-`netman -h`, `netman init -h`, `netman new -h` y `netman dev -h` imprimen la ayuda de cada
+`netman -h`, `netman init -h`, `netman new -h`, `netman catalog -h` y `netman dev -h` imprimen la ayuda de cada
 comando y terminan con 0.
 
 ## `netman generate`
@@ -364,3 +366,17 @@ en macOS y Linux (también dentro de WSL). El detalle está en
   <LinkCard title="Cómo funciona el generador" description="tagman, newman y netman en memoria, una compilación." href="/netman/guias/generador/" />
   <LinkCard title="Tutorial: a producción" description="-check en CI, -json e -inspect con la app de tareas." href="/netman/tutorial/13-produccion/" />
 </CardGrid>
+
+## `netman catalog`
+
+Genera `catalog.jsonl` en la raíz del módulo con las rutas, símbolos y
+relaciones de los paquetes seleccionados. Sin patrones analiza `./...`.
+
+| Flag | Qué hace |
+|---|---|
+| `-md` | escribe el catálogo en Markdown en `catalog.md` |
+| `-check` | compara sin escribir y termina con 1 si el destino falta o difiere |
+| `-out file` | cambia el destino, con rutas relativas al directorio actual |
+| `-tags t` | añade build tags separados por comas a los de `GOFLAGS` |
+
+Consulta el formato y ejemplos en la [guía Catálogo](/netman/guias/catalogo/).

@@ -1,0 +1,300 @@
+# Catalog
+
+## `.Kept`
+
+- Kind: `constant`
+- At: `symbols_gen.go:3`
+
+## `.a`
+
+- Kind: `variable`
+- At: `symbols.go:7`
+
+a refers to x. # Heading-like text stays in the paragraph.
+
+**Uses**
+
+- `.x` (`reference`) at `symbols.go:7`
+
+## `.b`
+
+- Kind: `variable`
+- At: `symbols.go:7`
+
+a refers to x. # Heading-like text stays in the paragraph.
+
+**Uses**
+
+- `.y` (`reference`) at `symbols.go:7`
+
+## `.x`
+
+- Kind: `variable`
+- At: `symbols.go:3`
+
+**Used by**
+
+- `.a` (`reference`) at `symbols.go:7`
+
+## `.y`
+
+- Kind: `variable`
+- At: `symbols.go:3`
+
+**Used by**
+
+- `.b` (`reference`) at `symbols.go:7`
+
+## `cmd/server.main`
+
+- Kind: `function`
+- At: `cmd/server/main.go:5`
+
+## `internal/inventory/usecase.CheckStockUseCase`
+
+- Kind: `usecase`
+- At: `internal/inventory/usecase/stock.go:6`
+- Feature: `inventory`
+
+CheckStockUseCase checks available stock.
+
+**Used by**
+
+- `internal/orders/api.OrdersController` (`injection`) at `internal/orders/api/orders.go:13`
+- `internal/orders/api.OrdersController` (`reference`) at `internal/orders/api/orders.go:15`
+- `route:OrdersControllerStock` (`call`) at `internal/orders/api/orders.go:34`
+
+## `internal/orders/api.OrdersController`
+
+- Kind: `controller`
+- At: `internal/orders/api/orders.go:13`
+- Feature: `orders`
+
+OrdersController serves orders and stock.
+
+**Uses**
+
+- `internal/inventory/usecase.CheckStockUseCase` (`injection`) at `internal/orders/api/orders.go:13`
+- `internal/inventory/usecase.CheckStockUseCase` (`reference`) at `internal/orders/api/orders.go:15`
+- `internal/orders/usecase.CreateOrderUseCase` (`injection`) at `internal/orders/api/orders.go:13`
+- `internal/orders/usecase.CreateOrderUseCase` (`reference`) at `internal/orders/api/orders.go:14`
+
+**Used by**
+
+- `route:CreateOrder` (`handler`) at `internal/orders/api/orders.go:22`
+- `route:OrdersControllerStatus` (`handler`) at `internal/orders/api/orders.go:40`
+- `route:OrdersControllerStock` (`handler`) at `internal/orders/api/orders.go:33`
+
+## `internal/orders/data.SQLRepository`
+
+- Kind: `repositoryImplementation`
+- At: `internal/orders/data/orders.go:13`
+- Feature: `orders`
+
+SQLRepository persists orders.
+
+**Uses**
+
+- `internal/orders/data/datasource.Cache` (`reference`) at `internal/orders/data/orders.go:15`
+- `internal/orders/data/datasource.Cache[internal/orders/domain.Order]` (`injection`) at `internal/orders/data/orders.go:13`
+- `internal/orders/data/datasource.SQLDataSource` (`call`) at `internal/orders/data/orders.go:19`
+- `internal/orders/data/datasource.SQLDataSource` (`injection`) at `internal/orders/data/orders.go:13`
+- `internal/orders/data/datasource.SQLDataSource` (`reference`) at `internal/orders/data/orders.go:14`
+- `internal/orders/domain.Order` (`reference`) at `internal/orders/data/orders.go:15`
+
+**Used by**
+
+- `internal/orders/domain.OrderRepository` (`binding`) at `internal/orders/data/orders.go:12`
+
+## `internal/orders/data/datasource.Cache`
+
+- Kind: `type`
+- At: `internal/orders/data/datasource/sql.go:16`
+- Feature: `orders`
+
+**Used by**
+
+- `internal/orders/data.SQLRepository` (`reference`) at `internal/orders/data/orders.go:15`
+- `internal/orders/data/datasource.NewOrderCacheSingleton` (`reference`) at `internal/orders/data/datasource/sql.go:18`
+
+## `internal/orders/data/datasource.Cache[internal/orders/domain.Order]`
+
+- Kind: `module`
+- At: `internal/orders/data/datasource/sql.go:18`
+- Feature: `orders`
+
+**Uses**
+
+- `internal/orders/data/datasource.NewOrderCacheSingleton` (`provider`) at `internal/orders/data/datasource/sql.go:18`
+
+**Used by**
+
+- `internal/orders/data.SQLRepository` (`injection`) at `internal/orders/data/orders.go:13`
+
+## `internal/orders/data/datasource.NewOrderCacheSingleton`
+
+- Kind: `function`
+- At: `internal/orders/data/datasource/sql.go:18`
+- Feature: `orders`
+
+**Uses**
+
+- `internal/orders/data/datasource.Cache` (`reference`) at `internal/orders/data/datasource/sql.go:18`
+- `internal/orders/domain.Order` (`reference`) at `internal/orders/data/datasource/sql.go:18`
+
+**Used by**
+
+- `internal/orders/data/datasource.Cache[internal/orders/domain.Order]` (`provider`) at `internal/orders/data/datasource/sql.go:18`
+
+## `internal/orders/data/datasource.SQLDataSource`
+
+- Kind: `datasource`
+- At: `internal/orders/data/datasource/sql.go:10`
+- Feature: `orders`
+
+SQLDataSource writes rows.
+
+**Uses**
+
+- `internal/orders/domain.ErrUnavailable` (`reference`) at `internal/orders/data/datasource/sql.go:13`
+- `internal/orders/domain.Order` (`reference`) at `internal/orders/data/datasource/sql.go:12`
+
+**Used by**
+
+- `internal/orders/data.SQLRepository` (`call`) at `internal/orders/data/orders.go:19`
+- `internal/orders/data.SQLRepository` (`injection`) at `internal/orders/data/orders.go:13`
+- `internal/orders/data.SQLRepository` (`reference`) at `internal/orders/data/orders.go:14`
+
+## `internal/orders/domain.ErrUnavailable`
+
+- Kind: `domainError`
+- At: `internal/orders/domain/order.go:17`
+- Feature: `orders`
+
+ErrUnavailable indicates that the store could not be reached.
+
+**Used by**
+
+- `internal/orders/data/datasource.SQLDataSource` (`reference`) at `internal/orders/data/datasource/sql.go:13`
+
+## `internal/orders/domain.InvalidOrder`
+
+- Kind: `domainError`
+- At: `internal/orders/domain/order.go:20`
+- Feature: `orders`
+
+InvalidOrder is a typed domain error.
+
+## `internal/orders/domain.Order`
+
+- Kind: `entity`
+- At: `internal/orders/domain/order.go:9`
+- Feature: `orders`
+
+Order is an order placed by a customer.
+
+**Used by**
+
+- `internal/orders/data.SQLRepository` (`reference`) at `internal/orders/data/orders.go:15`
+- `internal/orders/data/datasource.NewOrderCacheSingleton` (`reference`) at `internal/orders/data/datasource/sql.go:18`
+- `internal/orders/data/datasource.SQLDataSource` (`reference`) at `internal/orders/data/datasource/sql.go:12`
+- `internal/orders/domain.OrderRepository` (`reference`) at `internal/orders/domain/order.go:13`
+- `internal/orders/usecase.CreateOrderUseCase` (`reference`) at `internal/orders/usecase/create.go:19`
+
+## `internal/orders/domain.OrderRepository`
+
+- Kind: `repository`
+- At: `internal/orders/domain/order.go:12`
+- Feature: `orders`
+
+OrderRepository stores orders.
+
+**Uses**
+
+- `internal/orders/data.SQLRepository` (`binding`) at `internal/orders/data/orders.go:12`
+- `internal/orders/domain.Order` (`reference`) at `internal/orders/domain/order.go:13`
+
+**Used by**
+
+- `internal/orders/usecase.CreateOrderUseCase` (`injection`) at `internal/orders/usecase/create.go:12`
+- `internal/orders/usecase.CreateOrderUseCase` (`interfaceCall`) at `internal/orders/usecase/create.go:19`
+- `internal/orders/usecase.CreateOrderUseCase` (`reference`) at `internal/orders/usecase/create.go:13`
+- `module:ext:github.com/gucodero/newman.All[internal/orders/domain.OrderRepository]` (`collection`) at `internal/orders/usecase/create.go:14`
+
+## `internal/orders/usecase.CreateOrderUseCase`
+
+- Kind: `usecase`
+- At: `internal/orders/usecase/create.go:12`
+- Feature: `orders`
+
+CreateOrderUseCase creates an order.
+
+**Uses**
+
+- `internal/orders/domain.Order` (`reference`) at `internal/orders/usecase/create.go:19`
+- `internal/orders/domain.OrderRepository` (`injection`) at `internal/orders/usecase/create.go:12`
+- `internal/orders/domain.OrderRepository` (`interfaceCall`) at `internal/orders/usecase/create.go:19`
+- `internal/orders/domain.OrderRepository` (`reference`) at `internal/orders/usecase/create.go:13`
+- `module:ext:github.com/gucodero/newman.All[internal/orders/domain.OrderRepository]` (`injection`) at `internal/orders/usecase/create.go:12`
+
+**Used by**
+
+- `internal/orders/api.OrdersController` (`injection`) at `internal/orders/api/orders.go:13`
+- `internal/orders/api.OrdersController` (`reference`) at `internal/orders/api/orders.go:14`
+- `route:CreateOrder` (`call`) at `internal/orders/api/orders.go:23`
+
+## `module:ext:github.com/gucodero/newman.All[internal/orders/domain.OrderRepository]`
+
+- Kind: `collection`
+- At: `internal/orders/usecase/create.go:12`
+
+**Uses**
+
+- `internal/orders/domain.OrderRepository` (`collection`) at `internal/orders/usecase/create.go:14`
+
+**Used by**
+
+- `internal/orders/usecase.CreateOrderUseCase` (`injection`) at `internal/orders/usecase/create.go:12`
+
+## `route:CreateOrder`
+
+- Kind: `route`
+- At: `internal/orders/api/orders.go:22`
+- Feature: `orders`
+- Route: `POST /orders`
+- MCP name: `orders_create`
+
+Create creates an order.
+
+**Uses**
+
+- `internal/orders/api.OrdersController` (`handler`) at `internal/orders/api/orders.go:22`
+- `internal/orders/usecase.CreateOrderUseCase` (`call`) at `internal/orders/api/orders.go:23`
+
+## `route:OrdersControllerStatus`
+
+- Kind: `route`
+- At: `internal/orders/api/orders.go:40`
+- Feature: `orders`
+- Route: `GET /status`
+- MCP name: `orders_status`
+
+Status returns the order service status.
+
+**Uses**
+
+- `internal/orders/api.OrdersController` (`handler`) at `internal/orders/api/orders.go:40`
+
+## `route:OrdersControllerStock`
+
+- Kind: `route`
+- At: `internal/orders/api/orders.go:33`
+- Feature: `orders`
+- Route: `GET /stock`
+
+Stock checks inventory.
+
+**Uses**
+
+- `internal/inventory/usecase.CheckStockUseCase` (`call`) at `internal/orders/api/orders.go:34`
+- `internal/orders/api.OrdersController` (`handler`) at `internal/orders/api/orders.go:33`

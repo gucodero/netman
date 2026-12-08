@@ -849,6 +849,9 @@ netman [generate] [flags] [packages]
 de `gateway.yaml` o comprueba la salida. Ambos comandos `mcp … init`
 aceptan un directorio nuevo o uno existente vacío.
 
+`netman catalog [-md] [-check] [-out file] [-tags t] [packages]` indexa
+el código de la aplicación. Consulta [Catálogo](#catálogo).
+
 `netman init [-dir d] [module path]` crea la app y
 `netman dev [-addr a] [-tags t] [packages] [-- args]` la sirve con recarga.
 
@@ -856,7 +859,7 @@ aceptan un directorio nuevo o uno existente vacío.
 `-check` también escriben los archivos generados. Para consultar las rutas sin
 escribir nada, `netman -inspect -check ./...`. `-dry-run` no se combina con
 `-check`, `-json` ni `-inspect`: netman termina con 2 sin hacer nada.
-`netman -h`, `netman init -h`, `netman new -h`, `netman mcp -h` y
+`netman -h`, `netman init -h`, `netman new -h`, `netman catalog -h`, `netman mcp -h` y
 `netman dev -h` imprimen la ayuda de cada comando y terminan con 0.
 
 Sin paquetes, `netman` analiza solo `.`, el paquete del directorio actual,
@@ -925,6 +928,36 @@ montaje y la última selección se retira el manifiesto que lleva la marca de ne
 el Go vacío en el paquete de salida. En `-inspect`, `program.api.mcp` da
 la ruta de montaje y `program.routes[].mcp` da el `routeId` y el nombre base
 de la selección estática.
+
+#### Catálogo
+
+```sh
+netman catalog ./...
+netman catalog -md -out docs/catalog.md ./...
+netman catalog -check ./...
+```
+
+El catálogo guarda una pieza por línea en `catalog.jsonl` en la raíz del
+módulo. `-md` escribe el mismo contenido en `catalog.md`. Con `-out`, las
+rutas relativas parten del directorio actual y el directorio de destino
+debe existir. `-check` compara el destino byte a byte, sin escribir, y
+termina con 1 si falta o difiere. Sin patrones usa `./...`. `-tags` añade
+build tags a los de `GOFLAGS`.
+
+Cada pieza tiene `kind`, `id`, `doc`, `at` relativo al módulo, `uses` y
+`usedBy`. Las rutas incluyen el método, el patrón y, si tienen selección
+MCP estática, `mcpName`. Su ID es `route:<routeId>`, con el valor de
+`//netman:mcp id=` cuando se declara y el `operationId` de OpenAPI en los
+demás casos. Cualquier ID duplicado aborta el catálogo e indica ambas ubicaciones.
+Los símbolos usan el paquete relativo al módulo y el nombre, por ejemplo
+`internal/hello/usecase.GreetUseCase` o `.Símbolo` en el paquete raíz. Al normalizar un tipo para un ID, los
+paquetes externos llevan el prefijo `ext:`, como `ext:example.org/lib.T`.
+`feature` aparece donde aplica la estructura por capas. Cada relación
+indica su evidencia, como `call` para una llamada del
+handler, `injection` para una dependencia de Newman o `binding` para un
+enlace del puerto con su implementación. Consulta el [formato y las clases
+de piezas](doc/diseno-mcp.md#7-catálogo-y-mcp-de-desarrollo) o la
+[guía Catálogo](https://gucodero.github.io/netman/guias/catalogo/).
 
 #### La salida JSON
 
@@ -1185,6 +1218,7 @@ Es API, y un cambio incompatible en ella se anota:
   aplicación: `netmanHandler` y `newNetmanClient`;
 - la salida de `-json` e `-inspect`, que lleva
   [su propia versión](#la-salida-json);
+- el formato JSONL y los IDs del [catálogo](#catálogo);
 - los códigos de los [diagnósticos](#diagnósticos): un código no cambia de
   significado ni se reutiliza. El texto de sus mensajes sí puede cambiar.
 

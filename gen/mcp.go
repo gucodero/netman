@@ -2,7 +2,6 @@ package gen
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"github.com/gucodero/netman/internal/codegen"
 	"github.com/gucodero/netman/internal/diag"
 	"github.com/gucodero/netman/internal/openapi"
+	"github.com/gucodero/netman/internal/pipeline"
 )
 
 type mcpOutput struct {
@@ -65,18 +65,10 @@ func generateMCP(prog *analysis.Program, rules *tagman.Program, dir string, over
 func mcpOwner(path string) func([]byte) bool {
 	switch filepath.Base(path) {
 	case analysis.MCPManifest:
-		return ownsMCPManifest
+		return pipeline.OwnsMCPManifest
 	case analysis.MCPFilename:
 		return func(src []byte) bool { return bytes.HasPrefix(src, []byte(analysis.Header+"\n")) }
 	default:
 		return nil
 	}
-}
-
-// ownsMCPManifest checks the exact root marker before replacing or removing JSON.
-func ownsMCPManifest(src []byte) bool {
-	var doc map[string]json.RawMessage
-	var generator string
-	return json.Unmarshal(src, &doc) == nil &&
-		json.Unmarshal(doc["x-generator"], &generator) == nil && generator == "netman"
 }

@@ -1,0 +1,11 @@
+version: 1
+rules:
+  - structs: "*Controller"
+    lifetime: auto
+  - structs: "*UseCase"
+    lifetime: auto
+  - structs: "*Repository"
+    packages: "example.com/app/internal/*/data"
+    lifetime: auto
+  - structs: "*DataSource"
+    lifetime: singleton

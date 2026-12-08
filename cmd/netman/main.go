@@ -44,6 +44,7 @@ func main() {
 const usage = `usage: netman [generate] [flags] [packages]
        netman init [-dir d] [module path]
        netman new <feature|usecase|repository|controller> [flags] ...
+       netman catalog [-md] [-check] [-out file] [-tags t] [packages]
        netman mcp <init|generate|gateway> ...
        netman dev [-addr a] [-tags t] [packages] [-- arguments of the application]
 
@@ -58,6 +59,7 @@ netman init writes a new application, and netman dev serves it and restarts
 it on every change: netman init -h and netman dev -h describe them.
 
 netman new scaffolds features and pieces: netman new -h describes it.
+netman catalog indexes the application source: netman catalog -h describes it.
 netman mcp creates and generates a standalone MCP command: netman mcp -h describes it.
 
 Flags of generate:
@@ -138,6 +140,8 @@ func run(cwd string, args []string, stdout, stderr io.Writer) int {
 			return runNew(cwd, args[1:], stdout, stderr)
 		case "init":
 			return runInit(cwd, args[1:], stdout, stderr)
+		case "catalog":
+			return runCatalog(cwd, args[1:], stderr)
 		case "mcp":
 			return runMCP(cwd, args[1:], stderr)
 		case "dev":

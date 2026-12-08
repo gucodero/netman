@@ -1,14 +1,9 @@
 package gen
 
 import (
-	"go/token"
-	"path/filepath"
 	"strings"
 
-	newman "github.com/gucodero/newman/gen"
-	tagman "github.com/gucodero/tagman/gen"
-
-	"github.com/gucodero/netman/internal/diag"
+	"github.com/gucodero/netman/internal/pipeline"
 )
 
 // Diagnostic is a problem in the code: one of netman (NTxxx), tagman
@@ -31,52 +26,11 @@ type Diagnostic struct {
 // IsError reports whether d stops generation.
 func (d Diagnostic) IsError() bool { return d.Severity == "error" }
 
-// String formats d as the Go compiler does, with the tool that reports it
-// and the code at the end of the first line.
-func (d Diagnostic) String() string { return d.format("") }
+// String formats d as the Go compiler does.
+func (d Diagnostic) String() string { return pipeline.Diagnostic(d).String() }
 
 func (d Diagnostic) format(dir string) string {
-	var b strings.Builder
-	if d.File != "" {
-		pos := token.Position{Filename: relative(dir, d.File), Line: d.Line, Column: d.Column}
-		b.WriteString(pos.String() + ": ")
-	}
-	b.WriteString(tool(d.Code) + ": ")
-	if !d.IsError() {
-		b.WriteString("warning: ")
-	}
-	b.WriteString(d.Message)
-	if d.Code != "" {
-		b.WriteString(" (" + d.Code + ")")
-	}
-	for _, line := range d.Details {
-		if dir != "" {
-			line = strings.ReplaceAll(line, dir+string(filepath.Separator), "")
-		}
-		b.WriteString("\n\t" + line)
-	}
-	return b.String()
-}
-
-func tool(code string) string {
-	switch {
-	case strings.HasPrefix(code, "TM"):
-		return "tagman"
-	case strings.HasPrefix(code, "NM"):
-		return "newman"
-	}
-	return "netman"
-}
-
-func relative(dir, file string) string {
-	if dir == "" || !filepath.IsAbs(file) {
-		return file
-	}
-	rel, err := filepath.Rel(dir, file)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return file
-	}
-	return rel
+	return pipeline.Diagnostic(d).Format(dir)
 }
 
 // Diagnostics are the diagnostics of a run.
@@ -101,32 +55,14 @@ func (ds Diagnostics) Format(dir string) string {
 	return strings.Join(lines, "\n")
 }
 
-func fromList(l diag.List) Diagnostics {
-	out := make(Diagnostics, len(l))
-	for i, d := range l {
-		out[i] = Diagnostic{
-			File: d.Pos.Filename, Line: d.Pos.Line, Column: d.Pos.Column,
-			Severity: d.Severity.String(), Code: string(d.Code), Message: d.Message, Details: d.Details, Doc: diag.DocURL,
-		}
+// From the internal pipeline, preserving the public diagnostic types.
+func pipelineDiagnostics(ds pipeline.Diagnostics) Diagnostics {
+	if ds == nil {
+		return nil
 	}
-	return out
-}
-
-// fromTagman and fromNewman copy the diagnostics field by field: a
-// conversion of the struct would stop compiling when tagman or newman add
-// a field to theirs.
-func fromTagman(ds tagman.Diagnostics) Diagnostics {
 	out := make(Diagnostics, len(ds))
 	for i, d := range ds {
-		out[i] = Diagnostic{File: d.File, Line: d.Line, Column: d.Column, Severity: d.Severity, Code: d.Code, Message: d.Message, Details: d.Details, Doc: d.Doc}
-	}
-	return out
-}
-
-func fromNewman(ds newman.Diagnostics) Diagnostics {
-	out := make(Diagnostics, len(ds))
-	for i, d := range ds {
-		out[i] = Diagnostic{File: d.File, Line: d.Line, Column: d.Column, Severity: d.Severity, Code: d.Code, Message: d.Message, Details: d.Details, Doc: d.Doc}
+		out[i] = Diagnostic(d)
 	}
 	return out
 }

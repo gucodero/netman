@@ -1,0 +1,49 @@
+---
+title: 'Catálogo'
+description: 'Indexa las rutas y las piezas de tu aplicación con sus relaciones y comprueba la deriva en CI.'
+---
+
+El catálogo reúne las rutas y los símbolos de tu aplicación Go. Sirve
+para seguir una llamada desde su handler o recorrer un repositorio
+hasta las piezas que lo usan.
+
+```sh
+go tool netman catalog ./...
+go tool netman catalog -md ./...
+go tool netman catalog -check ./...
+```
+
+La primera orden escribe `catalog.jsonl` en la raíz del módulo. La segunda
+escribe las mismas piezas en `catalog.md`. Cambia el destino con
+`go tool netman catalog -md -out docs/catalog.md ./...`. La carpeta
+`docs` debe existir y se busca desde el directorio actual.
+
+## Formato
+
+Cada línea JSONL contiene una pieza ordenada por su ID. `doc` viene
+del comentario Go y `at` indica el archivo y la línea desde la raíz del
+módulo. `feature` se omite fuera de la estructura por capas. Una ruta con
+selección MCP estática incluye además `mcpName`. Su ID es `route:<routeId>`
+y toma el `id=` de MCP o el `operationId` de OpenAPI. Los símbolos usan
+el paquete relativo al módulo, como `internal/orders/api.OrdersController`
+o `.Símbolo` para el paquete raíz. Al normalizar un tipo para un ID, los
+paquetes externos llevan el prefijo `ext:`, como `ext:example.org/lib.T`.
+Si dos piezas tienen el mismo ID, el comando falla e indica ambas ubicaciones.
+
+```jsonl
+{"kind":"route","id":"route:CreateOrder","feature":"orders","doc":"Create creates an order.","at":"internal/orders/api/orders.go:22","method":"POST","pattern":"/orders","mcpName":"orders_create","uses":[{"id":"internal/orders/api.OrdersController","evidence":"handler","at":"internal/orders/api/orders.go:22"},{"id":"internal/orders/usecase.CreateOrderUseCase","evidence":"call","at":"internal/orders/api/orders.go:23"}],"usedBy":[]}
+```
+
+Cada par de destino y evidencia conserva la primera ubicación por archivo
+y línea. `usedBy` recorre las mismas relaciones en sentido inverso, con
+su evidencia y ubicación. Las llamadas de un handler quedan en su ruta.
+Las aristas de inyección de Newman quedan en la pieza que recibe la
+dependencia, como el controller.
+
+## En CI
+
+Si guardas el catálogo en el repositorio, ejecuta
+`go tool netman catalog -check ./...` con los mismos patrones y build
+tags usados para generarlo. Si falta el archivo o cambió su contenido,
+el comando termina con código 1. Si usas un índice externo, puedes
+regenerar el catálogo y entregarlo al indexador en CI.

@@ -642,38 +642,96 @@ identidad y autorización pertenecen al entorno de ejecución.
 
 ## 7. Catálogo y MCP de desarrollo
 
-`netman catalog ./...` entrega `catalog.jsonl`, con una pieza por
-línea, y `-md` ofrece el mismo contenido en Markdown. Cada registro
-lleva clase, ID estable, feature, texto, ubicación relativa y
-relaciones. El registro de ruta conserva el nombre MCP base
-(`mcpName`) cuando la ruta está seleccionada estáticamente. El campo
-`usedBy` invierte las aristas `uses` con los mismos IDs y evidencia,
-para recorrer desde una pieza hasta sus consumidores. El catálogo se
-genera desde el código, así que un renombre en ejecución se consulta en
-el listado autorizado. Reusar la clasificación por capas
-(`internal/analysis/layers.go:27`, `internal/analysis/layers.go:69`).
-El grafo de newman aporta dependencias de inyección, incluidos bindings
-y fuentes. Para atribuir un uso a una ruta concreta, comprobar las
-llamadas estáticas del handler y distinguirlas de dependencias del
-controller completo. Conservar el tipo de evidencia en cada relación.
-En módulos con otra estructura, conservar los símbolos y sus
-ubicaciones aunque falte la clasificación por feature.
+### Catálogo
 
-Estas dos líneas muestran la ruta y el caso de uso del ejemplo.
+`netman catalog ./...` analiza la aplicación con los overlays de
+tagman y Newman. Escribe `catalog.jsonl` en la raíz del módulo con
+una pieza por línea. `-md` escribe las mismas piezas en `catalog.md`.
+`-out file` sobrescribe ese destino y resuelve una ruta relativa desde
+el directorio actual. `-check` compara el contenido exacto, sin escribir,
+y falla si falta el archivo o tiene deriva. El patrón por defecto es
+`./...`. `-tags` sigue las reglas de `generate`.
 
-```jsonl
-{"kind":"route","id":"route:OrdersControllerCreate","feature":"orders","doc":"Create records an order after checking stock for the item.","at":"internal/orders/api/orders_controller.go:12","mcpName":"orders_create","uses":["orders.CreateOrderUseCase"]}
-{"kind":"usecase","id":"orders.CreateOrderUseCase","feature":"orders","doc":"CreateOrderUseCase records an order after checking stock.","at":"internal/orders/usecase/create_order.go:12","uses":["repository:orders.StockRepository"],"usedBy":["route:OrdersControllerCreate"]}
-```
+Cada pieza lleva su clase, su comentario de Go en `doc` y la ubicación
+`archivo:línea` relativa a la raíz real del módulo, con separadores `/`.
+Los IDs de símbolos tienen la forma
+`<paquete relativo al módulo>.<Símbolo>`, por ejemplo
+`internal/hello/usecase.GreetUseCase`. En el paquete raíz, el punto
+se escribe una sola vez, como en `.Símbolo`. Renombrar el módulo
+conserva los IDs. Los IDs de ruta son `route:<routeId>`. El valor proviene
+de `//netman:mcp id=` cuando se declara y del `operationId` de OpenAPI en
+los demás casos. Cualquier ID duplicado hace fallar el comando con ambas ubicaciones.
+La ruta tiene `method` y `pattern` y conserva `mcpName` cuando la selección
+es estática. El nombre publicado tras un renombre en ejecución se consulta
+en el listado autorizado.
 
-Ordenar por ID y emitir archivos sin rutas absolutas ni fechas.
-Permitir `netman catalog -check ./...` para el equipo que versione el
-catálogo y regeneración en CI para quien lo indexe. El consumidor
-elige modelo de embeddings, índice y retención. Netman entrega
-fragmentos de texto y metadatos.
+El catálogo incluye declaraciones de los paquetes del módulo
+seleccionados por los patrones, con `feature` según la clasificación de
+[`layers.go`](../internal/analysis/layers.go). Las rutas y sus controllers se
+identifican con el análisis de netman. Las convenciones de las capas
+identifican casos de uso (`usecase`), interfaces de repositorio
+(`repository`), implementaciones (`repositoryImplementation`) y fuentes
+(`datasource`). En `domain`, los structs se catalogan como `entity`,
+incluidos los objetos de valor con esa forma. Los tipos concretos y los
+valores de paquete que implementan `error` son `domainError`.
+También se indexan tipos, funciones, variables y constantes con sus
+clases de Go. Un módulo sin capas conserva sus rutas y símbolos con
+ubicaciones y omite `feature`. Se excluyen los archivos cuyo destino
+real queda fuera del módulo y las piezas de otros módulos de `go.work`.
+La raíz real y un enlace a ella producen el mismo catálogo. La CLI
+acepta destinos explícitos externos y directorios de destino enlazados
+con `-out`.
 
-`netman mcp` por stdio ofrece estas operaciones dentro del módulo
-seleccionado. La salida estándar queda reservada al protocolo.
+Los errores de carga o tipado de los paquetes seleccionados o sus
+dependencias abortan antes de escribir. La carga omite los archivos
+`_test.go` y la verificación final de los archivos que generaría netman.
+Los generados se usan durante el análisis. Un archivo marcado según Go
+solo aporta al catálogo las rutas y sus controllers. El sufijo
+`_gen.go` por sí solo conserva las piezas del archivo. Una relación exige
+que ambas piezas estén en el catálogo.
+
+`uses` guarda una relación por par `(id, evidence)`. Cuando hay varias
+ubicaciones, `at` conserva la primera por archivo y número de línea.
+`usedBy` invierte cada relación con la misma evidencia y posición.
+
+| Evidencia | Origen |
+|---|---|
+| `handler`, `guard`, `middleware` | Registro estático de la ruta |
+| `call`, `interfaceCall` | Llamada reconocida por Go en el cuerpo. Una llamada por interfaz apunta al puerto o interfaz declarada |
+| `reference` | Referencia a un símbolo de paquete reconocida por Go |
+| `injection`, `injectionProvider`, `binding`, `collection` | Aristas del grafo de Newman, incluidas las de los puertos a sus implementaciones y las fuentes que estas reciben |
+| `provider`, `controllerInjection` | Enlaces a la declaración o variante de inyección cuando Newman distingue proveedores de un tipo |
+
+Las dependencias inyectadas pertenecen al controller completo. Los usos
+de una ruta proceden de su handler y configuración. Las llamadas se
+registran en el lugar donde aparecen en el código. El análisis deja fuera
+las llamadas indirectas por valores de función y el contenido de
+literales de función, y no propaga llamadas transitivamente a la ruta.
+Un proveedor de un tipo local usa el ID del tipo, incluso cuando el tipo
+se representa mediante una pieza sintética. Las variantes con nombre
+añaden `#<nombre>`. Cuando el valor y el puntero comparten nombre
+o ambos carecen de él, se distinguen con `#type:<tipo>`. Las colecciones y otros
+tipos compuestos sin símbolo propio usan `module:<tipo>`, con los
+calificadores locales relativos al módulo y los externos con el prefijo
+`ext:`, como `ext:example.org/lib.T`. El carácter `:` no se admite en
+rutas de importación Go. La ubicación de una colección
+es la primera de sus consumidores.
+
+La salida y las relaciones se ordenan y prescinden de fechas y rutas
+absolutas en sus metadatos. Los mismos archivos y la misma selección
+de paquetes producen el mismo contenido en otro checkout. Un equipo que
+versiona el catálogo puede usar `netman catalog -check ./...` en CI.
+Quien lo consume para un índice puede regenerarlo en CI. El consumidor
+elige el modelo de embeddings, el índice y la retención.
+
+La construcción y la lectura JSONL del catálogo quedan en paquetes
+internos para la CLI y el futuro MCP de desarrollo.
+
+### MCP de desarrollo
+
+Para v0.11.0 está previsto que `netman mcp` por stdio ofrezca estas
+operaciones dentro del módulo seleccionado. La salida estándar se
+reservará para el protocolo.
 
 | Herramienta | Operación |
 |---|---|
@@ -705,7 +763,7 @@ severidad acordado siguen en v0.7.0 según
 | 1. Comentarios y esquemas | v0.7.0 | OpenAPI mejora por sí solo. Goldens de handler, controller, campos, tipos importados del mismo módulo y ausencia de descripción en tipos de otros módulos o sin comentario. Probar campos embebidos y nombres JSON. Mantener el retiro de `serve()` como cambio independiente dentro de la versión |
 | 2. MCP embebido | v0.8.0 | Opt-in, manifiesto, extensión, ejemplos y guía. Con cliente del SDK, dos actores ven conjuntos distintos y paginación coherente. Probar llamada directa a herramienta oculta, revocación entre listado y llamada, acceso a otro tenant y denegación de recursos, prompts y compuestas. Las denegaciones no llegan al caso de uso. Verificar reenvío de `Authorization`, guards, middlewares, Problem y `Retry-After`, límites y esquemas con 204, arrays y JSON incompatible. Probar un error con datos de recuperación usando un cliente que conozca el esquema de éxito. Comprobar límite HTTP, origen, versión, cancelación y separación de los dos recorridos. Probar argumentos ausentes y ceros explícitos, diagnóstico de cookies, regeneración, retirada de generados, rechazo de JSON ajeno, `-check`, aplicación sin MCP y preservación de la extensión |
 | 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y una prueba de integración en loopback. La importación OpenAPI con opt-in y política vigente se incorpora en v0.10.0 |
-| 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings y proyectos sin capas |
+| 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings hasta la fuente y proyectos sin capas. Verificar inversas, deriva, renombre del módulo, enlaces simbólicos, `go.work`, colisiones de IDs, filtrado de tests y generados, `examples/orders` y una app de `init` + `new` |
 | 5. MCP de desarrollo | v0.11.0 | Cliente sobre stdio, búsqueda local, consultas y comandos reutilizados. Probar salida estándar limpia, borrador de `new` sin escrituras, escritura explícita, colisiones y confinamiento al módulo |
 
 ## 9. Cambios respecto de la propuesta

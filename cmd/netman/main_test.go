@@ -473,6 +473,7 @@ func TestHelp(t *testing.T) {
 		{[]string{"generate", "-help"}, 6, generate, cli[1], `(?m)^  -`},
 		{[]string{"init", "-h"}, 1, []string{"usage: netman init [-dir d] [module path]", "it can be run again"}, readme, `netman init [^\n]*\[-`},
 		{[]string{"new", "-h"}, 0, []string{"usage: netman new feature [-dry-run]", "netman new repository [-dry-run] --source", "without writing files"}, readme, ""},
+		{[]string{"catalog", "-h"}, 4, []string{"usage: netman catalog [-md] [-check] [-out file] [-tags t]", "at the module root"}, readme, `netman catalog [^\n]*\[-`},
 		{[]string{"dev", "-h"}, 2, []string{"usage: netman dev [-addr a] [-tags t]", "kills it if it has not stopped 15s later", "not on Windows"}, readme, `netman dev [^\n]*\[-`},
 	} {
 		name := "netman " + strings.Join(c.args, " ")

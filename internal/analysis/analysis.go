@@ -18,6 +18,7 @@ import (
 
 	newman "github.com/gucodero/newman/gen"
 
+	"github.com/gucodero/netman/internal/catalog"
 	"github.com/gucodero/netman/internal/diag"
 )
 
@@ -57,6 +58,8 @@ type Config struct {
 	// Stubs are the paths of the stubs of netman_gen.go in the Overlay:
 	// what they declare is not the user's.
 	Stubs map[string]bool
+	// Catalog collects the source catalog before discarding the typed packages.
+	Catalog bool
 }
 
 // Program is what netman generates code for.
@@ -74,6 +77,8 @@ type Program struct {
 	Config       *ServerConfig
 	API          API
 	Descriptions Descriptions
+	Catalog      catalog.Catalog
+	ModuleDir    string
 }
 
 // API describes the application, from the doc comment of the package of
@@ -273,7 +278,18 @@ func Load(cfg Config) (*Program, diag.List, error) {
 	if api.Version == "" {
 		api.Version = "0.0.0"
 	}
-	return &Program{Out: a.out.Types, Routes: a.routes, Config: config, MCPHook: mcpHook, API: api, Descriptions: collectDescriptions(pkgs, a.out)}, diags, nil
+	prog := &Program{Out: a.out.Types, Routes: a.routes, Config: config, MCPHook: mcpHook, API: api, Descriptions: collectDescriptions(pkgs, a.out)}
+	if cfg.Catalog && !diags.HasErrors() {
+		if a.out.Module == nil || a.out.Module.Dir == "" {
+			return nil, nil, fmt.Errorf("netman: catalog requires a Go module")
+		}
+		prog.ModuleDir = a.out.Module.Dir
+		prog.Catalog, err = a.buildCatalog(pkgs, prog.Descriptions)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return prog, diags, nil
 }
 
 // CompileErrors reports the errors of loading pkgs, except the compiler
