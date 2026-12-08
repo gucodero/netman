@@ -11,7 +11,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -28,9 +28,10 @@ jobs:
       - name: go vet ./...
         run: go vet ./...
       # The tests build applications and download their modules: they need
-      # the network.
+      # the network. cmd/netman builds many of them and takes longer than the
+      # default ten minutes on a hosted runner.
       - name: go test ./...
-        run: go test ./...
+        run: go test -timeout 30m ./...
       # The runtime serves concurrent requests: its tests also run with the
       # race detector.
       - name: go test -race .
