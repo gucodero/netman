@@ -20,7 +20,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-const gatewayYAML = `# Pin a local copy of each service's netman MCP manifest.
+const gatewayYAML = `# Pin a local copy of each service's netman MCP manifest or OpenAPI document.
 # Remove [] and uncomment the list below to add a service.
 services: []
 #  - name: orders
@@ -29,6 +29,12 @@ services: []
 #    prefix: orders
 #    include: ["OrdersController*"]
 #    exclude: ["OrdersControllerDelete"]
+#  - name: shipping
+#    url: ${SHIPPING_URL}
+#    openapi: contracts/shipping/openapi.json
+#    prefix: shipping
+#    operations:
+#      - {operationId: getShipment, id: shipment.lookup}
 `
 
 const gatewayOutput = "mcp_gateway_gen.go"
@@ -40,17 +46,20 @@ var gatewayMain string
 var gatewayTools string
 
 type gatewayEntry struct {
-	Name     string   `yaml:"name"`
-	URL      string   `yaml:"url"`
-	Manifest string   `yaml:"manifest"`
-	Prefix   string   `yaml:"prefix"`
-	Include  []string `yaml:"include"`
-	Exclude  []string `yaml:"exclude"`
+	Name       string       `yaml:"name"`
+	URL        string       `yaml:"url"`
+	Manifest   string       `yaml:"manifest"`
+	OpenAPI    string       `yaml:"openapi"`
+	Operations []openAPIPin `yaml:"operations"`
+	Prefix     string       `yaml:"prefix"`
+	Include    []string     `yaml:"include"`
+	Exclude    []string     `yaml:"exclude"`
 }
 
 type pinnedService struct {
 	Name, URL, Prefix string
 	Routes            []descriptor
+	OpenAPI           bool `json:",omitempty"`
 }
 
 // InitGateway scaffolds a separate module without contacting services.
@@ -76,7 +85,7 @@ func gatewayVersion() string {
 	if ok && info.Main.Path == "github.com/gucodero/netman" && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return info.Main.Version
 	}
-	return "v0.9.0"
+	return "v0.10.0"
 }
 
 func resolveDir(cwd, target string) string {
@@ -86,7 +95,7 @@ func resolveDir(cwd, target string) string {
 	return filepath.Clean(target)
 }
 
-// GenerateGateway compiles gateway.yaml and pinned manifests without network access.
+// GenerateGateway compiles gateway.yaml and pinned contracts without network access.
 func GenerateGateway(cwd, target string, check bool) error {
 	dir := resolveDir(cwd, target)
 	data, err := os.ReadFile(filepath.Join(dir, "gateway.yaml"))
@@ -118,9 +127,11 @@ func renderGateway(dir string, data []byte) ([]byte, error) {
 	services := make([]pinnedService, 0, len(cfg.Services))
 	names := make(map[string]bool)
 	prefixes := make(map[string]bool)
+	var openAPIGuard string
 	digests := fmt.Sprintf("// gateway.yaml SHA-256: %x\n", sha256.Sum256(data))
+	var root *os.Root
 	for _, entry := range cfg.Services {
-		if !namePattern.MatchString(entry.Name) || names[entry.Name] || !filepath.IsLocal(entry.Manifest) {
+		if !namePattern.MatchString(entry.Name) || names[entry.Name] {
 			return nil, fmt.Errorf("gateway.yaml: invalid or duplicate service %q", entry.Name)
 		}
 		names[entry.Name] = true
@@ -145,19 +156,45 @@ func renderGateway(dir string, data []byte) ([]byte, error) {
 				}
 			}
 		}
-		manifest, err := os.ReadFile(filepath.Join(dir, entry.Manifest))
-		if err != nil {
-			return nil, err
+		file, kind := entry.Manifest, "Manifest"
+		if entry.OpenAPI != "" {
+			if file != "" || len(entry.Operations) == 0 {
+				return nil, fmt.Errorf("service %q: openapi requires operations and excludes manifest", entry.Name)
+			}
+			file, kind = entry.OpenAPI, "OpenAPI"
+		} else if entry.Operations != nil {
+			return nil, fmt.Errorf("service %q: operations require openapi", entry.Name)
 		}
-		routes, err := parseManifest(manifest)
-		if err != nil {
-			return nil, fmt.Errorf("service %q: %w", entry.Name, err)
+		if !filepath.IsLocal(file) {
+			return nil, fmt.Errorf("service %q: expected a local contract path", entry.Name)
 		}
-		digests += fmt.Sprintf("// Manifest SHA-256 (%s): %x\n", entry.Name, sha256.Sum256(manifest))
+		if root == nil {
+			var err error
+			root, err = os.OpenRoot(dir)
+			if err != nil {
+				return nil, err
+			}
+			defer root.Close()
+		}
+		contract, err := readContract(root, file)
+		if err != nil {
+			return nil, fmt.Errorf("service %q (%s): %w", entry.Name, file, err)
+		}
+		var routes []descriptor
+		if entry.OpenAPI != "" {
+			routes, err = importOpenAPI(contract, entry.Operations, entry.Prefix)
+			openAPIGuard = "var _ = gatewayOpenAPISupport\n"
+		} else {
+			routes, err = parseManifest(contract)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("service %q (%s): %w", entry.Name, file, err)
+		}
+		digests += fmt.Sprintf("// %s SHA-256 (%s): %x\n", kind, entry.Name, sha256.Sum256(contract))
 		routes = slices.DeleteFunc(routes, func(r descriptor) bool {
 			return (len(entry.Include) != 0 && !matches(entry.Include, r.RouteID)) || matches(entry.Exclude, r.RouteID)
 		})
-		services = append(services, pinnedService{entry.Name, entry.URL, entry.Prefix, routes})
+		services = append(services, pinnedService{Name: entry.Name, URL: entry.URL, Prefix: entry.Prefix, Routes: routes, OpenAPI: entry.OpenAPI != ""})
 	}
 	compiled, err := json.Marshal(services)
 	if err != nil {
@@ -172,9 +209,11 @@ import (
 	"github.com/gucodero/netman/mcp"
 )
 
+%s
 type pinnedService struct {
 	Name, URL, Prefix string
 	Routes []mcp.Route
+	OpenAPI bool
 }
 
 func pinnedServices() ([]pinnedService, error) {
@@ -182,7 +221,7 @@ func pinnedServices() ([]pinnedService, error) {
 	err := json.Unmarshal([]byte(%q), &services)
 	return services, err
 }
-`, header, digests, compiled))
+`, header, digests, openAPIGuard, compiled))
 }
 
 func matches(patterns []string, id string) bool {

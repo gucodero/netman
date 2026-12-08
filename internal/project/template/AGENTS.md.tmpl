@@ -153,8 +153,8 @@ the module root after adding `mcp.go` and before running `go generate ./...`.
 ## Standalone MCP
 
 From the module root, run `netman mcp init ./cmd/mcp` after generating the
-API manifest. Review the local copy at `cmd/mcp/mcp.pinned.json` when updating the
-contract. Run `netman mcp generate ./cmd/mcp` after updating it and
+API manifest. The target directory can be new or empty. Review the local
+copy at `cmd/mcp/mcp.pinned.json` when updating the contract. Run `netman mcp generate ./cmd/mcp` after updating it and
 `netman mcp generate -check ./cmd/mcp` in CI. Configure the standalone
 `NetmanMCP` with the API base URL, the authenticated policy mount on the
 API server, and destination-specific credentials for the verified actor and
@@ -166,8 +166,9 @@ a route ID pattern. It returns an error if no exposed ID matches.
 
 ## MCP gateway
 
-Run `netman mcp gateway init ./mcp-gateway` to create a separate module.
-Pin each service's local manifest in `gateway.yaml` and filter by route ID.
+Run `netman mcp gateway init ./mcp-gateway` to create a separate module in a
+new or empty directory. Pin each netman service's local manifest in
+`gateway.yaml` and filter by route ID.
 Give each service a unique `prefix` matching `[a-z0-9_-]+`. Calls use
 `<prefix>.<live name>` and live names containing dots are excluded.
 Use `netman mcp gateway generate` after updating the config or a pinned
@@ -178,6 +179,18 @@ tools in `tools.go` with their own authorization and object input and output
 schemas. Call service routes with `mcp.CallGatewayRoute` and a deadline per hop.
 Propagate its error to report `route_unavailable` for availability failures
 before dispatch to the API.
+
+For an HTTP service without netman, pin a regular OpenAPI 3.0 or 3.1
+contract inside the gateway module and list its operations by
+`operationId` and stable `id`. Configure `GatewayService.Policy` in
+`NetmanMCP`. The hook receives a copy of call arguments and returns public
+metadata. Keep arguments and secrets out of that metadata. The gateway
+uses the configured `url` and the operation path. Declare security
+headers in `securitySchemes` to prevent binding them as arguments.
+For external 4xx responses, the gateway emits `http_<status>` and limits
+Problem messages to 512 UTF-8 bytes after removing control characters.
+It uses the HTTP status text if the serialized result exceeds the output
+limit.
 
 ## Rules
 

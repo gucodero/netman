@@ -526,8 +526,8 @@ En C, cada servicio requiere un prefijo único con la gramática
 `[a-z0-9_-]+`. El nombre público usa `<prefix>.<nombre vigente>` y
 el nombre vigente debe cumplir la gramática de A sin puntos.
 
-Todo cambio del contrato de una operación exige volver a fijar el
-manifiesto. La confirmación compara el hash de método, patrón, bindings,
+Para servicios netman, todo cambio del contrato de una operación exige
+volver a fijar el manifiesto. La confirmación compara el hash de método, patrón, bindings,
 esquemas de entrada y salida y estado HTTP de éxito. Una diferencia
 deja la operación fuera del listado y bloquea el despacho. Por
 `routeId`, el servicio aporta el nombre, descripción y anotaciones
@@ -544,19 +544,41 @@ del servicio por ID antes de listar o despachar. Una baja en
 `NetmanMCP` retira el ID de esa confirmación. El manifiesto antiguo,
 un cursor o una vista en caché no pueden reponerlo. Una política
 ausente o inaccesible deja la operación fuera. Entre la confirmación y
-el despacho pueden cambiar la exposición o los permisos. B envía el
-ID confirmado en la cabecera reservada `Netman-Route`. El montaje MCP
+el despacho pueden cambiar la exposición o los permisos. B y C envían el
+ID confirmado en la cabecera reservada `Netman-Route` al llamar a servicios
+netman. El montaje MCP
 receptor comprueba que sigue expuesto y el middleware de la API exige
 que el router seleccione su patrón. Una baja que ya esté aplicada en
 el receptor bloquea el despacho. Los guards son la barrera final para
 la autorización al ejecutar.
 
-La importación OpenAPI queda para el PR 4. El diseño usa un ID explícito
-por operación y requiere
-una política vigente equivalente, aportada por el operador responsable
-del servicio cuando éste carezca de `NetmanMCP`. Esa política aporta
-altas y bajas, metadatos efectivos y decisiones por actor y tenant.
-El opt-in de importación fija el conjunto máximo que puede exponerse.
+C también admite servicios sin netman. El operador fija un archivo local
+OpenAPI 3.0 o 3.1 y declara el conjunto máximo de operaciones en
+`gateway.yaml`, cada una con un `operationId` y un ID estable explícito.
+El generador conserva el hash del archivo y rechaza operaciones cuyos
+bindings o esquemas no se puedan representar como una ruta de netman.
+Lee únicamente archivos regulares dentro del módulo del gateway, con un
+límite de 1 MiB. La importación comparte un presupuesto de trabajo entre
+todas las operaciones y sus referencias. Cada uso de un nombre de
+cabecera de seguridad consume presupuesto según su longitud. Resuelve
+componentes locales y rechaza referencias externas, así como alias, anclas
+y merges YAML.
+Rechaza TRACE y CONNECT. GET y HEAD tienen anotaciones de solo lectura
+por defecto. Los demás métodos admitidos tienen anotaciones destructivas
+por defecto. El destino se obtiene de `url` y del path, sin usar `servers`.
+
+Para estos servicios, `NetmanMCP` del gateway aporta un hook Go por
+servicio. El hook confirma exposición, acceso por actor y tenant y
+metadatos públicos vigentes opcionales. En las llamadas recibe una copia
+de los argumentos. Si no confirma, la ruta queda fuera del catálogo y el salto devuelve `route_unavailable`. La API usa HTTPS
+salvo en loopback y recibe la credencial delegada para ese destino.
+El servicio externo no recibe `Netman-Route` ni confirma el contrato
+al despachar. Sus guards son la barrera final de autorización. El gateway
+traduce los 4xx a `http_<status>` y usa el detalle o título de un Problem
+válido tras quitar caracteres de control y recortarlo a 512 bytes sin
+partir caracteres UTF-8. Usa el texto HTTP estándar si queda vacío,
+falta un Problem válido o el resultado serializado supera el límite de
+salida.
 
 ### Consulta de política v1
 
@@ -682,7 +704,7 @@ severidad acordado siguen en v0.7.0 según
 |---|---|---|
 | 1. Comentarios y esquemas | v0.7.0 | OpenAPI mejora por sí solo. Goldens de handler, controller, campos, tipos importados del mismo módulo y ausencia de descripción en tipos de otros módulos o sin comentario. Probar campos embebidos y nombres JSON. Mantener el retiro de `serve()` como cambio independiente dentro de la versión |
 | 2. MCP embebido | v0.8.0 | Opt-in, manifiesto, extensión, ejemplos y guía. Con cliente del SDK, dos actores ven conjuntos distintos y paginación coherente. Probar llamada directa a herramienta oculta, revocación entre listado y llamada, acceso a otro tenant y denegación de recursos, prompts y compuestas. Las denegaciones no llegan al caso de uso. Verificar reenvío de `Authorization`, guards, middlewares, Problem y `Retry-After`, límites y esquemas con 204, arrays y JSON incompatible. Probar un error con datos de recuperación usando un cliente que conozca el esquema de éxito. Comprobar límite HTTP, origen, versión, cancelación y separación de los dos recorridos. Probar argumentos ausentes y ceros explícitos, diagnóstico de cookies, regeneración, retirada de generados, rechazo de JSON ajeno, `-check`, aplicación sin MCP y preservación de la extensión |
-| 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y una prueba de integración en loopback. La importación OpenAPI con opt-in y política vigente queda para el PR 4 |
+| 3. OAuth, B y C | v0.9.0 | Primero puntos OAuth operativos en HTTP y rechazo de audiencia incorrecta. Luego cliente de red, binario y gateway con contratos fijados. Probar 401 y metadata, delegación y dos tenants, revocación y renombre con manifiesto antiguo, prefijos, filtros y una prueba de integración en loopback. La importación OpenAPI con opt-in y política vigente se incorpora en v0.10.0 |
 | 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings y proyectos sin capas |
 | 5. MCP de desarrollo | v0.11.0 | Cliente sobre stdio, búsqueda local, consultas y comandos reutilizados. Probar salida estándar limpia, borrador de `new` sin escrituras, escritura explícita, colisiones y confinamiento al módulo |
 

@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gucodero/netman"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -199,6 +201,59 @@ func success(value any, schema *jsonschema.Schema, limit int) *sdk.CallToolResul
 	}
 }
 
+func openAPIClientError(w *capture, limit int) *sdk.CallToolResult {
+	if w.overflow {
+		return outputTooLarge()
+	}
+	code := fmt.Sprintf("http_%d", w.status)
+	if mediaType(w) == "application/problem+json" {
+		value, err := parseValue(w.body.Bytes())
+		if p, ok := value.(map[string]any); err == nil && ok && validOpenAPIProblem(p, w.status) {
+			message := openAPIProblemMessage(p["detail"])
+			if message == "" {
+				message = openAPIProblemMessage(p["title"])
+			}
+			if message != "" {
+				result := toolError(code, message)
+				if raw, err := json.Marshal(result); err == nil && len(raw) <= limit {
+					return result
+				}
+			}
+		}
+	}
+	return toolError(code, http.StatusText(w.status))
+}
+
+func openAPIProblemMessage(value any) string {
+	const maxMessageBytes = 512
+	text, _ := value.(string)
+	var message strings.Builder
+	for _, r := range text {
+		if unicode.IsControl(r) {
+			continue
+		}
+		if message.Len()+utf8.RuneLen(r) > maxMessageBytes {
+			break
+		}
+		message.WriteRune(r)
+	}
+	return strings.TrimSpace(message.String())
+}
+
+func validOpenAPIProblem(p map[string]any, status int) bool {
+	if value, present := p["status"]; present && value != json.Number(strconv.Itoa(status)) {
+		return false
+	}
+	for _, field := range []string{"type", "instance", "detail", "title"} {
+		if value, present := p[field]; present {
+			if _, ok := value.(string); !ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (s *server) routeResult(ctx context.Context, op Operation, r Route, w *capture, schema *jsonschema.Schema) *sdk.CallToolResult {
 	if w.overflow {
 		return outputTooLarge()
@@ -215,10 +270,7 @@ func (s *server) routeResult(ctx context.Context, op Operation, r Route, w *capt
 		return contractError()
 	}
 	if r.Status == http.StatusNoContent {
-		if w.body.Len() != 0 {
-			return contractError()
-		}
-		return success(map[string]int{"status": r.Status}, schema, s.cfg.Limits.MaxOutputBytes)
+		return s.acknowledge(w, schema)
 	}
 	if mediaType(w) != "application/json" || !json.Valid(w.body.Bytes()) {
 		return contractError()
@@ -226,6 +278,16 @@ func (s *server) routeResult(ctx context.Context, op Operation, r Route, w *capt
 	return success(struct {
 		Data json.RawMessage `json:"data"`
 	}{w.body.Bytes()}, schema, s.cfg.Limits.MaxOutputBytes)
+}
+
+func (s *server) acknowledge(w *capture, schema *jsonschema.Schema) *sdk.CallToolResult {
+	if w.overflow {
+		return outputTooLarge()
+	}
+	if w.body.Len() != 0 {
+		return contractError()
+	}
+	return success(map[string]int{"status": w.status}, schema, s.cfg.Limits.MaxOutputBytes)
 }
 
 func mediaType(w *capture) string {

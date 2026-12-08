@@ -235,7 +235,8 @@ netman mcp init ./cmd/mcp
 go mod tidy
 ```
 
-El comando copia el contrato a `cmd/mcp/mcp.pinned.json` y genera el cliente HTTP.
+El directorio de destino puede ser nuevo o estar vacío. El comando copia
+el contrato a `cmd/mcp/mcp.pinned.json` y genera el cliente HTTP.
 Usa `-manifest ruta/mcp.json` si el manifiesto se generó en otro paquete.
 Para actualizar el contrato, revisa y reemplaza esa copia, ejecuta
 `netman mcp generate ./cmd/mcp` y sube ambos archivos. En CI, compruébalos
@@ -274,16 +275,18 @@ manifiesto para que B vuelva a ofrecer la operación.
 
 ## Un gateway
 
-Crea un módulo propio para reunir herramientas HTTP de varios servicios MCP
-embebidos.
+Crea un módulo propio para reunir operaciones HTTP de varios servicios
+y publicarlas como herramientas MCP.
 
 ```sh
 netman mcp gateway init ./mcp-gateway
 cd mcp-gateway
 ```
 
+El directorio de destino puede ser nuevo o estar vacío.
 Guarda una copia revisada de cada `mcp.json` en el módulo del gateway y
-declárala en `gateway.yaml`.
+declárala en `gateway.yaml`. Cada contrato fijado debe ser un archivo
+regular dentro del módulo y ocupar como máximo 1 MiB.
 
 ```yaml
 services:
@@ -343,3 +346,84 @@ que falla antes del envío a la API por disponibilidad, el cliente recibe
 `route_unavailable`. Las compuestas
 orquestan las operaciones y conservan sus efectos ya ejecutados si un
 salto posterior falla.
+
+### Servicios sin netman
+
+Fija un contrato OpenAPI 3.0 o 3.1 en JSON o YAML y elige cada operación
+en `gateway.yaml`. Puedes combinar estos servicios con otros que usen
+`manifest`. El gateway usa la base de `url` y los paths del contrato. Ignora `servers`
+en el documento, el path y la operación.
+
+```yaml
+services:
+  - name: shipping
+    url: ${SHIPPING_URL}
+    openapi: contracts/shipping/openapi.json
+    prefix: shipping
+    operations:
+      - operationId: getShipment
+        id: shipment.lookup
+        name: lookup
+        description: Busca un envío por su ID.
+```
+
+`operationId` identifica la operación en el documento. `id` es el ID
+estable que usan los filtros, la política y `CallGatewayRoute`. El nombre
+por defecto es el `operationId`. La descripción usa `description` o
+`summary` del documento si no la das en la lista. Puedes fijar
+`annotations` con las claves de MCP, como `readOnlyHint` y
+`destructiveHint`. Por defecto, GET y HEAD son de solo lectura y los
+demás métodos se marcan como destructivos.
+
+El generador admite parámetros escalares de path, query y cabeceras
+funcionales, listas de query con claves repetidas y cuerpo JSON. Un único
+estado 2xx define la salida `{"data": ...}` con el esquema de la
+respuesta JSON. HEAD y 204 devuelven `{"status": ...}`. El importador
+resuelve referencias locales no recursivas a esquemas, parámetros,
+cuerpos, respuestas y esquemas de seguridad. La importación limita el
+trabajo total por contrato, incluidos los saltos de referencia.
+Rechaza alias, anclas y merges YAML, y rechaza las referencias externas sin
+abrirlas. Declara las cabeceras de seguridad en `securitySchemes` para
+impedir que se liguen como argumentos de la herramienta.
+
+Si una operación solicitada usa TRACE, CONNECT, cookies, formularios,
+multipart, cabeceras de seguridad o construcciones de esquema fuera del
+subconjunto, la generación falla e identifica el `operationId`.
+`generate -check` detecta cambios en el archivo fijado sin consultar al
+servicio.
+
+En el bucle de `NetmanMCP`, asigna una política a cada servicio OpenAPI,
+además de configurar la autenticación del gateway y la delegación hacia
+la API. Este ejemplo permite una sola operación para una combinación de
+actor y tenant.
+
+```go
+if services[i].Name == "shipping" {
+    services[i].Policy = func(_ context.Context, p mcp.Principal, op mcp.Operation) (mcp.Decision, error) {
+        exposed := op.ID == "shipment.lookup"
+        allowed := p.Actor == "operator" && p.Tenant == "north"
+        return mcp.Decision{Exposed: exposed, Allowed: allowed}, nil
+    }
+}
+```
+
+El gateway exige este hook al arrancar. En cada listado y llamada el hook recibe el
+principal verificado y el ID estable. En la confirmación de una llamada
+también recibe una copia de sus argumentos. Puede devolver punteros a
+`Name`, `Description` o `Annotations` para ajustar los metadatos vigentes.
+Estos metadatos son públicos y el nombre efectivo puede aparecer en
+telemetría. Omite los argumentos y los secretos de los metadatos.
+Un error o la falta de confirmación retira la herramienta e impide el
+salto con `route_unavailable`.
+
+El gateway usa HTTPS salvo en loopback. La política corre dentro del
+gateway y la delegación solo tiene destino `api`. El servicio externo
+no recibe `Netman-Route` ni vuelve a confirmar el contrato fijado al
+despachar. Los guards del servicio son la barrera final de autorización.
+
+Una respuesta 4xx devuelve un error de herramienta con código
+`http_<status>`. El mensaje usa `detail` o `title` de un
+`application/problem+json` válido tras quitar los caracteres de control
+y recortar a 512 bytes sin partir caracteres UTF-8. Se usa el texto HTTP
+estándar si falta un mensaje válido o el resultado serializado supera el
+límite de salida.

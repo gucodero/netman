@@ -9,6 +9,25 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- El gateway importa operaciones HTTP de contratos OpenAPI 3.0 y 3.1
+  fijados en JSON o YAML. Cada operación requiere un ID estable explícito.
+  El hook de política del servicio confirma la exposición y el acceso por
+  actor y tenant antes de listar o despachar. Un 4xx del servicio llega
+  como `http_<status>`, con el `detail` de su Problem si lo hay. Para añadir OpenAPI a un
+  gateway creado con v0.9.0, actualiza su `main.go` con el de
+  `gateway init` de la nueva versión y conserva tu configuración de
+  `NetmanMCP`.
+
+### Cambiado
+
+- `netman mcp init` y `netman mcp gateway init` aceptan también un
+  directorio existente vacío.
+- **Incompatible** Los contratos fijados en `gateway.yaml` deben ser
+  archivos regulares dentro del módulo del gateway y ocupar como máximo
+  1 MiB.
+
 ## [0.9.0] - 2026-12-07
 
 ### Agregado
