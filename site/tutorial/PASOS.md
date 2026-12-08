@@ -12,7 +12,7 @@ inventa otro.
   además, `replace github.com/gucodero/netman => ../../..`: la guía usa el
   netman de este repositorio, así que siempre muestra el actual. **En la
   prosa no aparece el `replace`**: la app del lector requiere el netman
-  publicado. Los ejemplos de estructura requieren netman v0.11.0. El
+  publicado. Los ejemplos de estructura requieren netman v0.12.0. El
   tutorial fija Go en `1.26.0` (el mínimo de netman); al crear un módulo,
   `netman init` usa la versión del Go del lector.
 - **Estructura por features desde el primer paso.** `cmd/server` contiene
