@@ -83,6 +83,10 @@ func (a *analyzer) handler(pkg *packages.Package, file *ast.File, fd *ast.FuncDe
 		}
 		return
 	}
+	if a.cfg.InProcessMCP && pkg == a.out {
+		a.diags.Report(diag.BadMCPDirective, r.Pos, "declare api routes in an importable package shared by the server and mcp")
+		return
+	}
 	fn, _ := pkg.TypesInfo.Defs[fd.Name].(*types.Func)
 	if u := a.typeUses[receiver(fn)]; u != nil && u.prefix != "" {
 		r.Pattern = joinPrefix(u.prefix, r.Pattern)
@@ -266,7 +270,9 @@ func (a *analyzer) signature(pkg *packages.Package, fn *types.Func, r *Route) bo
 		ok = false
 	}
 	m, found := a.modules[moduleKey(sig.Recv().Type())]
-	if !found {
+	if a.roots != nil {
+		a.roots.require(sig.Recv().Type(), r.Pos)
+	} else if !found {
 		a.diags.Report(diag.NotModule, r.Pos, "controller %s is not a module of newman", a.typ(sig.Recv().Type())).
 			Details = []string{`add a rule to newman.yaml, such as: structs: "*Controller", lifetime: auto`}
 		ok = false
@@ -682,6 +688,10 @@ func (a *analyzer) use(pkg *packages.Package, file *ast.File, name string, at to
 		}
 		return nil, &Middleware{Name: name, Func: obj}, true
 	case *types.TypeName:
+		if a.roots != nil {
+			a.roots.addUse(obj.Type(), at)
+			return &Access{}, nil, true
+		}
 		for _, t := range []types.Type{types.NewPointer(obj.Type()), obj.Type()} {
 			m, found := a.modules[moduleKey(t)]
 			if !found {

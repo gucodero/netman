@@ -45,6 +45,8 @@ actual o, con `-dir`, en otro, que puede no existir:
   `//go:generate` que incluye todos los paquetes del módulo. En ese mismo
   directorio quedan los generados del servidor, `openapi.json` y
   `main_test.go`, que prueba el saludo con el cliente generado.
+- `cmd/mcp/`, con `netman.RunMCP()`, el montaje `/mcp` y un hook que
+  deniega el acceso hasta configurar autenticación y autorización.
 - `internal/hello/`, con los paquetes `domain`, `usecase`, `data`,
   `data/datasource` y `api`. `GET /hello/{name}` pasa por un caso de uso
   que lee el saludo de un repositorio con una fuente local. `?shout=true`
@@ -70,7 +72,16 @@ app/
 │   ├── netman_gen_test.go
 │   ├── netman_scope_gen.go
 │   ├── newman_gen.go
+│   ├── mcp_gen.go
+│   ├── mcp.json
 │   └── openapi.json
+├── cmd/mcp/
+│   ├── main.go
+│   ├── mcp.go
+│   ├── netman_gen.go
+│   ├── netman_mcp_gen.go
+│   ├── netman_scope_gen.go
+│   └── newman_gen.go
 └── internal/hello/
     ├── api/
     ├── domain/
@@ -87,7 +98,8 @@ explica qué va en cada paquete, sus límites y cómo añadir features.
 
 Desde la raíz, ejecuta `go generate ./...`, `go test ./...`,
 `go vet ./...` y `go tool netman -check ./...`. Para arrancar sin recarga,
-usa `go run ./cmd/server`. Si necesitas declarar `NetmanConfig`, ponlo en
+usa `go run ./cmd/server`. `netman dev` recarga y arranca la API.
+Para servir el MCP, configura sus hooks y ejecuta `go run ./cmd/mcp`. Si necesitas declarar `NetmanConfig`, ponlo en
 `cmd/server/config.go`.
 
 Antes de escribirlos agrega netman, newman y tagman a `go.mod`, en las
@@ -399,10 +411,29 @@ El éxito devuelve `{"data": …}` o `{"status":204}`. La guía
 [MCP](https://gucodero.github.io/netman/mcp/) cubre las políticas,
 las herramientas compuestas y los límites del transporte.
 
+### MCP propio en memoria
+
+`netman init` deja preparado `cmd/mcp` y expone el saludo como herramienta con
+`//netman:mcp`. En una aplicación existente, ejecuta `netman mcp init ./cmd/mcp`
+desde la raíz. Configura `Authenticate` y `Authorize` en `NetmanMCP`, genera con
+`go generate ./...` y ejecuta `go run ./cmd/mcp`. El comando escucha por defecto
+en `127.0.0.1:8081` y sirve el montaje MCP y los metadatos OAuth configurados.
+
+El binario construye su propio grafo de Newman y despacha las rutas seleccionadas
+en memoria, incluso con la API apagada. Un `NetmanConfig` en `cmd/mcp` configura
+su dirección, ciclo HTTP y middlewares globales del router interior. Los structs
+MCP reciben un scope con contexto y petición nula. Mueve a un paquete importable
+los providers compartidos que estén en `cmd/server`.
+
+En CI, `netman mcp generate -check ./cmd/mcp` comprueba los generados.
+`netman mcp inspect ./cmd/mcp` imprime el catálogo JSON v1 de declaraciones
+estáticas antes de aplicar el hook y la política por actor.
+
 ### MCP en un binario aparte
 
 Desde la raíz del módulo, genera primero el contrato del servidor y crea el
-segundo comando con `netman mcp init ./cmd/mcp`. El comando copia
+segundo comando con `netman mcp init -remote ./cmd/mcp`. Si ese destino está
+ocupado por el MCP propio, usa otro directorio. El comando copia
 `cmd/server/mcp.json` a `cmd/mcp/mcp.pinned.json` y genera el cliente HTTP.
 `-manifest` permite fijar otro archivo local. Configura en el segundo binario
 su autenticación, autorización, URL de API, URL del montaje MCP de A y
@@ -416,14 +447,14 @@ devuelve error si no coincide con ninguna ruta. La cabecera reservada
 expuesta y al patrón que eligió el router.
 
 Para actualizar el contrato, reemplaza la copia fijada con el manifiesto
-revisado y ejecuta `netman mcp generate ./cmd/mcp`. En CI usa
-`netman mcp generate -check ./cmd/mcp` para comprobar la copia y el generado
+revisado y ejecuta `netman mcp generate -remote ./cmd/mcp`. En CI usa
+`netman mcp generate -remote -check ./cmd/mcp` para comprobar la copia y el generado
 sin acceder al servicio. La guía [MCP](https://gucodero.github.io/netman/mcp/binario-aparte/)
 detalla la configuración.
 
 Para servir también los structs de `internal/*/api` en el segundo binario,
-usa `netman mcp init -local ./cmd/mcp`. En un binario existente añade
-`-local` a su directiva `//go:generate` y regenera. Configura
+usa `netman mcp init -remote -local ./cmd/mcp`. En un binario remoto existente añade
+`-local` junto a `-remote` a su directiva `//go:generate` y regenera. Configura
 `Authenticate` y `Authorize` en el hook local `NetmanMCP`. Sus parámetros
 adicionales son módulos singleton de Newman. B autoriza y despacha las
 operaciones locales sin consultar la API ni delegarle credenciales. Si un
@@ -432,7 +463,7 @@ tool local, B retira ambos para ese actor y tenant. La colisión se conserva
 en memoria hasta otra consulta exitosa o un reinicio. Los tools locales
 libres de colisiones siguen disponibles cuando falla la API. Una copia con
 `routes: []` permite arrancar sin `RemoteConfig`. Usa
-`netman mcp generate -local -check ./cmd/mcp` para comprobar también los
+`netman mcp generate -remote -local -check ./cmd/mcp` para comprobar también los
 adaptadores y el grafo de B.
 
 ### MCP como gateway
@@ -879,8 +910,16 @@ netman [generate] [flags] [packages]
               muestra qué significa un código de netman y termina
 ```
 
-`netman mcp init [-local] [-manifest file] ./cmd/mcp` crea el segundo binario y
-`netman mcp generate [-local] [-check] [directory]` genera o comprueba su cliente HTTP.
+`netman mcp init ./cmd/mcp` crea el MCP propio.
+`netman mcp generate [-check] [directory]` genera o comprueba su salida y
+`netman mcp inspect [directory]` imprime su catálogo JSON v1. Las herramientas
+derivadas de rutas incluyen el método, el patrón, el estado HTTP y los
+bindings. El MCP propio analiza las fuentes con los patrones de paquetes
+y los tags de la directiva de generación de la API. `netman new` y la
+herramienta `check` del MCP de desarrollo también usan esa selección al
+planificar los generados.
+`netman mcp init -remote [-manifest file] [-local] ./cmd/mcp` crea el comando HTTP.
+`netman mcp generate -remote [-local] [-check] [directory]` genera o comprueba su contrato fijado.
 Con `-local` genera también los adaptadores, el scope y el grafo de Newman.
 `netman mcp gateway init <directory>` crea el módulo del gateway y
 `netman mcp gateway generate [-check] [directory]` compila los contratos
@@ -969,7 +1008,8 @@ Si la generación falla, netman retira los archivos nuevos y restaura el
 YAML. Si falla la escritura de los generados, conserva la pieza y el YAML
 para que puedas corregir el problema de E/S y volver a generar.
 
-Con MCP, `-check` incluye `mcp_gen.go` y `mcp.json`. Al quitar el
+Para la API, `-check` incluye `mcp_gen.go` y `mcp.json` cuando hay
+contrato MCP. Usa `netman mcp generate -check ./cmd/mcp` para el MCP propio. Al quitar el
 montaje y la última selección se retira el manifiesto que lleva la marca de netman y se conserva
 el Go vacío en el paquete de salida. En `-inspect`, `program.api.mcp` da
 la ruta de montaje y `program.routes[].mcp` da el `routeId` y el nombre base
@@ -1172,7 +1212,7 @@ users/users.go:12:2: netman: field Name has no source; tag it with path, query, 
 | NT508 | Receptor MCP inválido | error |
 | NT509 | Firma o DTO de MCP inválido | error |
 | NT510 | URI de recurso MCP inválida o solapada | error |
-| NT511 | Falta el montaje de MCP | error |
+| NT511 | Falta un destino MCP válido | error |
 | NT512 | Dependencia de una operación MCP no disponible en el proceso | error |
 | NT513 | Falta la regla de Newman para el receptor MCP | error |
 | NT901 | Error interno de netman | error |
@@ -1305,7 +1345,8 @@ Es API, y un cambio incompatible en ella se anota:
   aplicación: `netmanHandler` y `newNetmanClient`;
 - la salida de `-json` e `-inspect`, que lleva
   [su propia versión](#la-salida-json);
-- el formato JSONL y los IDs del [catálogo](#catálogo);
+- el catálogo de operaciones que imprime `netman mcp inspect` como JSON v1;
+- el formato JSONL y los IDs del [catálogo de código](#catálogo);
 - los códigos de los [diagnósticos](#diagnósticos): un código no cambia de
   significado ni se reutiliza. El texto de sus mensajes sí puede cambiar.
 

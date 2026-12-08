@@ -1,0 +1,30 @@
+{
+  "command": "mcp",
+  "requests": [
+    {
+      "id": "list-tasks",
+      "label": "Listar tareas pendientes",
+      "method": "POST",
+      "path": "/mcp",
+      "headers": {
+        "Authorization": "Bearer tutorial-demo",
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-03-26"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"tasks_list\",\"arguments\":{}}}"
+    },
+    {
+      "id": "missing-token",
+      "label": "Llamar sin token",
+      "method": "POST",
+      "path": "/mcp",
+      "headers": {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-03-26"
+      },
+      "body": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"tasks_list\",\"arguments\":{}}}"
+    }
+  ]
+}

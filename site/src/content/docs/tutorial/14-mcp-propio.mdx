@@ -1,0 +1,71 @@
+---
+title: 'MCP propio'
+description: 'Genera el servidor MCP y llama a una herramienta con la API apagada.'
+sidebar:
+  label: '14. MCP propio'
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import RequestPlayground from '../../../components/RequestPlayground.astro';
+import TutorialDiff from '../../../components/TutorialDiff.astro';
+import StepFiles from '../../../components/StepFiles.astro';
+import StepProgress from '../../../components/StepProgress.astro';
+import TutorialCode from '../../../components/TutorialCode.astro';
+
+Continúa con la app de tareas del paso 13. Vas a publicar la lista de
+tareas pendientes como herramienta MCP. Mantén `cmd/server` apagado
+durante el recorrido.
+
+<StepFiles step="14-mcp-propio" />
+
+<Steps>
+
+1. **Crea el comando MCP** desde la raíz del módulo.
+
+   ```sh
+   netman mcp init ./cmd/mcp
+   ```
+
+   Marca el método `List` con `//netman:mcp` para registrar la herramienta
+   `tasks_list`.
+
+   <TutorialDiff step="14-mcp-propio" file="internal/tasks/api/tasks_controller.go" context={3} />
+
+2. **Configura el montaje.** Reemplaza el contenido de `cmd/mcp/mcp.go`.
+   La directiva monta el protocolo en `/mcp`. El hook acepta un token de
+   demo y autoriza únicamente `tasks_list`.
+
+   <TutorialCode step="14-mcp-propio" file="cmd/mcp/mcp.go" />
+
+   <Aside type="caution">El token de ejemplo es público. Usa esta configuración solo para la demo local.</Aside>
+
+3. **Genera y arranca el MCP.** Desde la raíz del módulo del paso:
+
+   ```sh
+   go generate ./...
+   go run ./cmd/mcp
+   ```
+
+   Cada directiva genera su destino. El MCP escucha en
+   `127.0.0.1:8081`. Deja ese comando corriendo para la llamada.
+
+4. **Llama a la herramienta** desde otra terminal.
+
+   ```sh
+   curl -sS http://127.0.0.1:8081/mcp \
+     -H 'Authorization: Bearer tutorial-demo' \
+     -H 'Content-Type: application/json' \
+     -H 'Accept: application/json, text/event-stream' \
+     -H 'MCP-Protocol-Version: 2025-03-26' \
+     --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tasks_list","arguments":{}}}'
+   ```
+
+   En `result.structuredContent.data` aparecen las dos tareas pendientes
+   del repositorio inicial, «Escribir el primer controller» y «Comprar café».
+   Sin el token, el montaje responde HTTP 401. Termina el proceso con Ctrl+C.
+
+</Steps>
+
+<RequestPlayground step="14-mcp-propio" />
+
+<StepProgress />

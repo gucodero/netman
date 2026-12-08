@@ -466,13 +466,13 @@ tenant y cargas de negocio.
 | Forma | Montaje | Ejecución |
 |---|---|---|
 | A | Directiva de paquete en `cmd/server` | Router en memoria, mismo proceso |
-| B | `netman mcp init ./cmd/mcp`, segundo binario en el módulo | Cliente HTTP generado a partir del contrato, API en `cmd/server` |
+| B | `netman mcp init -remote ./cmd/mcp`, segundo binario en el módulo | Cliente HTTP generado a partir del contrato, API en `cmd/server` |
 | C | `netman mcp gateway init mcp-gateway`, módulo propio con `gateway.yaml` | Clientes HTTP hacia los servicios configurados y registro local de compuestas |
 
 B fija una copia local del manifiesto v1. Desde la raíz del módulo,
-`netman mcp init ./cmd/mcp` copia `cmd/server/mcp.json` al nuevo
+`netman mcp init -remote ./cmd/mcp` copia `cmd/server/mcp.json` al nuevo
 paquete y genera el cliente HTTP. `-manifest` selecciona otro archivo
-local. `netman mcp generate [-check] ./cmd/mcp` opera sobre esa copia.
+local. `netman mcp generate -remote [-check] ./cmd/mcp` opera sobre esa copia.
 El generado incluye su SHA-256. El arranque usa el contrato compilado y
 `-check` verifica las salidas contra las entradas fijadas sin consultar al
 servicio. Comparar la copia con el manifiesto publicado puede ser un
@@ -785,6 +785,7 @@ severidad acordado siguen en v0.7.0 según
 | 4. Catálogo | v0.10.0 | JSONL y Markdown deterministas, capas y relaciones comprobadas, `-check` de deriva. Fixtures con varias features, bindings hasta la fuente y proyectos sin capas. Verificar inversas, deriva, renombre del módulo, enlaces simbólicos, `go.work`, colisiones de IDs, filtrado de tests y generados, `examples/orders` y una app de `init` + `new` |
 | 5. MCP de desarrollo | v0.11.0 | Cliente del SDK contra el binario por stdio. Comprueba las seis herramientas, el orden y límite de `find`, los tres selectores de `route`, la deriva, el módulo con errores, el plan sin escrituras, la aplicación explícita, las colisiones, los cambios concurrentes y el confinamiento |
 | 6. Structs MCP | v0.12.0 | Operaciones declaradas sin ruta HTTP en A y B (implementadas), scaffolding y catálogo. Cumplir las pruebas de §11, incluida la exclusión en C |
+| 7. MCP propio | v0.13.0 | Dos binarios del mismo módulo desde `netman init`. MCP propio por defecto, B con `-remote`, despacho en memoria y `netman mcp inspect` como catálogo v1. Cumplir las pruebas de §12 |
 
 
 ## 9. Cambios respecto de la propuesta
@@ -828,6 +829,9 @@ herramientas de desarrollo y los cinco tramos.
    usa el catálogo en memoria.
 6. **Structs MCP en C.** Queda pendiente diseñar su exposición al
    gateway y una política remota para operaciones sin ruta HTTP.
+7. **Retiro de B y C.** Evaluar su retiro cuando exista la herramienta
+   externa que componga los MCP propios y se conozca la migración para
+   sus usuarios. B conserva su contrato HTTP y pasa a requerir `-remote`. C conserva su interfaz.
 
 ## 11. Structs MCP
 
@@ -997,9 +1001,9 @@ fuera del manifiesto y de la consulta por `routeId`. Un servidor con
 solo structs y montaje puede producir un manifiesto con `routes: []`.
 C importa las rutas HTTP de §6 y excluye los structs sin diagnóstico.
 
-`netman mcp init -local [-manifest file] ./cmd/mcp` habilita el
+`netman mcp init -remote -local [-manifest file] ./cmd/mcp` habilita el
 registro local en el mismo módulo y fija las rutas como en §6.
-Persiste el modo en la directiva `netman mcp generate -local .`.
+Persiste el modo en la directiva `netman mcp generate -remote -local .`.
 Para activar un B existente se añade la opción a su directiva y se
 regenera. Sin la opción se conserva el flujo de §6. La generación
 local descubre las operaciones en `internal/*/api` del módulo con
@@ -1043,7 +1047,7 @@ autorizadas dentro de su plazo.
 receptor, método, ubicación, comentario y contrato por clase
 (esquemas, anotaciones, argumentos o URI y MIME). Muestra la
 selección estática. `-check` de A detecta deriva del registro y
-valida directivas y grafo. `netman mcp generate -local -check` compara
+valida directivas y grafo. `netman mcp generate -remote -local -check` compara
 adaptadores y grafo de B contra fuentes, tags, configuración de
 Newman y copia fijada. Verificar con overlays antes de escribir.
 B genera con dependencias disponibles localmente, sin consultar al
@@ -1112,3 +1116,219 @@ dependen del hook se informan como errores de configuración al arrancar.
   regresión de apps sin MCP. Probar catálogo con aristas inversas y
   `find`, `feature` y `new` por stdio. Cubrir plan y aplicación
   de `new mcp`, colisiones, revisión vencida y reversión ante fallo.
+
+## 12. MCP propio por API
+
+Las referencias al código de este tramo corresponden a v0.12.0.
+Un módulo produce `cmd/server` para la API y `cmd/mcp` para su MCP.
+Cada proceso arranca y cierra su propio grafo. El MCP compila la app
+y despacha por el router en memoria como en §4, incluso con la API
+apagada.
+
+### Declaración
+
+`netman mcp init ./cmd/mcp`, desde la raíz del módulo,
+crea `main.go` con `func main() { netman.RunMCP() }`, la directiva
+`//go:generate go run github.com/gucodero/netman/cmd/netman mcp generate .`
+y `mcp.go` con el montaje de paquete `//netman:mcp /mcp` y el hook
+`func NetmanMCP(c *mcp.Config) error`. El hook admite parámetros
+singleton como en A. El template instala una autorización que
+deniega todo y devuelve un error de configuración hasta que se
+configure la autenticación. Antes de abrir el listener se exigen
+`Authenticate` y `Authorize`, incluso si se configura OAuth. Con
+OAuth se conserva la comprobación de identidad de A.
+
+`netman init` genera ambos comandos y marca `HelloController` con
+`//netman:mcp`. `netman dev` sigue sirviendo la API.
+
+El montaje y los hooks pertenecen a cada destino. `cmd/server`
+puede conservar su MCP embebido o servir solo la API. La presencia
+del destino propio válido habilita las declaraciones de structs
+sin obligar a montar A. Ajustar la comprobación de NT511
+(`internal/analysis/mcp_struct.go:394`) para exigir un destino
+MCP válido en ese caso. El router y OpenAPI del servidor siguen
+describiendo la API.
+
+`-local` y `-manifest` requieren `-remote`. Un B existente sin
+`-remote` en la directiva recibe un error que indica cómo migrar,
+antes de escribir cualquier archivo. Rechazar un directorio ocupado sin
+sobrescribirlo. B conserva sus rutas fijadas por HTTP y `-local`
+sigue añadiendo structs locales. Así regenerar un B existente
+conserva su frontera de ejecución, configuración y permisos
+(`cmd/netman/mcp.go:60`, `internal/mcpbin/local.go.tmpl:16`,
+`internal/codegen/mcp.go:102`). C conserva §6.
+
+### Generación y archivos
+
+El selector actual busca una única entrada `netman.Run()`
+(`internal/entry/entry.go:44`, `internal/entry/entry.go:83`);
+NT004 rechaza `NewmanApplication` (`internal/analysis/analysis.go:402`).
+Conservar esa selección para la API. `mcp generate`
+selecciona explícitamente el paquete indicado, verifica la llamada
+a `RunMCP` e identifica el único servidor del módulo por `Run`.
+Resolver los patrones desde la raíz del módulo. Las directivas
+del scaffold cubren el módulo completo y ambos comandos usan los
+mismos tags efectivos de Go. La selección estática de rutas,
+directivas y prefijos la hace el análisis común de la API. Reanalizar las
+fuentes para el destino MCP con su propio grafo y hooks. Ningún
+destino declara `NewmanApplication` ni `NewmanScope` a mano.
+
+1. Cargar fuentes y stubs antes de compilar. En el destino MCP,
+   poner un stub de router/registro y el scope de A con
+   `NewmanScope(ctx context.Context, r *http.Request)`
+   (`internal/codegen/scope.go:19`). Correr tagman con el mismo
+   input compartido, ocultando los grafos anteriores y dejando
+   pendientes los nombres declarados por Newman. Reutilizar el
+   orden y overlays de `internal/pipeline/load.go:103`.
+2. Pasar a Newman v0.10.0 `TargetPackage` con el import path de
+   `cmd/mcp` y `Roots` explícito, incluso si queda vacío. Las raíces
+   son los módulos del router completo (controllers, guards y
+   middlewares globales y de ruta), receptores `*MCP` y dependencias
+   de arranque de `NetmanConfig` y `NetmanMCP`. Obtener las claves
+   tipadas y posiciones en la pasada de declaraciones y resolver
+   el cierre con las reglas y bindings de `newman.yaml`. B local
+   ya selecciona paquete y raíces para un subconjunto del mismo
+   problema (`internal/pipeline/mcp_local.go:60`,
+   `internal/pipeline/mcp_local.go:90`). Validar que los receptores
+   MCP y sus dependencias, por su rama del grafo, funcionen con el
+   scope sin petición HTTP. Las rutas sí reciben la petición sintética.
+3. Emitir en `cmd/mcp` `netman_gen.go` con registro, configuración,
+   router y handlers, `netman_scope_gen.go`, `newman_gen.go` y
+   `netman_mcp_gen.go` con registro de rutas y adaptadores de structs.
+   Reusar las plantillas de router y composición en
+   `internal/codegen/codegen.go:246` y
+   `internal/codegen/mcp.go:25`. Emitir el router completo, sin
+   endpoint OpenAPI en este destino ni cliente HTTP fijado.
+   Verificar el destino con los overlays completos antes de escribir.
+
+`go generate ./...` ejecuta la directiva actual de
+`cmd/server` (`internal/project/template/cmd/server/main.go.tmpl:3`)
+y la del MCP, en cualquier orden, incluso en un checkout sin
+generados. Cada corrida reconoce el otro main como destino hermano:
+lo excluye de selección, análisis de hooks y limpieza, y deja que
+su propia directiva lo verifique. Los constructores y validadores
+compartidos se generan a partir del mismo conjunto de fuentes y
+tags, independientemente de las raíces del grafo destino. Rechazar
+salidas compartidas con contenido divergente.
+
+Identificar los generados privados por paquete propietario, clase
+de destino y cabecera, además del nombre reservado. Un grafo ajeno
+al destino se puede ocultar en un overlay pero nunca se retira del
+disco durante esa corrida. La detección de grafos de salidas
+anteriores debe respetar esa propiedad
+(`internal/pipeline/load.go:388`). Rechazar archivos ajenos antes de
+escribir. Al retirar operaciones, regenerar las tablas y conservar
+los Go propios ya enumerados por `go generate`, con cabecera y
+cláusula de paquete si quedan vacíos. Los obsoletos fuera del
+paquete activo se limpian solo si consta que pertenecían a ese
+destino. `netman mcp generate -check ./cmd/mcp` verifica
+y compara router, scope, grafo, adaptadores y los generados
+compartidos que le corresponden, incluidos faltantes y obsoletos,
+sin escribir ni arrancar la aplicación. El `-check` de la API sigue
+comprobando su destino.
+
+### Ejecución y política
+
+`RunMCP` reutiliza la secuencia de `run`: arranque, configuración,
+router, composición, servicio y cierre, también ante un fallo
+(`run.go:94`, `server.go:75`). Exige el registro de destino MCP y
+un compositor. Generar el router una vez y envolverlo con
+`netman.Handler` para el despacho sintético. Dar a la composición
+de A una entrada de uso interno que reciba ese handler para el
+despacho y monte solo el transporte MCP y los metadatos OAuth si
+se configura OAuth. Hoy `ComposeWithRoutes` comparte el handler
+para despacho y tráfico exterior
+(`mcp/server.go:107`, `mcp/server.go:408`, `mcp/http.go:99`).
+El modo propio debe responder 404 en cualquier otro path. Tampoco
+acepta la consulta de política, que hoy se selecciona dentro del
+montaje MCP (`mcp/http.go:69`). Rechazar `RemoteConfig` y servicios
+de gateway durante la composición.
+
+`cmd/mcp` puede declarar su propio `NetmanConfig` con singletons
+(`internal/analysis/analysis.go:571`). Por defecto escucha en
+`127.0.0.1:8081`. Configurar ahí la dirección, el ciclo de vida
+HTTP y las opciones del handler interior, incluidos middlewares
+globales y el límite de cuerpo de la API. Los prefijos de ruta
+salen del análisis del servidor y de los controllers. El path
+del transporte sale de la directiva del MCP. `NetmanMCP` aplica
+los hooks de A de autenticación, OAuth, autorización, selección
+y ajustes del registro, operaciones adicionales, límites y
+telemetría. El límite HTTP del transporte y los límites de llamada
+son los de MCP. La petición sintética pasa una vez por los
+middlewares globales de API y conserva identidad, plazo, guards,
+binding y validación. Cada operación de struct abre su scope con
+contexto y petición nula, y lo cierra al terminar. El hook
+`Authorize` filtra los listados y se vuelve a ejecutar en cada
+llamada según §4, antes de construir el receptor o despachar.
+
+### Operaciones y dependencias
+
+Las rutas elegibles son las del servidor marcadas `//netman:mcp`,
+con los mismos IDs, bindings y esquemas. Los demás handlers quedan
+en el router interior. Registrar también las cuatro clases de
+operación de `*MCP` de §11. Reutilizar el modelo de
+`internal/openapi/mcp.go:32` y `internal/openapi/mcp_struct.go:26`
+para generar el registro Go directamente. El modo propio prescinde
+de `mcp.json`, `mcp.pinned.json` y de la consulta de política de B.
+Las decisiones las toma el hook del proceso que ejecuta la llamada.
+
+Un provider declarado en `cmd/server` queda fuera de los candidatos
+de Newman por `TargetPackage`. Informar NT512 en el campo o
+parámetro que requiere el binding, con la cadena desde controller,
+guard, middleware, receptor o hook hasta la dependencia ausente
+o incompatible. Reusar la conversión de errores de grafo de
+`internal/pipeline/mcp_local.go:134`, emitiendo NT512 aparte y conservando cada diagnóstico de
+Newman intacto. Un `*http.Request` alcanzado por una ruta es
+válido. Si la rama de un struct o un hook de arranque lo requiere,
+informar la incompatibilidad al generar, incluso si el mismo
+módulo funciona por la rama de una ruta. NT513 conserva su uso
+para un receptor sin regla. Mover providers compartidos a paquetes
+importables, por ejemplo `internal/platform`, y suministrar la
+configuración propia de cada proceso. Los valores de entorno y
+fallos de conexión se comprueban al arrancar, antes del listener.
+
+### Catálogo de operaciones
+
+`netman mcp inspect ./cmd/mcp` escribe en stdout un JSON
+determinista con `version: 1`, módulo, paquete destino, montaje y
+operaciones ordenadas por clase e ID. Cada entrada lleva ID
+estable, clase, nombre base o URI, descripción y contrato de su
+clase (esquemas, argumentos, MIME y anotaciones según corresponda).
+Usar `routeId` para rutas y el ID de método de §11 para structs.
+Usa el mismo análisis y contratos que la generación, sin escribir
+archivos, levantar listeners ni ejecutar hooks. El catálogo
+representa las declaraciones estáticas. Los ajustes y operaciones
+añadidas por el hook y la visibilidad por actor se resuelven en el
+MCP en ejecución. El comando es el punto de extracción para la
+futura herramienta externa.
+
+### Pruebas exigidas
+
+- Inicializar desde cero, compilar y regenerar ambos destinos en
+  ambos órdenes y comprobar `-check` sin escrituras. Probar deriva
+  por cambios de fuentes, tags y bindings, retirada de operaciones,
+  archivos ajenos y preservación del grafo del otro destino.
+- Con el SDK y la API apagada, probar una ruta con prefijo y un
+  struct que usan dependencias del módulo. Verificar guards,
+  middlewares una sola vez, identidad y tenant, binding,
+  validación, cancelación, límites y cierre de scopes. Probar
+  listados filtrados, llamada directa denegada, revocación y
+  arranque fallido si falta cualquiera de los dos hooks.
+- En loopback, verificar 404 para las rutas de API, incluidas
+  las marcadas para MCP y OpenAPI. Rechazar la consulta de
+  política en el montaje. Comprobar montaje, metadatos OAuth y
+  audiencia. Verificar cierre de singletons al apagar y ante
+  fallo de arranque.
+- Fixtures NT512 con cadena para un provider exclusivo del
+  servidor y una dependencia HTTP transitiva del struct.
+  Comprobar el mismo input HTTP válido en una ruta y conservar
+  NT004 y NT513. Cubrir la app sin A y la convivencia con A.
+- Golden del catálogo y paridad con el registro generado,
+  incluso sin generados previos. Regresiones de B con y sin
+  `-local`, manifiestos v1 y gateway C.
+
+Actualizar README (CLI, runtime y diagnósticos), plantilla de
+agentes y changelog. Añadir una página en `site/src/content/docs/mcp/`
+y enlazarla desde el índice, binario aparte y autenticación.
+Añadir un paso del tutorial si se incorpora el recorrido de
+dos binarios, con generación y llamada al MCP sin arrancar la API.

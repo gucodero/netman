@@ -49,7 +49,7 @@ MCP y el cliente puede mostrar stderr para diagnosticar el arranque.
 | `feature` | `feature` identifica la feature. Devuelve rutas y piezas con `uses`, `usedBy` y evidencia. Usa `cursor` y `limit` para paginar. |
 | `route` | `selector` acepta un `routeId`, un nombre MCP o, por ejemplo, `GET /orders/{id}`. Devuelve datos de `-inspect`, la ubicación relativa al módulo y las relaciones. |
 | `new` | `kind`, `feature`, `name` para una pieza y `sources` para un repositorio. Devuelve un plan de archivos y configuración. |
-| `check` | Comprueba la generación sin escribir. Devuelve diagnósticos y los archivos ausentes, desactualizados o sobrantes. |
+| `check` | Comprueba los generados de la API y del MCP propio sin escribir. Devuelve diagnósticos y los archivos ausentes, desactualizados o sobrantes. |
 | `explain` | `code` consulta un diagnóstico NT y su referencia. Sigue disponible si la aplicación tiene errores de compilación. |
 
 Repite la misma consulta o feature con `cursor` igual a `nextCursor`

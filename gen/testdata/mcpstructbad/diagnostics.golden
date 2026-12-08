@@ -5,7 +5,7 @@ internal/orders/api/orders.go:22:7: netman: invalid mcp operation signature or d
 	this operation returns (string, error)
 internal/orders/api/orders.go:24:1: netman: invalid or overlapping mcp resource uri or template: "orders://items/prefix-{id}" (NT510)
 internal/orders/api/orders.go:30:1: netman: invalid arguments or options for //netman:tool (NT501)
-internal/orders/api/orders.go:39:1: netman: mcp struct operations require //netman:mcp <path> in the server output package (NT511)
+internal/orders/api/orders.go:39:1: netman: mcp struct operations require //netman:mcp <path> and a valid NetmanMCP hook in either the api or a standalone RunMCP command (NT511)
 internal/orders/api/orders.go:42:1: netman: invalid or overlapping mcp resource uri or template: "orders://Shop/fixed" (NT510)
 	orders://shop/{id} at internal/orders/api/orders.go:39:1
 internal/orders/api/orders.go:48:1: netman: duplicate mcp prompt name "shared" (NT503)

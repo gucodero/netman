@@ -42,6 +42,11 @@ type guardFunc func(context.Context, *http.Request) error
 func (g guardFunc) Allow(ctx context.Context, r *http.Request) error { return g(ctx, r) }
 
 func TestHTTPDispatch(t *testing.T) {
+	t.Run("embedded", func(t *testing.T) { testHTTPDispatch(t, false) })
+	t.Run("in process", func(t *testing.T) { testHTTPDispatch(t, true) })
+}
+
+func testHTTPDispatch(t *testing.T, inProcess bool) {
 	r := route("write", "/{target}", 204, `{"type":"object","properties":{"path":{"type":"object","properties":{"target":{"type":"string"}},"required":["target"]},"body":{"type":"object"}},"required":["path","body"]}`, ackSchema)
 	r.Bindings.Body = "json"
 	r.Bindings.Path = map[string]string{"target": "target"}
@@ -73,7 +78,7 @@ func TestHTTPDispatch(t *testing.T) {
 	var guard netman.Guard = guardFunc(func(ctx context.Context, r *http.Request) error {
 		guards.Add(1)
 		p, ok := netmanmcp.PrincipalFromContext(ctx)
-		if !ok || p.Actor != "alice" || r.Header.Get("Cookie") != "" {
+		if !ok || p.Actor != "alice" || p.Tenant != "north" || r.Header.Get("Cookie") != "" {
 			t.Error("unexpected forwarded identity or cookie")
 		}
 		if omitCredential.Load() {
@@ -132,7 +137,11 @@ func TestHTTPDispatch(t *testing.T) {
 		})
 	}
 	api := netman.Handler(netman.Config{Middlewares: []netman.Middleware{count}, MaxBodyBytes: 32}, mux)
-	h, err := cfg.Compose(api)
+	compose := cfg.Compose
+	if inProcess {
+		compose = cfg.ComposeInProcess
+	}
+	h, err := compose(api)
 	must(t, err)
 
 	var newest atomic.Bool
@@ -180,8 +189,12 @@ func TestHTTPDispatch(t *testing.T) {
 	health := httptest.NewRecorder()
 	authCount := authentications.Load()
 	h.ServeHTTP(health, httptest.NewRequest("GET", "/health", nil))
-	if health.Code != 204 || globals.Load() != 4 || authentications.Load() != authCount {
-		t.Fatal("ordinary HTTP did not follow the API path")
+	wantStatus, wantGlobals := 204, int32(4)
+	if inProcess {
+		wantStatus, wantGlobals = 404, 3
+	}
+	if health.Code != wantStatus || globals.Load() != wantGlobals || authentications.Load() != authCount {
+		t.Fatalf("external HTTP: status %d, middleware calls %d", health.Code, globals.Load())
 	}
 
 	eventsMu.Lock()
@@ -205,18 +218,23 @@ func TestHTTPDispatch(t *testing.T) {
 }
 
 func TestHTTPDisconnect(t *testing.T) {
-	t.Run("request context", func(t *testing.T) {
-		testHTTPDisconnect(t, func(h http.Handler) (string, http.RoundTripper) {
-			return "http://example.test", roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				w := httptest.NewRecorder()
-				h.ServeHTTP(w, r)
-				if err := r.Context().Err(); err != nil {
-					return nil, err
-				}
-				return w.Result(), nil
+	for _, tc := range []struct {
+		name string
+		own  bool
+	}{{"request context", false}, {"own MCP request context", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			testHTTPDisconnect(t, tc.own, func(h http.Handler) (string, http.RoundTripper) {
+				return "http://example.test", roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					w := httptest.NewRecorder()
+					h.ServeHTTP(w, r)
+					if err := r.Context().Err(); err != nil {
+						return nil, err
+					}
+					return w.Result(), nil
+				})
 			})
 		})
-	})
+	}
 	t.Run("loopback", func(t *testing.T) {
 		ln, err := net.Listen("tcp4", "127.0.0.1:0")
 		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
@@ -224,7 +242,7 @@ func TestHTTPDisconnect(t *testing.T) {
 		}
 		must(t, err)
 		t.Cleanup(func() { ln.Close() })
-		testHTTPDisconnect(t, func(h http.Handler) (string, http.RoundTripper) {
+		testHTTPDisconnect(t, false, func(h http.Handler) (string, http.RoundTripper) {
 			server := &httptest.Server{Listener: ln, Config: &http.Server{Handler: h}}
 			server.Start()
 			t.Cleanup(server.Close)
@@ -233,7 +251,7 @@ func TestHTTPDisconnect(t *testing.T) {
 	})
 }
 
-func testHTTPDisconnect(t *testing.T, serve func(http.Handler) (string, http.RoundTripper)) {
+func testHTTPDisconnect(t *testing.T, own bool, serve func(http.Handler) (string, http.RoundTripper)) {
 	t.Helper()
 	cfg := config(route("wait", "/wait", 204, emptySchema, ackSchema))
 	cfg.Limits.Timeout = 10 * time.Second
@@ -246,7 +264,11 @@ func testHTTPDisconnect(t *testing.T, serve func(http.Handler) (string, http.Rou
 		finished <- r.Context().Err()
 	})
 	api := netman.Handler(netman.Config{}, mux)
-	h, err := cfg.Compose(api)
+	compose := cfg.Compose
+	if own {
+		compose = cfg.ComposeInProcess
+	}
+	h, err := compose(api)
 	must(t, err)
 	endpoint, transport := serve(h)
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {

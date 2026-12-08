@@ -28,7 +28,7 @@ var mainSource string
 
 // Init creates a new command in the module and pins a local manifest copy.
 func Init(cwd, target, manifest string, local bool) error {
-	dir, err := commandDir(cwd, target, true)
+	dir, err := commandDir(cwd, target, newCommand)
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func scaffold(dir string, files []scaffoldFile) error {
 
 // Generate uses only the pinned input. Check compares without writing.
 func Generate(cwd, target string, check, local bool) error {
-	dir, err := commandDir(cwd, target, false)
+	dir, err := commandDir(cwd, target, existingCommand)
 	if err != nil {
 		return err
 	}
@@ -123,7 +123,7 @@ func Generate(cwd, target string, check, local bool) error {
 	if local {
 		return generateLocal(dir, src, check)
 	}
-	return writeGenerated(dir, outputFile, "netman mcp generate", src, check)
+	return writeGenerated(dir, outputFile, "netman mcp generate -remote", src, check)
 }
 
 func writeGenerated(dir, file, command string, src []byte, check bool) error {
@@ -153,7 +153,15 @@ func writeGenerated(dir, file, command string, src []byte, check bool) error {
 	return os.Rename(f.Name(), dest)
 }
 
-func commandDir(cwd, target string, init bool) (string, error) {
+type commandDirectoryMode int
+
+const (
+	existingCommand commandDirectoryMode = iota
+	newCommand
+	newCommandWithParents
+)
+
+func commandDir(cwd, target string, mode commandDirectoryMode) (string, error) {
 	cwd, err := filepath.EvalSymlinks(cwd)
 	if err != nil {
 		return "", err
@@ -168,22 +176,33 @@ func commandDir(cwd, target string, init bool) (string, error) {
 	}
 	dir = filepath.Clean(dir)
 	parent := dir
-	if init {
+	if mode != existingCommand {
 		parent = filepath.Dir(dir)
 	}
 	resolved, err := filepath.EvalSymlinks(parent)
+	if mode == newCommandWithParents {
+		for errors.Is(err, os.ErrNotExist) {
+			parent = filepath.Dir(parent)
+			resolved, err = filepath.EvalSymlinks(parent)
+		}
+	}
 	if err != nil {
 		return "", err
 	}
-	if init {
-		dir = filepath.Join(resolved, filepath.Base(dir))
-	} else {
-		dir = resolved
+	if mode == newCommandWithParents && parent != resolved {
+		return "", fmt.Errorf("%s must be a directory without symbolic links", parent)
 	}
-	module, err := moduleRoot(resolved)
-	if err != nil || module != root || dir == root {
+	suffix, err := filepath.Rel(parent, dir)
+	if err != nil {
+		return "", err
+	}
+	dir = filepath.Join(resolved, suffix)
+	module, err := moduleRoot(dir)
+	rel, relErr := filepath.Rel(root, dir)
+	if err != nil || module != root || relErr != nil || !filepath.IsLocal(rel) || rel == "." {
 		return "", errors.New("mcp command must be in a subdirectory of the current Go module")
 	}
+
 	return dir, nil
 }
 

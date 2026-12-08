@@ -66,6 +66,8 @@ netman: required github.com/gucodero/netman@v0.12.0 github.com/gucodero/newman@v
 netman: declared the tool github.com/gucodero/netman/cmd/netman
 netman: written .gitattributes
 netman: written AGENTS.md
+netman: written cmd/mcp/main.go
+netman: written cmd/mcp/mcp.go
 netman: written cmd/server/main.go
 netman: written cmd/server/main_test.go
 netman: written internal/hello/api/doc.go
@@ -128,6 +130,13 @@ Recorre los archivos que son tuyos, uno por uno.
 La ruta del módulo es `example.com/tareas`. La línea `go` usa tu versión de
 Go y la declaración `tool` permite ejecutar la versión de netman que
 requiere el proyecto con `go tool netman`.
+
+### `cmd/mcp/`
+
+El comando MCP usa el router en memoria y su propio grafo de Newman.
+`go generate ./...` genera ambos comandos y `netman dev` arranca la API
+con recarga. Sigue [MCP propio](/netman/mcp/propio/) para configurar los hooks
+y probar el saludo con un cliente MCP.
 
 ### `cmd/server/main.go`
 
@@ -248,15 +257,16 @@ Echa un vistazo a `cmd/server/netman_gen.go`, donde se registran la app y sus ru
 
 ## Genera el código
 
-`go generate ./...` ejecuta la línea `//go:generate` de `main.go`. Esa línea
-corre tres generadores, cada uno viendo lo que escribieron los anteriores:
+`go generate ./...` ejecuta las directivas de `cmd/server/main.go` y
+`cmd/mcp/main.go`. Para cada destino, netman encadena tres generadores en
+memoria:
 
 <Pipeline />
 
-netman compila el resultado una sola vez y escribe los archivos solo si todo
-está bien. Un archivo que ya tiene lo que netman generaría no se reescribe.
-Como `netman init` ya generó, ahora no hay nada que escribir, y no imprime
-nada:
+netman verifica el resultado de cada destino y compara los archivos
+compartidos antes de escribir. Como `netman init` ya generó el código, en
+este punto los archivos están al día. Newman avisa que la regla `*MCP`
+todavía no tiene un struct que coincida:
 
 <Terminal commands="go generate ./..." />
 
@@ -433,11 +443,11 @@ dice. Usa WSL, o genera con `go generate ./...` y arranca la app con
   options={[
     'Compila y arranca la app',
     'Descarga la última versión de netman',
-    'Corre tagman, newman y netman, en ese orden, y escribe los archivos solo si el resultado compila',
+    'Ejecuta las dos directivas y genera el código de cmd/server y cmd/mcp',
     'Ejecuta las pruebas de `main_test.go`',
   ]}
   answer={2}
-  explanation="Ejecuta la línea `//go:generate` de `main.go`. netman corre los tres generadores en memoria, compila el resultado una vez y escribe los archivos solo si todo está bien, con la versión de netman de tu `go.mod`."
+  explanation="Go ejecuta las directivas de `cmd/server` y `cmd/mcp`. Cada una corre tagman, newman y netman en memoria, verifica su destino y comprueba los archivos compartidos antes de escribir."
 />
 
 <Quiz
@@ -456,14 +466,11 @@ dice. Usa WSL, o genera con `go generate ./...` y arranca la app con
 
 - `go run github.com/gucodero/netman/cmd/netman@latest init <módulo>` crea la
   app y declara netman como herramienta del módulo (la línea `tool`).
-- Tus archivos son `main.go` (`//go:generate` y
-  `func main() { netman.Run() }`), `newman.yaml` (las reglas de los módulos),
-  tus paquetes y tus pruebas.
-- netman genera en el paquete `main` que llama a `netman.Run`: ahí registra
-  la app (`netman_gen.go`) y declara lo que trae cada petición
-  (`NewmanScope`, en `netman_scope_gen.go`).
-- `go generate ./...` corre tagman, newman y netman y escribe los archivos
-  generados, que no se editan.
+- `cmd/server/main.go` llama a `netman.Run()` y `cmd/mcp/main.go` llama a
+  `netman.RunMCP()`. Los dos usan las reglas de `newman.yaml`.
+- `go generate ./...` ejecuta las dos directivas. Cada comando obtiene su
+  router, su grafo de Newman y su propio `NewmanScope`. En el paso
+  [MCP propio](/netman/tutorial/14-mcp-propio/) llamarás al MCP con la API apagada.
 - `netman dev` sirve la app en `:8080`, la reinicia con cada cambio y genera
   solo cuando hace falta.
 

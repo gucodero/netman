@@ -11,8 +11,11 @@ import (
 	"github.com/gucodero/netman/internal/mcpdev"
 )
 
-const mcpUsage = `usage: netman mcp init [-local] [-manifest file] ./cmd/mcp
-       netman mcp generate [-local] [-check] [directory]
+const mcpUsage = `usage: netman mcp init ./cmd/mcp
+       netman mcp init -remote [-manifest file] [-local] ./cmd/mcp
+       netman mcp generate [-check] [directory]
+       netman mcp generate -remote [-local] [-check] [directory]
+       netman mcp inspect [directory]
        netman mcp dev [-C dir]
        netman mcp gateway init <directory>
        netman mcp gateway generate [-check] [directory]
@@ -59,6 +62,7 @@ func runMCP(cwd string, args []string, stdout, stderr io.Writer) int {
 		defer stop()
 		err = mcpdev.Serve(ctx, *dir, os.Stdin, stdout, stderr)
 	case "init":
+		remote := fs.Bool("remote", false, "compile a pinned HTTP manifest")
 		local := fs.Bool("local", false, "include local MCP structs")
 		manifest := fs.String("manifest", "cmd/server/mcp.json", "local mcp.json to pin")
 		if status, done := parse(fs, args[1:]); done {
@@ -68,10 +72,22 @@ func runMCP(cwd string, args []string, stdout, stderr io.Writer) int {
 			fs.Usage()
 			return 2
 		}
-		err = mcpbin.Init(cwd, fs.Arg(0), *manifest, *local)
-	case "generate":
-		local := fs.Bool("local", false, "include local MCP structs")
-		check := fs.Bool("check", false, "check the generated file without writing")
+		manifestSet := false
+		fs.Visit(func(f *flag.Flag) { manifestSet = manifestSet || f.Name == "manifest" })
+		if *remote {
+			err = mcpbin.Init(cwd, fs.Arg(0), *manifest, *local)
+		} else if *local || manifestSet {
+			err = fmt.Errorf("-local and -manifest require -remote")
+		} else {
+			err = mcpbin.InitOwn(cwd, fs.Arg(0))
+		}
+	case "generate", "inspect":
+		var remote, local, check bool
+		if args[0] == "generate" {
+			fs.BoolVar(&remote, "remote", false, "compile a pinned HTTP manifest")
+			fs.BoolVar(&local, "local", false, "include local MCP structs")
+			fs.BoolVar(&check, "check", false, "check the generated files without writing")
+		}
 		if status, done := parse(fs, args[1:]); done {
 			return status
 		}
@@ -83,7 +99,15 @@ func runMCP(cwd string, args []string, stdout, stderr io.Writer) int {
 		if fs.NArg() == 1 {
 			dir = fs.Arg(0)
 		}
-		err = mcpbin.Generate(cwd, dir, *check, *local)
+		if remote {
+			err = mcpbin.Generate(cwd, dir, check, local)
+		} else if local {
+			err = fmt.Errorf("-local requires -remote; add -remote to the //go:generate directive")
+		} else {
+			ctx, stop := signalContext()
+			defer stop()
+			err = mcpbin.GenerateOwn(ctx, cwd, dir, check, args[0] == "inspect", stdout, stderr)
+		}
 	default:
 		fs.Usage()
 		return 2

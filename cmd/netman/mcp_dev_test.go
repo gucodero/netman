@@ -152,7 +152,9 @@ func TestMCPDevStdio(t *testing.T) {
 			t.Fatalf("selector %q returned a different route", selector)
 		}
 	}
-	assertContains(call("check", nil, ""), `"status":"missing"`)
+	drift := call("check", nil, "")
+	assertContains(drift, `"file":"cmd/server/mcp.json","status":"out-of-date"`)
+	assertContains(drift, `"file":"cmd/mcp/netman_mcp_gen.go","status":"out-of-date"`)
 	args := map[string]any{"kind": "controller", "feature": "orders", "name": "Orders"}
 	before := newSnapshot(t, dir)
 	var plan struct{ Revision string }

@@ -9,6 +9,26 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Agregado
+
+- MCP propio en memoria con un grafo independiente de Newman. `netman init`
+  crea `cmd/mcp` y expone el saludo. `netman mcp inspect ./cmd/mcp` imprime el
+  catálogo estático JSON v1.
+
+### Cambiado
+
+- **Incompatible**. El binario HTTP se crea con `netman mcp init -remote`.
+  Para migrar uno existente, añade `-remote` a su directiva `mcp generate` y regenera.
+
+### Arreglado
+
+- El MCP propio, `netman new` y el `check` del MCP de desarrollo respetan
+  los patrones de paquetes y los tags de la directiva de la API. La generación
+  verifica los archivos compartidos antes de escribir y comprueba el destino
+  de todos los generados privados.
+- NT511 exige un hook con firma válida en el destino MCP. El catálogo del MCP
+  propio incluye el método, la ruta, el estado y los bindings de cada herramienta HTTP.
+
 ## [0.12.0] - 2026-12-08
 
 ### Agregado

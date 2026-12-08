@@ -1,0 +1,23 @@
+package main
+
+import (
+	"context"
+	"github.com/gucodero/netman/mcp"
+)
+
+var observed struct {
+	mount      string
+	routes     []mcp.Route
+	operations []mcp.StructOperation
+}
+
+func recordConfig(mount string, routes ...mcp.Route) *mcp.Config {
+	observed.mount, observed.routes = mount, routes
+	return mcp.NewConfig(mount, routes...)
+}
+
+func recordStruct[In any](cfg *mcp.Config, info mcp.StructOperation, bind func(*In, map[string]string), validate func(*In) error,
+	run func(context.Context, In, func(any) error) error) error {
+	observed.operations = append(observed.operations, info)
+	return mcp.RegisterStruct(cfg, info, bind, validate, run)
+}

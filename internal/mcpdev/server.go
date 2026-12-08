@@ -571,7 +571,11 @@ func (d *development) checkFiles(ctx context.Context) (checkOutput, error) {
 	if err != nil {
 		return checkOutput{}, err
 	}
-	res, err := d.generate(ctx)
+	res, err := gen.RunAPI(ctx, d.dir)
+	if err != nil {
+		return checkOutput{}, err
+	}
+	res, err = gen.WithOwnMCP(ctx, d.dir, res)
 	if err != nil {
 		return checkOutput{}, err
 	}

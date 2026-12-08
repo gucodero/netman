@@ -1,0 +1,24 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestAPIUsesItsMCPConfiguration(t *testing.T) {
+	handler, err := composeNetmanMCP(http.NotFoundHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api-mcp", nil))
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") != "APIOnly" {
+		t.Fatalf("API MCP status %d, challenge %q", rec.Code, rec.Header().Get("WWW-Authenticate"))
+	}
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/mcp", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("standalone mount leaked into the API: %d", rec.Code)
+	}
+}

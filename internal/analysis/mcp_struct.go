@@ -392,8 +392,8 @@ func (a *analyzer) mcpDependencyPosition(m newman.Module, param string) token.Po
 }
 
 func (a *analyzer) checkMCPStructs() {
-	if len(a.mcpOperations) != 0 && a.api.MCP == "" {
-		a.diags.Report(diag.MCPMountRequired, a.mcpOperations[0].Pos, "mcp struct operations require //netman:mcp <path> in the server output package")
+	if len(a.mcpOperations) != 0 && a.api.MCP == "" && (a.cfg.HasOwnMCP == nil || !a.cfg.HasOwnMCP()) {
+		a.diags.Report(diag.MCPMountRequired, a.mcpOperations[0].Pos, "mcp struct operations require //netman:mcp <path> and a valid NetmanMCP hook in either the api or a standalone RunMCP command")
 	}
 	a.checkMCPOperationNames()
 }

@@ -16,7 +16,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func (s *server) httpHandler() http.Handler {
+func (s *server) httpHandler(inProcess bool) http.Handler {
 	transport := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server {
 		return s.protocol
 	}, &sdk.StreamableHTTPOptions{
@@ -110,7 +110,7 @@ func (s *server) httpHandler() http.Handler {
 			return
 		}
 		if !mcpPath {
-			if s.api == nil {
+			if inProcess || s.api == nil {
 				http.NotFound(w, r)
 			} else {
 				if len(ids) != 0 && len(s.remotes) == 0 && !s.gateway {
@@ -118,6 +118,10 @@ func (s *server) httpHandler() http.Handler {
 				}
 				s.api.ServeHTTP(w, r)
 			}
+			return
+		}
+		if inProcess && r.Method == http.MethodPost && r.Header.Get("Content-Type") == policyMediaType {
+			http.NotFound(w, r)
 			return
 		}
 		start := time.Now()

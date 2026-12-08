@@ -110,7 +110,7 @@ export function previousStep(step: string): string | undefined {
 /** Si el archivo lo genera netman (o Go) y no se escribe a mano. */
 export function isGenerated(file: string): boolean {
 	const name = file.split('/').pop() ?? file;
-	return /_gen(_test)?\.go$/.test(name) || name === 'openapi.json' || name === 'go.sum';
+	return /_gen(_test)?\.go$/.test(name) || name === 'openapi.json' || name === 'mcp.json' || name === 'go.sum';
 }
 
 /** El lenguaje de expressive-code para un archivo. */

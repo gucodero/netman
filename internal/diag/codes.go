@@ -125,7 +125,7 @@ var registry = []Info{
 	{MCPReceiver, Error, "Receptor MCP inválido", "Declara la operación en un método exportado con receptor puntero de un struct MCP exportado en internal/<feature>/api."},
 	{MCPSignature, Error, "Firma o DTO de MCP inválido", "Ajusta la firma y el DTO al contrato de la directiva."},
 	{MCPURI, Error, "URI de recurso MCP inválida o solapada", "Usa una URI absoluta o una plantilla de segmentos sin solapamientos."},
-	{MCPMountRequired, Error, "Falta el montaje de MCP", "Añade //netman:mcp /mcp al comentario del paquete de salida y configura NetmanMCP."},
+	{MCPMountRequired, Error, "Falta un destino MCP válido", "Declara //netman:mcp /mcp y un hook NetmanMCP válido en la API o en un comando propio que llame a netman.RunMCP."},
 	{MCPDependency, Error, "Dependencia de una operación MCP no disponible en el proceso", "Sigue la cadena del diagnóstico para configurar el módulo en este proceso o quitar la dependencia de la petición HTTP."},
 	{MCPModule, Error, "Falta la regla de Newman para el receptor MCP", "Añade una regla de struct para el receptor en newman.yaml con lifetime: auto."},
 	{Internal, Error, "Error interno de netman", "Conserva el diagnóstico y un ejemplo mínimo que reproduzca el fallo para reportarlo al proyecto."},

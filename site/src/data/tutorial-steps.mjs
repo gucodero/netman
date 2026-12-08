@@ -85,9 +85,15 @@ export const tutorialSteps = [
 		short: 'Producción',
 		summary: 'go build, PORT, -check en CI y cómo actualizar netman.',
 	},
+	{
+		slug: '14-mcp-propio',
+		title: 'MCP propio',
+		short: 'MCP propio',
+		summary: 'Genera dos binarios y llama a una herramienta con la API apagada.',
+	},
 ];
 
-/** Número del paso (1..13) a partir del slug. */
+/** Número del paso (1..14) a partir del slug. */
 export function stepNumber(slug) {
 	return tutorialSteps.findIndex((s) => s.slug === slug) + 1;
 }

@@ -77,7 +77,9 @@ type Result struct {
 	// sorted by position.
 	Diagnostics Diagnostics
 	// Program describes the routes and the programs of newman and tagman.
-	Program *Program
+	Program     *Program
+	ownMCPRoot  string
+	ownMCPPaths map[string]bool
 }
 
 // OK reports whether there are no errors, so the files can be written.
@@ -494,6 +496,9 @@ func (r *Result) Write() error {
 func (r *Result) Apply() ([]FileStatus, error) {
 	if !r.OK() {
 		return nil, errNotGenerated
+	}
+	if r.ownMCPRoot != "" {
+		return r.applyOwnMCP()
 	}
 	done := make([]FileStatus, 0, len(r.Files))
 	for _, f := range r.Files {

@@ -101,6 +101,21 @@ func (c *Config) ComposeStandalone() (http.Handler, error) {
 	return cfg.Compose(nil)
 }
 
+// ComposeInProcess mounts MCP and OAuth metadata with an internal API router.
+func (c *Config) ComposeInProcess(api http.Handler) (http.Handler, error) {
+	if api == nil || c.Authenticate == nil || c.Authorize == nil {
+		return nil, errors.New("netman/mcp: in-process router, authenticate and authorize policies are required")
+	}
+	if c.Remote != nil || c.gateway != nil {
+		return nil, errors.New("netman/mcp: in-process composition cannot use remote or gateway services")
+	}
+	s, err := c.build(api)
+	if err != nil {
+		return nil, err
+	}
+	return s.httpHandler(true), nil
+}
+
 // ComposeWithRoutes also checks the API's HTTP path patterns against the
 // reserved OAuth metadata paths. Pass every ServeMux path pattern, without
 // its method or host, including routes that are not exposed as MCP tools.
@@ -123,7 +138,7 @@ func (c *Config) ComposeWithRoutes(api http.Handler, patterns ...string) (http.H
 			}
 		}
 	}
-	return s.httpHandler(), nil
+	return s.httpHandler(false), nil
 }
 
 func (c *Config) build(api http.Handler) (*server, error) {

@@ -4,6 +4,7 @@ package netman
 
 import (
 	"errors"
+	"net/http"
 	"slices"
 	"syscall"
 	"testing"
@@ -17,18 +18,30 @@ func TestRunSignal(t *testing.T) {
 	t.Setenv(ParentEnv, "")
 	for _, tc := range []struct {
 		name  string
+		mcp   bool
 		close error
 		code  int
 		log   []string
 	}{
-		{"closes", nil, 0, nil},
-		{"close fails", errors.New("cannot close"), 1, []string{"ERROR netman: closing the application err=cannot close"}},
+		{"closes", false, nil, 0, nil},
+		{"mcp closes", true, nil, 0, nil},
+		{"close fails", false, errors.New("cannot close"), 1, []string{"ERROR netman: closing the application err=cannot close"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := recordLog(t)
 			f := &fakeApp{fail: map[string]error{"Close": tc.close}, cfg: Config{Addr: "127.0.0.1:0"}}
-			codes := make(chan int, 1)
-			go func() { codes <- run(f.app()) }()
+			app := f.app()
+			var codes chan int
+			if tc.mcp {
+				app.Compose = func(h http.Handler) (http.Handler, error) { return h, f.call("Compose") }
+				RegisterMCP(app)
+				t.Cleanup(func() { registeredMCP = nil })
+				codes = exitCode(t)
+				go RunMCP()
+			} else {
+				codes = make(chan int, 1)
+				go func() { codes <- run(app) }()
+			}
 			select {
 			case <-rec.listening:
 			case code := <-codes:
@@ -48,7 +61,12 @@ func TestRunSignal(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("run did not return after SIGINT")
 			}
-			if got, want := f.calls(), []string{"Start", "Config", "Router", "Close"}; !slices.Equal(got, want) {
+			want := []string{"Start", "Config", "Router"}
+			if tc.mcp {
+				want = append(want, "Compose")
+			}
+			want = append(want, "Close")
+			if got := f.calls(); !slices.Equal(got, want) {
 				t.Errorf("calls: %v, want %v", got, want)
 			}
 			if got := rec.all(); !slices.Equal(got, tc.log) {

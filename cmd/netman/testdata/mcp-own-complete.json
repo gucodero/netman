@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "module": "example.com/app",
+  "package": "example.com/app/cmd/mcp",
+  "mount": "/mcp",
+  "operations": [
+    {
+      "kind": "prompt",
+      "id": "hello_welcome",
+      "name": "hello_welcome",
+      "description": "Welcome creates a greeting prompt.",
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        }
+      ]
+    },
+    {
+      "kind": "resource",
+      "id": "hello://demo/status",
+      "description": "Status describes demo availability.",
+      "uri": "hello://demo/status",
+      "mime": "text/plain"
+    },
+    {
+      "kind": "resource_template",
+      "id": "hello://demo/greetings/{name}",
+      "description": "Greeting describes a greeting by name.",
+      "arguments": [
+        {
+          "name": "name",
+          "required": true
+        }
+      ],
+      "uri": "hello://demo/greetings/{name}",
+      "mime": "text/plain"
+    },
+    {
+      "kind": "tool",
+      "id": "HelloControllerGreet",
+      "name": "hello_greet",
+      "description": "Greet returns a greeting for name.",
+      "routeId": "HelloControllerGreet",
+      "method": "GET",
+      "path": "/hello/{name}",
+      "status": 200,
+      "bindings": {
+        "path": {
+          "name": "name"
+        },
+        "query": {
+          "shout": "shout"
+        }
+      },
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "maxLength": 40,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "query": {
+            "additionalProperties": false,
+            "properties": {
+              "shout": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "GreetingOut": {
+            "description": "GreetingOut carries the greeting in the HTTP response.",
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/GreetingOut"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "readOnlyHint": true
+      }
+    },
+    {
+      "kind": "tool",
+      "id": "hello_read",
+      "name": "hello_read",
+      "description": "Read greets a caller using the same use case as the API.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      }
+    }
+  ]
+}

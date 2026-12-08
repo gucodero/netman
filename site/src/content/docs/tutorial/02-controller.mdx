@@ -108,11 +108,14 @@ netman: generated the code (5 files changed)`}
    y el del método: `TasksControllerList`. Recibe el `In` de la ruta (aquí,
    `struct{}{}`) y devuelve su `Out`, un `[]Task`.
 
-4. **Retira el saludo de ejemplo.** Borra `internal/hello` y deja en
+4. **Retira el saludo de ejemplo y su MCP.** Borra `internal/hello` y
+   `cmd/mcp`. Al retirar el comando también se retira su directiva
+   `go:generate`. Borra también los dos archivos del montaje anterior de
+   la API, `cmd/server/mcp_gen.go` y `cmd/server/mcp.json`. Deja en
    `newman.yaml` solo la regla `*Controller`. Las otras tres reglas cubrían
    las capas del saludo.
 
-   <Terminal commands="rm -r internal/hello" />
+   <Terminal commands={['rm -r internal/hello cmd/mcp', 'rm -f cmd/server/mcp_gen.go cmd/server/mcp.json']} />
 
    <TutorialDiff step="02-controller" file="newman.yaml" />
 
@@ -172,7 +175,7 @@ código, así que solo lo usa netman. Vuelve a ser directo en el
   `GET /hello/world` es el 404 en texto plano del router.
 
 <Checkpoint command="go test ./...">
-- El directorio `internal/hello/` ya no existe y tienes `internal/tasks/api/tasks_controller.go`.
+- Retiraste `internal/hello/` y `cmd/mcp/` y tienes `internal/tasks/api/tasks_controller.go`.
 - `go generate ./...` termina sin errores.
 - `curl localhost:8080/tasks` responde las tres tareas de ejemplo.
 </Checkpoint>
