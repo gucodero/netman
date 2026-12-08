@@ -9,6 +9,8 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.13.0] - 2026-12-08
+
 ### Agregado
 
 - MCP propio en memoria con un grafo independiente de Newman. `netman init`
@@ -617,7 +619,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.12.0...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/gucodero/netman/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/gucodero/netman/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/gucodero/netman/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/gucodero/netman/compare/v0.9.0...v0.10.0
