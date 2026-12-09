@@ -12,6 +12,8 @@ import (
 	newman "github.com/gucodero/newman/gen"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/tools/go/packages"
+
+	"github.com/gucodero/netman/internal/pipeline"
 )
 
 type layerRule struct {
@@ -32,7 +34,8 @@ func rulesFor(module string, r NewRequest) []layerRule {
 	case "usecase":
 		return []layerRule{rule("*UseCase", "usecase", "auto", name)}
 	case "mcp":
-		return []layerRule{rule("*MCP", "api", "auto", name)}
+		shared := pipeline.SharedMCPRule(module)
+		return []layerRule{{shared.Structs, shared.Packages, shared.Lifetime, module + "/internal/" + r.Feature + "/api", []string{name}}}
 	case "controller":
 		return []layerRule{rule("*Controller", "api", "auto", name)}
 	default:

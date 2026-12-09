@@ -556,8 +556,10 @@ Con `lifetime: auto`, un controller es singleton salvo que dependa de algo de
 la petición (un módulo `Scoped`, como uno que lee `*http.Request`): entonces
 newman crea uno por petición. Si una regla por capa no encuentra ningún tipo
 que coincida con su sufijo y su paquete, newman avisa (NM603) y genera igual.
-La regla de `*MCP` avisa hasta que agregues el primer receptor. La de
-`*DataSource` avisa si todavía no hay fuentes en `internal/*/data/datasource`.
+Netman omite NM603 para la regla compartida de `*MCP` con `lifetime: auto`
+en `internal/*/api` del módulo, solo si la regla está en el `newman.yaml` de
+la raíz del módulo. La de `*DataSource` avisa si todavía no hay fuentes en
+`internal/*/data/datasource`.
 Si falta la regla de `*UseCase` y
 `HelloController` pide un `*usecase.GreetUseCase`, newman informa
 `no provider for *usecase.GreetUseCase` (NM401).
@@ -949,8 +951,10 @@ analizados lo importan o está bajo el directorio actual, netman genera igual y
 lo avisa (NT008): sus rutas no se sirven.
 
 Los diagnósticos de tagman (TMxxx) y newman (NMxxx) salen con su código, en la
-misma lista y con la misma forma JSON que los de netman. Un archivo generado
-desactualizado que ya no compila no impide regenerar.
+misma lista y con la misma forma JSON que los de netman. Netman omite NM603
+para la [regla compartida de MCP](#newmanyaml) del `newman.yaml` de la raíz
+del módulo. Un archivo generado desactualizado que ya no compila no impide
+regenerar.
 Si faltan entradas en `go.sum`, netman devuelve un solo error que pide
 ejecutar `go mod tidy` en el módulo de la aplicación.
 

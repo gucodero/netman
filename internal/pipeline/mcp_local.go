@@ -85,6 +85,7 @@ func LoadLocalMCP(ctx context.Context, root, dir string, overlay map[string][]by
 	if err != nil {
 		return nil, err
 	}
+	nres.Diagnostics = omitUnusedSharedMCP(nres.Diagnostics, targetPkg.Module)
 	diags = append(diags, localNewmanDiagnostics(nres.Diagnostics, scan, positions)...)
 	if diags.HasErrors() {
 		return failed(diags), nil

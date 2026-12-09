@@ -302,8 +302,9 @@ corre tagman, newman y netman; `main` es `func main() { netman.Run() }` y
 compila antes de generar; netman genera en el paquete `main` que llama a
 `netman.Run` y declara ahí `NewmanScope` (lo que trae cada petición: su
 `context.Context` y su `*http.Request`), en `netman_scope_gen.go`;
-`netman_gen.go` registra la app; `newman.yaml` y NM603; `netman dev` (socket
-abierto, recarga, genera solo si hace falta); la primera ruta con `path`,
+`netman_gen.go` registra la app; la regla compartida de MCP en `newman.yaml`
+puede estar sin receptores sin emitir NM603; `netman dev` (socket abierto,
+recarga, genera solo si hace falta); la primera ruta con `path`,
 `query` y `validate`; `netman.NotFound`.
 
 **Peticiones grabadas:**

@@ -2,12 +2,14 @@ package pipeline
 
 import (
 	"go/token"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	newman "github.com/gucodero/newman/gen"
 	tagman "github.com/gucodero/tagman/gen"
+	"golang.org/x/tools/go/packages"
 
 	"github.com/gucodero/netman/internal/diag"
 )
@@ -70,6 +72,46 @@ func fromNewman(ds newman.Diagnostics) Diagnostics {
 	}
 	return out
 }
+
+// SharedMCPRule is the optional receiver rule installed by init and new mcp.
+func SharedMCPRule(module string) newman.Rule {
+	return newman.Rule{Structs: "*MCP", Packages: module + "/internal/*/api", Lifetime: "auto"}
+}
+
+// omitUnusedSharedMCP identifies the scaffold rule by its YAML position and
+// parsed fields. Newman still sees the rule and generates any matching types.
+func omitUnusedSharedMCP(ds newman.Diagnostics, module *packages.Module) newman.Diagnostics {
+	if module == nil {
+		return ds
+	}
+	path := filepath.Join(module.Dir, newmanConfig)
+	unused := func(d newman.Diagnostic) bool {
+		return d.Code == "NM603" && d.Severity == "warning" && d.File == path
+	}
+	if !slices.ContainsFunc(ds, unused) {
+		return ds
+	}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return ds
+	}
+	config, _ := newman.ParseConfig(path, src)
+	if config == nil {
+		return ds
+	}
+	shared := SharedMCPRule(module.Path)
+	return slices.DeleteFunc(slices.Clone(ds), func(d newman.Diagnostic) bool {
+		if !unused(d) {
+			return false
+		}
+		return slices.ContainsFunc(config.Rules, func(rule newman.Rule) bool {
+			want := shared
+			want.Position = newman.Position{File: d.File, Line: d.Line, Column: d.Column}
+			return rule == want
+		})
+	})
+}
+
 func sorted(ds Diagnostics) Diagnostics {
 	slices.SortStableFunc(ds, func(a, b Diagnostic) int {
 		if (a.File == "") != (b.File == "") {

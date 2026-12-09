@@ -194,6 +194,9 @@ func Load(ctx context.Context, cfg Config, collectCatalog bool) (*Loaded, error)
 			}
 		}
 	}
+	if own.out != nil {
+		nres.Diagnostics = omitUnusedSharedMCP(nres.Diagnostics, own.out.Module)
+	}
 	if scan != nil {
 		diags = append(diags, localNewmanDiagnostics(nres.Diagnostics, scan, positions)...)
 	} else {

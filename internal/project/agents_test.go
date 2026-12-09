@@ -59,8 +59,7 @@ func TestAgentsExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != "NM603" ||
-		!strings.Contains(res.Diagnostics[0].Message, `structs: "*MCP"`) {
+	if len(res.Diagnostics) != 0 {
 		t.Fatalf("the examples of AGENTS.md do not generate:\n%s", res.Diagnostics.Format(dir))
 	}
 	routes := res.Program.Routes

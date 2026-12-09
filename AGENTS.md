@@ -150,7 +150,8 @@ esas pruebas corren con `GOWORK=off`. El `replace` no se sube a `main`.
   igual al de ellos. La forma pública, el orden y el formato de un
   diagnóstico están en `gen/diagnostics.go` y en `sorted` (`gen/gen.go`).
 - Los diagnósticos de tagman (TMxxx) y newman (NMxxx) pasan con su código y
-  su forma: netman no los traduce.
+  su forma. Netman omite NM603 solo para la regla compartida de MCP del
+  `newman.yaml` de la raíz del módulo.
 
 ## Una feature del generador, de punta a punta
 

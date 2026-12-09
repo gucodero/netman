@@ -130,7 +130,8 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
   `internal/*/api` with `lifetime: auto`. If no rule covers the new receiver,
   the command adds an exact rule for its type and package when an existing
   rule covers another MCP struct in the module. If no MCP struct is
-  covered, it adds the shared rule.
+  covered, it adds the shared rule. Netman suppresses NM603 when this shared
+  rule has no matches and is in the module root's `newman.yaml`.
 - The pieces reuse the layer rules in the root `newman.yaml` and add a rule
   for any layer with no coverage. Partial coverage of a layer's new types
   fails before writing, including with `-dry-run`. Put `-dry-run` before the
@@ -325,7 +326,8 @@ limit.
   `*Repository` in `data` and `*DataSource` in `data/datasource`. Its
   constructors set dependencies and then call `Init() error`, if present.
   Add optional guard and middleware rules with their first types. A rule
-  with no matches warns (NM603) and a missing provider is an error (NM401).
+  with no matches warns (NM603), with the shared MCP rule exception
+  described above. A missing provider is an error (NM401).
 - Declare `func NetmanConfig(modules...) netman.Config` (or
   `(netman.Config, error)`) in `cmd/server/config.go` when needed. Its
   parameters are newman singletons, and `Middlewares` wraps every route.
