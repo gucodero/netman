@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  validate:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -27,12 +27,57 @@ jobs:
           fi
       - name: go vet ./...
         run: go vet ./...
-      # The tests build applications and download their modules: they need
-      # the network. cmd/netman builds many of them and takes longer than the
-      # default ten minutes on a hosted runner.
-      - name: go test ./...
-        run: go test -timeout 30m ./...
       # The runtime serves concurrent requests: its tests also run with the
       # race detector.
       - name: go test -race .
         run: go test -race .
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [cli-catalog, cli-mcp, cli-mcp-local, cli-rest, generator-a, generator-b, other]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      # Separate runners keep CPU-heavy generator loads apart. The CLI
+      # tests still run serially within a shard and can use t.Setenv.
+      # Each -skip filter covers the complement of the explicit test groups.
+      - name: Go tests
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          catalog='^Test(Catalog|CatalogInitAndNew|CatalogOrders|NewControllerReusesGlob|NewFailures|NewFeature|NewPieces|NewPiecesAfterInit|NewRepositoryBuildConstraints|NewRepositoryPartialCoverage|NewUsage|NewYAMLValidation|ScaffoldRoute)$'
+          mcp='^TestOwnMCPGeneration$'
+          mcp_local='^Test(MCPDevStdio|StandaloneLocalMCP)$'
+          generator='^Test(Diagnostics|MCPGeneration|SpecOwner|TagDescriptions|GeneratorBug)$'
+          case "$SHARD" in
+            cli-catalog)   go test -timeout 30m -run "$catalog" ./cmd/netman ;;
+            cli-mcp)       go test -timeout 30m -run "$mcp" ./cmd/netman ;;
+            cli-mcp-local) go test -timeout 30m -run "$mcp_local" ./cmd/netman ;;
+            cli-rest)      go test -timeout 30m -skip "$catalog|$mcp|$mcp_local" ./cmd/netman ;;
+            generator-a) go test -timeout 30m -run "$generator" ./gen ;;
+            generator-b) go test -timeout 30m -skip "$generator" ./gen ;;
+            other)
+              module=$(go list -m)
+              package_list=$(go list ./... | grep -Fxv -e "$module/cmd/netman" -e "$module/gen")
+              xargs go test -timeout 30m <<< "$package_list"
+              ;;
+            *) exit 2 ;;
+          esac
+
+  check:
+    runs-on: ubuntu-latest
+    needs: [validate, test]
+    if: ${{ always() }}
+    steps:
+      - name: Require all CI jobs to succeed
+        env:
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+        run: test "$VALIDATE_RESULT" = success && test "$TEST_RESULT" = success
