@@ -130,7 +130,7 @@ func TestInit(t *testing.T) {
 		cmd := exec.Command("go", args...)
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil ||
-			(args[0] == "generate" || args[0] == "tool") && !strings.HasSuffix(string(out), ": newman: warning: rule structs: \"*MCP\" of newman.yaml matches no type of the scanned packages (NM603)\n") {
+			(args[0] == "generate" || args[0] == "tool") && len(out) != 0 {
 			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
@@ -138,17 +138,24 @@ func TestInit(t *testing.T) {
 		t.Errorf("AGENTS.md: %.40q", b)
 	}
 
-	// Newman reports the unused MCP rule until the application adds a receiver.
-	generate := func() gen.Diagnostics {
-		t.Helper()
-		res, err := gen.Run(context.Background(), gen.Config{Dir: dir, Patterns: []string{"./..."}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res.Diagnostics
+	// An unrelated unused rule still warns in the project created by init.
+	yamlPath := filepath.Join(dir, "newman.yaml")
+	rules, err := os.ReadFile(yamlPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if diags := generate(); len(diags) != 1 || diags[0].Code != "NM603" || !strings.Contains(diags[0].Message, `structs: "*MCP"`) {
-		t.Errorf("want only the unused MCP rule warning:\n%s", diags.Format(dir))
+	if err := os.WriteFile(yamlPath, append(bytes.Clone(rules), "  - structs: '*Unused'\n    lifetime: auto\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := gen.Run(t.Context(), gen.Config{Dir: dir, Patterns: []string{"./..."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ds := res.Diagnostics; len(ds) != 1 || ds[0].Code != "NM603" || !strings.Contains(ds[0].Message, `structs: "*Unused"`) {
+		t.Errorf("want only the unused custom rule warning:\n%s", ds.Format(dir))
+	}
+	if err := os.WriteFile(yamlPath, rules, 0o644); err != nil {
+		t.Fatal(err)
 	}
 
 	// A second time, it writes nothing.

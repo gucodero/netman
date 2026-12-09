@@ -216,7 +216,10 @@ provee el parámetro de `NetmanConfig`.
   <TabItem label="NM603: regla sin tipos">
 
 Si una regla no coincide con ningún tipo por nombre y paquete, newman
-avisa y genera igual. Por ejemplo, con una regla `*Guard` sin tipos:
+avisa y genera igual. Netman omite NM603 para la regla compartida de
+`*MCP` con `lifetime: auto` en `internal/*/api` del módulo, solo si la regla
+está en el `newman.yaml` de la raíz del módulo. Una regla
+`*Guard` sin tipos sí avisa:
 
 ```
 newman.yaml:12:5: newman: warning: rule structs: "*Guard" of newman.yaml matches no type of the scanned packages (NM603)

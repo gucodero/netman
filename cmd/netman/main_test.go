@@ -354,12 +354,9 @@ func TestGenerate(t *testing.T) {
 		_, err := os.Stat(path(name))
 		return err == nil
 	}
-	// Ignore the init example's unused MCP rule warning when comparing file reports.
-	const warning = "newman.yaml:7:5: newman: warning: rule structs: \"*MCP\" of newman.yaml matches no type of the scanned packages (NM603)\n"
 	expect := func(what string, wantCode int, wantReport string, args ...string) string {
 		t.Helper()
 		code, stdout, stderr := netman(dir, args...)
-		stderr = strings.TrimPrefix(stderr, warning)
 		if code != wantCode || filepath.ToSlash(stderr) != filepath.ToSlash(wantReport) {
 			t.Fatalf("%s: netman %s exited with %d and printed\n%swant %d and\n%s", what, strings.Join(args, " "), code, stderr, wantCode, wantReport)
 		}
@@ -430,7 +427,7 @@ func TestGenerate(t *testing.T) {
 		t.Fatalf("a second time: exit %d: %s", code, stderr)
 	}
 	var res jsonOutcome
-	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 12 || len(res.Diagnostics) != 1 || res.Diagnostics[0].Code != "NM603" {
+	if err := json.Unmarshal([]byte(out), &res); err != nil || !res.OK || len(res.Files) != 12 || len(res.Diagnostics) != 0 {
 		t.Fatalf("%v: %s", err, out)
 	}
 	checkJSONShape(t, out)

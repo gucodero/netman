@@ -101,15 +101,11 @@ func TestREADMEExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Newman warns about the rules for types the example does not use.
-	for _, d := range res.Diagnostics {
-		if d.Code != "NM603" {
-			t.Errorf("the example of the README does not generate:\n%s\n\n%s", res.Diagnostics.Format(dir), users)
-			break
-		}
-	}
-	if !res.OK() {
-		t.FailNow()
+	// This example has no repositories or data sources.
+	const wantDiagnostics = `newman.yaml:12:5: newman: warning: rule structs: "*Repository" of newman.yaml matches no type of the scanned packages (NM603)
+newman.yaml:15:5: newman: warning: rule structs: "*DataSource" of newman.yaml matches no type of the scanned packages (NM603)`
+	if got := res.Diagnostics.Format(dir); got != wantDiagnostics {
+		t.Fatalf("diagnostics of the README example:\n%s\nwant:\n%s", got, wantDiagnostics)
 	}
 	var got []string
 	for _, r := range res.Program.Routes {

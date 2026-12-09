@@ -9,6 +9,10 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Arreglado
+
+- Netman omite el aviso NM603 de la regla MCP que instala `init` mientras no haya receptores.
+
 ## [0.13.0] - 2026-12-08
 
 ### Agregado
