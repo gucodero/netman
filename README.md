@@ -120,7 +120,7 @@ Para usar netman en un módulo que ya existe, sin `netman init`, declara la
 herramienta a mano:
 
 ```sh
-go get -tool github.com/gucodero/netman/cmd/netman@v0.13.1
+go get -tool github.com/gucodero/netman/cmd/netman@v0.14.0
 ```
 
 La versión es la de netman que `go.mod` ya requiere; sin `@versión`, `go get`

@@ -9,6 +9,8 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+## [0.14.0] - 2026-12-11
+
 ### Cambiado
 
 - **Incompatible**. Se retiran el binario MCP por HTTP (`-remote`, `-local` y
@@ -638,7 +640,8 @@ generado por v0.3.0 sigue compilando con este runtime.
 - El cliente de pruebas (`newNetmanClient`) e `-inspect`.
 - `netman init` y `netman dev`.
 
-[Sin publicar]: https://github.com/gucodero/netman/compare/v0.13.1...HEAD
+[Sin publicar]: https://github.com/gucodero/netman/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/gucodero/netman/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/gucodero/netman/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/gucodero/netman/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/gucodero/netman/compare/v0.11.0...v0.12.0
