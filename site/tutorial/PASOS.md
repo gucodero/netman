@@ -24,7 +24,7 @@ inventa otro.
 - **Archivos generados incluidos** y al día: `tagman_gen.go`, `newman_gen.go`,
   `newman_structs_gen.go`, `netman_gen.go`, `netman_gen_test.go`,
   `netman_scope_gen.go`, `openapi.json`, `mcp_gen.go`, `netman_mcp_gen.go` y
-  `mcp.json`. Una copia fijada `mcp.pinned.json` es un insumo. Para actualizar
+  `mcp.json`. Para actualizar
   los generados, cambia el código y corre `go generate ./...` desde el directorio del paso.
 - **`requests.json`** de cada paso: las peticiones que se graban, en orden.
   `node site/scripts/record.mjs [paso...]` compila `./cmd/server` o `./cmd/mcp`

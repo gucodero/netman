@@ -151,7 +151,7 @@ func Load(ctx context.Context, cfg Config, collectCatalog bool) (*Loaded, error)
 	tagmanOverlay := tres.Overlay()
 
 	ncfg.Overlay = merge(cfg.Overlay, own.stubs, staleNewman, tagmanOverlay)
-	var scan *analysis.LocalMCP
+	var scan *analysis.MCPRoots
 	var positions map[string]token.Position
 	if cfg.MCPDir != "" {
 		const typed = packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps | packages.NeedModule
@@ -198,7 +198,7 @@ func Load(ctx context.Context, cfg Config, collectCatalog bool) (*Loaded, error)
 		nres.Diagnostics = omitUnusedSharedMCP(nres.Diagnostics, own.out.Module)
 	}
 	if scan != nil {
-		diags = append(diags, localNewmanDiagnostics(nres.Diagnostics, scan, positions)...)
+		diags = append(diags, ownMCPNewmanDiagnostics(nres.Diagnostics, scan, positions)...)
 	} else {
 		diags = append(diags, fromNewman(nres.Diagnostics)...)
 	}
@@ -363,10 +363,7 @@ func ownFiles(ctx context.Context, cfg Config, tags string, selection Config) (*
 			return false
 		}
 		dir := filepath.Dir(p.GoFiles[0])
-		header := []byte(analysis.Header + "\n")
-		return entry.IsOwnMCP(p, read) || hasMCPDestination(dir, read) ||
-			bytes.HasPrefix(read(filepath.Join(dir, codegen.MCPScopeFilename)), header) ||
-			bytes.HasPrefix(read(filepath.Join(dir, codegen.MCPLocalFilename)), header)
+		return entry.IsOwnMCP(p, read) || hasMCPDestination(dir, read)
 	}
 	fset := token.NewFileSet()
 	o := &own{}

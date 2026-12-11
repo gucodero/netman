@@ -326,7 +326,7 @@ type analyzer struct {
 	diags         *diag.List
 	out           *packages.Package
 	pkgs          []*packages.Package
-	roots         *LocalMCP
+	roots         *MCPRoots
 	modules       map[string]newman.Module // by type, the default instance
 	routes        []*Route
 	mcpOperations []*MCPOperation

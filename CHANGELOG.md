@@ -9,6 +9,19 @@ van marcados con **Incompatible**. Qué es API y cómo actualizar está en
 
 ## [Sin publicar]
 
+### Cambiado
+
+- **Incompatible**. Se retiran el binario MCP por HTTP (`-remote`, `-local` y
+  `-manifest`), el gateway MCP y sus API de generación, despacho y política.
+  Retira el comando HTTP anterior del módulo o archívalo fuera de él, aunque
+  uses otro destino. `go generate ./...` falla en sus directivas con `-remote`.
+  Crea el MCP propio con `netman mcp init` en un destino vacío, normalmente
+  `cmd/mcp`. El comando ejecuta las rutas en memoria. Para reunir
+  proyectos, usa mcpman v0.1.0 con un `cmd/mcp` por proyecto y mueve las
+  herramientas compuestas a un `cmd/mcp` propio. La importación de OpenAPI
+  de terceros y la delegación por destino quedan sin sustituto.
+- `netman mcp init` prepara las dependencias del comando MCP que crea.
+
 ## [0.13.1] - 2026-12-09
 
 ### Arreglado

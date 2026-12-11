@@ -11,49 +11,25 @@ import (
 	"github.com/gucodero/netman/internal/diag"
 )
 
-// LocalMCP analyzes the standalone operations before selecting the Newman
-// graph, then binds their accessors once the selected graph is available.
-type LocalMCP struct {
+// MCPRoots collects the roots of the MCP command's Newman graph.
+type MCPRoots struct {
 	analyzer  *analyzer
 	params    *types.Tuple
-	at        token.Position
-	diags     *diag.List
 	keys      []newman.ModuleKey
 	positions map[string]token.Position
 	useValues map[string]types.Type
 	required  map[string]bool
 }
 
-func ScanLocalMCP(pkgs []*packages.Package, out *packages.Package) (*LocalMCP, diag.List) {
-	var diags diag.List
-	a := &analyzer{out: out, pkgs: pkgs, fset: out.Fset, diags: &diags,
-		mcpPos: token.Position{Filename: out.GoFiles[0]}}
-	for _, pkg := range pkgs {
-		if a.mcpFeature(pkg.PkgPath) == "" {
-			continue
-		}
-		for _, file := range pkg.Syntax {
-			for _, decl := range file.Decls {
-				if fd, ok := decl.(*ast.FuncDecl); ok && fd.Doc != nil {
-					a.scanMCPOperation(pkg, fd, directives(a.fset, fd.Doc))
-				}
-			}
-		}
-	}
-	a.checkMCPOperationNames()
-	params, at := a.mcpHookSignature()
-	return &LocalMCP{analyzer: a, params: params, at: at, diags: &diags}, diags
-}
-
 // ScanOwnMCP collects roots with the same directive and signature passes
 // used after graph resolution.
-func ScanOwnMCP(pkgs []*packages.Package, out *packages.Package, stubs map[string]bool) (*LocalMCP, diag.List) {
+func ScanOwnMCP(pkgs []*packages.Package, out *packages.Package, stubs map[string]bool) (*MCPRoots, diag.List) {
 	var diags diag.List
 	a := &analyzer{out: out, pkgs: pkgs, fset: out.Fset, diags: &diags,
 		cfg: Config{Stubs: stubs, InProcessMCP: true}, typeUses: make(map[*types.TypeName]*typeUse),
 		typeDocs: make(map[*ast.CommentGroup]bool), seen: make(map[string]bool),
 		noMarshal: make(map[textField]bool), uncalled: make(map[textField]bool)}
-	l := &LocalMCP{analyzer: a, diags: &diags}
+	l := &MCPRoots{analyzer: a}
 	a.roots = l
 	for _, pkg := range pkgs {
 		a.scanTypes(pkg)
@@ -62,11 +38,11 @@ func ScanOwnMCP(pkgs []*packages.Package, out *packages.Package, stubs map[strin
 		a.scan(pkg)
 	}
 	a.config()
-	l.params, l.at = a.mcpHookSignature()
+	l.params, _ = a.mcpHookSignature()
 	return l, diags
 }
 
-func (l *LocalMCP) require(t types.Type, at token.Position) {
+func (l *MCPRoots) require(t types.Type, at token.Position) {
 	if l.required == nil {
 		l.required = make(map[string]bool)
 	}
@@ -74,7 +50,7 @@ func (l *LocalMCP) require(t types.Type, at token.Position) {
 	l.add(t, at)
 }
 
-func (l *LocalMCP) add(t types.Type, at token.Position) {
+func (l *MCPRoots) add(t types.Type, at token.Position) {
 	if l.positions == nil {
 		l.positions = make(map[string]token.Position)
 	}
@@ -86,7 +62,7 @@ func (l *LocalMCP) add(t types.Type, at token.Position) {
 }
 
 // addUse records the pointer form first, matching use's module lookup order.
-func (l *LocalMCP) addUse(t types.Type, at token.Position) {
+func (l *MCPRoots) addUse(t types.Type, at token.Position) {
 	ptr := types.NewPointer(t)
 	if l.useValues == nil {
 		l.useValues = make(map[string]types.Type)
@@ -96,7 +72,7 @@ func (l *LocalMCP) addUse(t types.Type, at token.Position) {
 }
 
 // ValueRoots substitutes value modules only for unresolved //netman:use roots.
-func (l *LocalMCP) ValueRoots(roots []newman.ModuleKey, missing map[string]bool) bool {
+func (l *MCPRoots) ValueRoots(roots []newman.ModuleKey, missing map[string]bool) bool {
 	changed := false
 	for i, key := range roots {
 		value := l.useValues[key.Type]
@@ -110,7 +86,7 @@ func (l *LocalMCP) ValueRoots(roots []newman.ModuleKey, missing map[string]bool)
 	return changed
 }
 
-func (l *LocalMCP) Roots() ([]newman.ModuleKey, map[string]token.Position) {
+func (l *MCPRoots) Roots() ([]newman.ModuleKey, map[string]token.Position) {
 	if l.keys == nil {
 		l.keys = []newman.ModuleKey{}
 	}
@@ -127,25 +103,13 @@ func (l *LocalMCP) Roots() ([]newman.ModuleKey, map[string]token.Position) {
 	return l.keys, l.positions
 }
 
-func (l *LocalMCP) IsReceiver(key string) bool {
+func (l *MCPRoots) IsReceiver(key string) bool {
 	for _, op := range l.analyzer.mcpOperations {
 		if moduleKey(types.NewPointer(op.Receiver)) == key {
 			return true
 		}
 	}
 	return false
-}
-
-func (l *LocalMCP) Bind(graph *newman.Program) (*Program, diag.List) {
-	a := l.analyzer
-	a.cfg.Newman = graph
-	a.modules = modules(graph)
-	for _, op := range a.mcpOperations {
-		a.bindMCPOperation(op)
-	}
-	hook := a.startupParams(&ServerConfig{Pos: l.at, Err: true}, MCPHookName, diag.MCPDependency, l.params, 1)
-	return &Program{Out: a.out.Types, MCPOperations: a.mcpOperations, MCPHook: hook,
-		Descriptions: collectDescriptions(a.pkgs, a.out)}, *l.diags
 }
 
 // CheckServerRouteDependencies diagnoses routes declared inside the API command.

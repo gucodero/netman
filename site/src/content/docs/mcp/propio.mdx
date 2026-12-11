@@ -10,7 +10,8 @@ import hook from '../../../../../internal/project/template/cmd/mcp/mcp.go.tmpl?r
 ## 1. Prepara el comando
 
 `netman init` crea `cmd/server` y `cmd/mcp`. En un módulo con una API de
-netman existente, crea un destino vacío desde la raíz.
+netman existente, elige un destino nuevo o vacío y ejecuta este comando
+desde la raíz. Crea el comando MCP y prepara sus dependencias de Go.
 
 ```sh
 netman mcp init ./cmd/mcp
@@ -61,6 +62,3 @@ netman mcp inspect ./cmd/mcp
 El JSON v1 incluye módulo, paquete, montaje y operaciones con sus contratos.
 El catálogo describe las declaraciones. El hook puede ajustar los nombres,
 añadir operaciones y decidir qué ve cada actor durante la ejecución.
-
-Para fijar un manifiesto y llamar a la API por HTTP, sigue
-[Un binario aparte](/netman/mcp/binario-aparte/).

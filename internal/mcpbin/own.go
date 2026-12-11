@@ -14,7 +14,7 @@ import (
 	"github.com/gucodero/netman/internal/project"
 )
 
-func InitOwn(cwd, target string) (err error) {
+func InitOwn(ctx context.Context, cwd, target string) (err error) {
 	dir, err := commandDir(cwd, target, newCommandWithParents)
 	if err != nil {
 		return err
@@ -57,20 +57,13 @@ func InitOwn(cwd, target string) (err error) {
 			return err
 		}
 	}
-	return nil
+	return project.PrepareMCPDependencies(ctx, root, rel)
 }
 
 func GenerateOwn(ctx context.Context, cwd, target string, check, inspect bool, stdout, stderr io.Writer) error {
 	dir, err := commandDir(cwd, target, existingCommand)
 	if err != nil {
 		return err
-	}
-	for _, name := range []string{outputFile, manifestFile} {
-		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
-			return errors.New("existing remote MCP command: add -remote to its //go:generate directive and run netman mcp generate -remote")
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
 	}
 	root, err := moduleRoot(dir)
 	if err != nil {

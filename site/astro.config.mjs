@@ -84,8 +84,6 @@ export default defineConfig({
 						'mcp/escrituras',
 						'mcp/errores-y-limites',
 						'mcp/propio',
-						'mcp/binario-aparte',
-						'mcp/gateway',
 						'mcp/catalogo',
 						'mcp/desarrollo',
 					],

@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -192,12 +191,7 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 			if req.Params == nil {
 				return nil, unavailable()
 			}
-			catalog := s.tools
-			localStandalone := s.cfg.standaloneLocal && s.tools[req.Params.Name].info != nil
-			if !localStandalone && (s.gateway || len(s.remotes) != 0) {
-				catalog = s.remoteCall(ctx, req.Params.Arguments, req.Params.Name)
-			}
-			item, ok := catalog[req.Params.Name]
+			item, ok := s.tools[req.Params.Name]
 			called = item
 			event.Tool = "unknown"
 			if ok {
@@ -205,9 +199,7 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 			}
 			op := item.op
 			op.Action, op.Arguments = "call", req.Params.Arguments
-			if !ok || !s.allowed(ctx, op, item.authorize) ||
-				(localStandalone && s.hasRemoteCollision(ctx, op.Name)) ||
-				(s.gateway && item.remote != nil && !s.confirmGatewayCall(ctx, item, op.Arguments)) {
+			if !ok || !s.allowed(ctx, op, item.authorize) {
 				if ctx.Err() != nil {
 					return operationTimeout(method)
 				}
@@ -252,13 +244,9 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 			if req.Params != nil {
 				cursor = req.Params.Cursor
 			}
-			catalog := s.tools
-			if s.gateway || len(s.remotes) != 0 {
-				catalog = s.remoteTools(ctx)
-			}
-			items := visible(ctx, s, catalog, func(item registeredTool) Operation { return item.op })
+			items := visible(ctx, s, s.tools, func(item registeredTool) Operation { return item.op })
 			result, err = page(s, p, method, cursor, items, limit, func(names []string, next string) sdk.Result {
-				return &sdk.ListToolsResult{Tools: project(names, catalog, func(t registeredTool) *sdk.Tool { return t.info }),
+				return &sdk.ListToolsResult{Tools: project(names, s.tools, func(t registeredTool) *sdk.Tool { return t.info }),
 					NextCursor: next, Cacheable: privateCache()}
 			})
 		case *sdk.ListPromptsRequest:
@@ -303,10 +291,6 @@ func (s *server) receive(next sdk.MethodHandler) sdk.MethodHandler {
 			})
 		case *sdk.CallToolRequest:
 			result, err = called.run(ctx, req)
-			if errors.Is(err, errGatewayRouteUnavailable) {
-				event.Outcome = "unavailable"
-				return nil, unavailable()
-			}
 		case *sdk.GetPromptRequest:
 			if local, ok := s.structPrompts[promptOp.ID]; ok {
 				result, err = s.getStructPrompt(ctx, promptOp, local)

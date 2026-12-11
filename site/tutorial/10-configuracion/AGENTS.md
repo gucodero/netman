@@ -1,7 +1,8 @@
 # tareas
 
 ```text
-cmd/server/              entry point, generated wiring, OpenAPI and HTTP tests
+cmd/server/              API entry point, generated wiring, OpenAPI and HTTP tests
+cmd/mcp/                 MCP entry point, hooks and generated wiring
 internal/hello/
   domain/                model, repository interface and errors
   usecase/               GreetUseCase
@@ -101,13 +102,36 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
   `$PORT`) and restarts on every change.
 - `go run github.com/gucodero/netman/cmd/netman -check ./...` fails if a
   generated file is out of date: run it before committing.
-- `go run ./cmd/server` serves without reload.
+- `go run ./cmd/server` serves the API without reload.
+- `go run ./cmd/mcp` serves MCP once the hooks are configured.
+- `go tool netman catalog ./...` indexes the application in
+  `catalog.jsonl` at the module root. Add `-md` for Markdown before the
+  package pattern. If the catalog is versioned, use
+  `go tool netman catalog -check ./...` in CI. Route IDs are
+  `route:<routeId>` using the explicit MCP ID or the OpenAPI operation ID.
+  Symbol IDs use module-relative packages, with `.Symbol` at the root.
+  Normalized types in IDs prefix external package paths with `ext:`.
+  Duplicate piece IDs fail with both source locations.
+- `go tool netman mcp dev` serves development tools over stdio from the
+  module root. Use `find`, `feature`, and `route` to inspect the in-memory
+  catalog, and `check` and `explain` for generator diagnostics. The `new`
+  tool previews by default. To apply, pass the same scaffold arguments,
+  `apply: true`, and the required `revision` from this server's preview.
+  Request another preview if files change or the server restarts. Start
+  a paginated search again if its catalog changes after edits to Go files
+  or analysis configuration.
 - `go tool netman new feature orders` creates the five packages.
 - `go tool netman new usecase orders CreateOrder` adds an operation.
 - `go tool netman new repository --source postgres,http orders Stock`
   adds a domain interface, its implementation and data sources. Use
   `--source local` for data in the process without drivers.
 - `go tool netman new controller orders Orders` adds the HTTP files.
+- `go tool netman new mcp orders Orders` adds an MCP receiver. Init supplies the shared `*MCP` rule for
+  `internal/*/api` with `lifetime: auto`. If no rule covers the new receiver,
+  the command adds an exact rule for its type and package when an existing
+  rule covers another MCP struct in the module. If no MCP struct is
+  covered, it adds the shared rule. Netman suppresses NM603 when this shared
+  rule has no matches and is in the module root's `newman.yaml`.
 - The pieces reuse the layer rules in the root `newman.yaml` and add a rule
   for any layer with no coverage. Partial coverage of a layer's new types
   fails before writing, including with `-dry-run`. Put `-dry-run` before the
@@ -126,6 +150,66 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
   diagnostic code of netman (NTxxx). For those of newman (NMxxx) and tagman
   (TMxxx), run the generator with `-json`: each diagnostic has a `doc` field
   with the address of its documentation.
+
+## Embedded MCP
+
+Mark a route method or controller with `//netman:mcp`. A method can opt
+out with `//netman:mcp -`. Keep a published route ID across Go refactors with
+`//netman:mcp id=OriginalOperationID`. Document selected handlers with Go comments.
+
+Use an exported pointer method of an exported `*MCP` struct under
+`internal/<feature>/api` to declare a direct operation. Give each method
+one directive. Use `//netman:tool readonly` with
+`func(context.Context, In) (Out, error)`, where `In` is a named JSON DTO.
+A bare annotation means `true` and `readonly=false` is also valid.
+Use `//netman:resource orders://shop/status` with
+`func(context.Context) (Out, error)` or add a named DTO with a string
+field per variable for templates such as `orders://shop/stock/{sku}`.
+Use `//netman:prompt` with `func(context.Context, In) (string, error)`
+and string or optional pointer-to-string arguments. Invalid tool arguments
+return `isError` with public field details in `recovery.fields`. Resources
+and prompts return the same details in JSON-RPC `-32602` error data.
+The authorizer runs on the current actor and tenant before Newman resolves
+the receiver in a call scope. For a declared resource read, `Operation.Target`
+and the response use the canonical URI with a lowercase scheme and host.
+The receiver gets the decoded path arguments from the same resolution.
+Read the verified identity with
+`mcp.PrincipalFromContext(ctx)`. Keep HTTP request dependencies out of the
+receiver's dependency graph. Inspect these operations under `mcpOperations`.
+
+Add `//netman:mcp /mcp` to the output package comment to mount the
+transport. The mount path is reserved for all HTTP methods, including
+against wildcard and prefix routes that match it. Create `mcp.go` with
+`func NetmanMCP(m *mcp.Config, deps...) error` using
+`github.com/gucodero/netman/mcp` and singleton dependencies. Configure
+`Authorize` for each actor and tenant. Set `Authenticate` for application
+credentials or `OAuth` for OAuth bearer tokens scoped to the public MCP URL.
+With both, `Authenticate` runs after OAuth verification and must confirm the
+same actor and tenant. Any credential it returns must be issued for the API.
+Returning the incoming OAuth bearer token fails the request. OAuth reserves
+`/.well-known/oauth-protected-resource` and the variant with the public MCP
+path appended, for all HTTP methods. Reserve identity headers and declare
+tenant selectors before exposing a route.
+Keep authorization in the HTTP guards too. Edit the directives and hook
+to change exposure. Regenerate and check `mcp_gen.go` and `mcp.json` with
+the same commands as the other generated files. Run `go mod tidy` from
+the module root after adding `mcp.go` and before running `go generate ./...`.
+
+## Standalone MCP
+
+The scaffold includes `cmd/mcp`, with its own `netman.RunMCP()` entry point
+and Newman graph. Configure both `Authenticate` and `Authorize` in its
+`NetmanMCP` hook before running it. Use `netman mcp generate -check ./cmd/mcp`
+and `netman mcp inspect ./cmd/mcp` from the module root. The MCP plan uses
+the package patterns and build tags of the API generation directive. Both
+commands share route declarations and importable providers. `netman dev`
+runs the API.
+
+If the module has no MCP command, run `netman mcp init ./cmd/mcp` from the
+module root with a new or empty `cmd/mcp` directory. For an additional MCP
+command, pass a different new or empty directory. The command prepares its
+Go dependencies. Configure the hook, then run `netman mcp generate` with
+the same directory.
 
 ## Rules
 
@@ -172,6 +256,11 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
 - The doc comment of the package of main describes the API in
   `openapi.json`: its text, `//netman:title`, `//netman:version`, and
   `//netman:openapi /openapi.json` to serve the file.
+- Use Go doc comments above controllers, parameter fields, and JSON structs
+  and fields. OpenAPI uses them for tags, parameters, components, and
+  properties. Use the comment on each type inside a grouped type declaration.
+  DTOs from other modules contribute schemas without descriptions. NT108
+  warns if two controllers describe the same tag differently.
 - `In` is a struct: each field has one of the tags `path`, `query`, `header`
   or `cookie`, except a field named `Body`, decoded from JSON. Path fields
   match the wildcards of the pattern.
@@ -189,7 +278,8 @@ func (u *GreetUseCase) Execute(ctx context.Context, in GreetInput) (domain.Greet
   `*Repository` in `data` and `*DataSource` in `data/datasource`. Its
   constructors set dependencies and then call `Init() error`, if present.
   Add optional guard and middleware rules with their first types. A rule
-  with no matches warns (NM603) and a missing provider is an error (NM401).
+  with no matches warns (NM603), with the shared MCP rule exception
+  described above. A missing provider is an error (NM401).
 - Declare `func NetmanConfig(modules...) netman.Config` (or
   `(netman.Config, error)`) in `cmd/server/config.go` when needed. Its
   parameters are newman singletons, and `Middlewares` wraps every route.

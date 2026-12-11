@@ -205,59 +205,11 @@ the package patterns and build tags of the API generation directive. Both
 commands share route declarations and importable providers. `netman dev`
 runs the API.
 
-From the module root, choose an empty destination for a remote command,
-such as `./cmd/mcp-remote` when the scaffold uses `cmd/mcp`. Run
-`netman mcp init -remote ./cmd/mcp-remote` after generating the
-API manifest. The target directory can be new or empty. Review the local
-copy at `cmd/mcp-remote/mcp.pinned.json` when updating the contract. Run `netman mcp generate -remote ./cmd/mcp-remote` after updating it and
-`netman mcp generate -remote -check ./cmd/mcp-remote` in CI. Configure the standalone
-`NetmanMCP` with the API base URL, the authenticated policy mount on the
-API server, and destination-specific credentials for the verified actor and
-tenant. Both URLs must share an origin and use HTTPS outside loopback
-(`localhost`, `127.0.0.0/8`, and `::1`). The reserved `Netman-Route`
-header restricts dispatch to the route ID still exposed by the API.
-The API guards enforce access on every HTTP invocation. Use `Remove` with
-a route ID pattern. It returns an error if no exposed ID matches.
-
-To serve MCP structs in the standalone command, use `netman mcp init -remote -local ./cmd/mcp-remote`.
-In an existing remote command, add `-local` alongside `-remote` in its generate directive and regenerate.
-Set both `Authenticate` and `Authorize` in the standalone `NetmanMCP` hook.
-Local calls authorize in B without remote policy or delegation. A remote
-rename confirmed while listing or calling a route suppresses both tools for
-that actor and tenant until the next successful policy query or a restart.
-The hook can take Newman singletons from importable providers. Use
-`netman mcp generate -remote -local -check ./cmd/mcp-remote` to check the compiled routes,
-adapters and Newman graph. With an empty routes manifest, omit `RemoteConfig`.
-The gateway imports routes from the manifest and the standalone command
-serves struct operations in its own process.
-
-## MCP gateway
-
-Run `netman mcp gateway init ./mcp-gateway` to create a separate module in a
-new or empty directory. Pin each netman service's local manifest in
-`gateway.yaml` and filter by route ID.
-Give each service a unique `prefix` matching `[a-z0-9_-]+`. Calls use
-`<prefix>.<live name>` and live names containing dots are excluded.
-Use `netman mcp gateway generate` after updating the config or a pinned
-manifest and `netman mcp gateway generate -check` in CI. Set gateway
-authentication and authorization and configure delegation for each service
-in `NetmanMCP`. OAuth requires `Delegate` on each service. Register composed
-tools in `tools.go` with their own authorization and object input and output
-schemas. Call service routes with `mcp.CallGatewayRoute` and a deadline per hop.
-Propagate its error to report `route_unavailable` for availability failures
-before dispatch to the API.
-
-For an HTTP service without netman, pin a regular OpenAPI 3.0 or 3.1
-contract inside the gateway module and list its operations by
-`operationId` and stable `id`. Configure `GatewayService.Policy` in
-`NetmanMCP`. The hook receives a copy of call arguments and returns public
-metadata. Keep arguments and secrets out of that metadata. The gateway
-uses the configured `url` and the operation path. Declare security
-headers in `securitySchemes` to prevent binding them as arguments.
-For external 4xx responses, the gateway emits `http_<status>` and limits
-Problem messages to 512 UTF-8 bytes after removing control characters.
-It uses the HTTP status text if the serialized result exceeds the output
-limit.
+If the module has no MCP command, run `netman mcp init ./cmd/mcp` from the
+module root with a new or empty `cmd/mcp` directory. For an additional MCP
+command, pass a different new or empty directory. The command prepares its
+Go dependencies. Configure the hook, then run `netman mcp generate` with
+the same directory.
 
 ## Rules
 

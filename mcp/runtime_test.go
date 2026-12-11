@@ -570,27 +570,10 @@ func TestHTTPProtocolVersionMismatch(t *testing.T) {
 	}
 }
 
-func TestHTTPRejectsRouteHeaderOnMCPMount(t *testing.T) {
-	cfg := config()
-	cfg.Authenticate = func(*http.Request) (netmanmcp.Principal, string, error) {
-		t.Error("reserved route header reached the authenticator")
-		return netmanmcp.Principal{}, "", nil
-	}
-	h, err := cfg.Compose(nil)
-	must(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
-	req.Header.Set("Netman-Route", "ordersID")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != http.StatusInternalServerError || w.Body.String() != "Internal Server Error\n" {
-		t.Fatalf("response = %d %q", w.Code, w.Body.String())
-	}
-}
-
 func TestRegistrationRejectsAmbiguousBindings(t *testing.T) {
 	r := route("orders", "/orders", 204, emptySchema, ackSchema)
 	api := netman.Handler(netman.Config{}, http.NewServeMux())
-	for _, name := range []string{"Authorization", "cOoKiE", "Host", "netman-route", "X-api-KEY", "X-tENANT"} {
+	for _, name := range []string{"Authorization", "cOoKiE", "Host", "X-api-KEY", "X-tENANT"} {
 		r.Bindings.Headers = map[string]string{"identity": name}
 		cfg := config(r)
 		cfg.ReservedHeaders = []string{"x-api-key", "X-Tenant"}
@@ -762,4 +745,27 @@ func TestNumberBeyondFloat64(t *testing.T) {
 		t.Fatalf("unexpected number result: %+v", res)
 	}
 	toolFailure(t, call(t, cs, "number", `{"value":1.00000000000000000001e309}`), "invalid_arguments")
+}
+
+func TestComposedToolRequiredSchemas(t *testing.T) {
+	for _, field := range []string{"input", "output"} {
+		t.Run(field, func(t *testing.T) {
+			c := config()
+			tool := netmanmcp.Tool{
+				Name: "summary", InputSchema: json.RawMessage(emptySchema), OutputSchema: json.RawMessage(ackSchema),
+				Authorize: c.Authorize,
+				Handler:   func(context.Context, netmanmcp.Principal, json.RawMessage) (any, error) { return nil, nil },
+			}
+			if field == "input" {
+				tool.InputSchema = nil
+			} else {
+				tool.OutputSchema = nil
+			}
+			must(t, c.AddTool(tool))
+			_, err := c.Compose(nil)
+			if err == nil || !strings.Contains(err.Error(), `composed tool "summary" requires an `+field+" schema") {
+				t.Fatalf("Compose returned %v", err)
+			}
+		})
+	}
 }
