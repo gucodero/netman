@@ -1,24 +1,15 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/gucodero/netman/internal/project"
 	"github.com/gucodero/netman/internal/testmod"
@@ -126,152 +117,15 @@ func TestGenerateMissingMCPChecksums(t *testing.T) {
 		t.Fatal(err)
 	}
 	var contract struct {
-		Routes []struct{ RouteID string }
+		Version int
+		Routes  []struct{ RouteID string }
 	}
 	if err := json.Unmarshal(manifest, &contract); err != nil ||
-		len(contract.Routes) != 1 || contract.Routes[0].RouteID != "PublishedGreeting" {
+		contract.Version != 1 || len(contract.Routes) != 1 || contract.Routes[0].RouteID != "PublishedGreeting" {
 		t.Fatalf("manifest route ID: %v, %s", err, manifest)
 	}
-	if code, _, stderr := netman(dir, "mcp", "init", "-remote", "./cmd/remote"); code != 0 {
-		t.Fatalf("mcp init: exit %d, stderr %q", code, stderr)
-	}
-	if code, _, stderr := netman(dir, "mcp", "generate", "-remote", "-check", "./cmd/remote"); code != 0 {
-		t.Fatalf("mcp generate -check: exit %d, stderr %q", code, stderr)
-	}
-	client, err := os.ReadFile(filepath.Join(dir, "cmd", "remote", "mcp_client_gen.go"))
-	if err != nil || !bytes.Contains(client, []byte("PublishedGreeting")) {
-		t.Fatalf("compiled route ID: %v, %s", err, client)
-	}
-	if code, _, stderr := netman(dir, "-check", "./..."); code != 0 {
-		t.Fatalf("API check with standalone command: exit %d, stderr %q", code, stderr)
-	}
-	build := exec.CommandContext(t.Context(), "go", "test", "./cmd/remote")
-	build.Dir = dir
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("standalone build: %v\n%s", err, output)
-	}
-	t.Run("standalone shutdown", func(t *testing.T) {
-		testStandaloneShutdown(t, dir, edit)
-	})
 }
 
-func testStandaloneShutdown(t *testing.T, dir string, edit func(*testing.T, string, string, string)) {
-	if runtime.GOOS == "windows" {
-		t.Skip("requires SIGTERM and an inherited listener")
-	}
-	edit(t, "cmd/remote/main.go", `"errors"`, "\"errors\"\n\t\"net/http\"")
-	edit(t, "cmd/remote/main.go", `return errors.New("configure the standalone MCP authentication and delegation")`, `
-		c.Remote.AcceptAudience = func(context.Context, mcp.Principal, mcp.Destination, string) bool { return true }
-		c.Authorize = func(context.Context, mcp.Principal, mcp.Operation) bool { return true }
-		c.Authenticate = func(*http.Request) (mcp.Principal, string, error) {
-			slog.Info("request entered")
-			var release [1]byte
-			_, err := os.Stdin.Read(release[:])
-			if err != nil { return mcp.Principal{}, "", err }
-			return mcp.Principal{}, "", errors.New("test access denied")
-		}
-		return nil`)
-	binary := filepath.Join(t.TempDir(), "standalone")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./cmd/remote")
-	build.Dir = dir
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("standalone build: %v\n%s", err, output)
-	}
-	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
-		t.Skipf("loopback listener denied: %v", err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	file, err := ln.File()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binary)
-	cmd.ExtraFiles = []*os.File{file}
-	cmd.Env = append(os.Environ(), "NETMAN_LISTENER_FD=3",
-		"NETMAN_API_URL=https://service.test", "NETMAN_POLICY_URL=https://service.test/mcp")
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	entered := make(chan struct{})
-	go func() {
-		scanner := bufio.NewScanner(stderr)
-		for scanner.Scan() {
-			if strings.Contains(scanner.Text(), "request entered") {
-				close(entered)
-			}
-		}
-		done <- cmd.Wait()
-	}()
-	addr := ln.Addr().String()
-	_ = file.Close()
-	_ = ln.Close()
-	conn, err := net.DialTimeout("tcp", addr, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	deadline, _ := ctx.Deadline()
-	_ = conn.SetDeadline(deadline)
-	if _, err := fmt.Fprint(conn, "GET /mcp HTTP/1.1\r\nHost: "+addr+"\r\nConnection: close\r\n\r\n"); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-entered:
-	case err := <-done:
-		t.Fatalf("server exited before the request entered: %v", err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	for ctx.Err() == nil {
-		probe, err := net.DialTimeout("tcp", addr, 50*time.Millisecond)
-		if errors.Is(err, syscall.ECONNREFUSED) {
-			break
-		}
-		if err == nil {
-			_ = probe.Close()
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if _, err := io.WriteString(stdin, "x"); err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("in-flight response status = %d", resp.StatusCode)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-
-}
-
-// TestCheckJSON runs -check -json on the example, which is up to date, and
-// on fixtures with errors: with -check, the day that fixture has no errors
-// the command still writes nothing in testdata.
 func TestCheckJSON(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the generators on the example and on fixtures")

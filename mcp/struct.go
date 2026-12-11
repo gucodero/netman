@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/gucodero/netman"
@@ -221,11 +222,27 @@ func (s *server) structError(ctx context.Context, op Operation, err error) (*sdk
 		}
 		failure = Failure{Code: "internal_error", Message: "The operation failed."}
 	}
-	failure.Code = openAPIProblemMessage(failure.Code)
-	failure.Message = openAPIProblemMessage(failure.Message)
+	failure.Code = boundedProblemText(failure.Code)
+	failure.Message = boundedProblemText(failure.Message)
 	failure.Recovery = nil
 	raw, _ := json.Marshal(failure)
 	return nil, &jsonrpc.Error{Code: -32000, Message: failure.Message, Data: json.RawMessage(raw)}
+}
+
+func boundedProblemText(value any) string {
+	const maxMessageBytes = 512
+	text, _ := value.(string)
+	var message strings.Builder
+	for _, r := range text {
+		if unicode.IsControl(r) {
+			continue
+		}
+		if message.Len()+utf8.RuneLen(r) > maxMessageBytes {
+			break
+		}
+		message.WriteRune(r)
+	}
+	return strings.TrimSpace(message.String())
 }
 
 func (s *server) registerStructs() error {
@@ -236,7 +253,7 @@ func (s *server) registerStructs() error {
 		op := Operation{Kind: info.Kind, ID: info.ID, Name: info.Name}
 		switch info.Kind {
 		case "tool":
-			if err := s.registerTool(s.tools, op, info.Description, info.InputSchema, info.OutputSchema, info.Annotations, true,
+			if err := s.registerTool(op, info.Description, info.InputSchema, info.OutputSchema, info.Annotations, true,
 				func(ctx context.Context, op Operation, _ map[string]any, out *jsonschema.Schema, check func() error) (*sdk.CallToolResult, error) {
 					var result *sdk.CallToolResult
 					err := local.run(ctx, op.Arguments, nil, check, func(value any) error {

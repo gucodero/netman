@@ -351,7 +351,7 @@ declarado, con el esquema y el host en minúsculas. El método puede leer el
 actor y el tenant con `mcp.PrincipalFromContext(ctx)`. Newman
 resuelve el receptor en un scope por llamada y rechaza dependencias de
 `*http.Request`. `-inspect` muestra las declaraciones en `mcpOperations`.
-El manifiesto v1 `mcp.json` sigue describiendo las rutas HTTP seleccionadas.
+El manifiesto v1 `mcp.json` describe las rutas HTTP seleccionadas.
 Consulta la [guía de structs MCP](site/src/content/docs/mcp/extensiones.mdx)
 y el [ejemplo orders](examples/orders).
 
@@ -415,7 +415,8 @@ las herramientas compuestas y los límites del transporte.
 
 `netman init` deja preparado `cmd/mcp` y expone el saludo como herramienta con
 `//netman:mcp`. En una aplicación existente, ejecuta `netman mcp init ./cmd/mcp`
-desde la raíz. Configura `Authenticate` y `Authorize` en `NetmanMCP`, genera con
+desde la raíz. Ese paso crea el comando y prepara sus dependencias de Go.
+Configura `Authenticate` y `Authorize` en `NetmanMCP`, genera con
 `go generate ./...` y ejecuta `go run ./cmd/mcp`. El comando escucha por defecto
 en `127.0.0.1:8081` y sirve el montaje MCP y los metadatos OAuth configurados.
 
@@ -429,79 +430,8 @@ En CI, `netman mcp generate -check ./cmd/mcp` comprueba los generados.
 `netman mcp inspect ./cmd/mcp` imprime el catálogo JSON v1 de declaraciones
 estáticas antes de aplicar el hook y la política por actor.
 
-### MCP en un binario aparte
-
-Desde la raíz del módulo, genera primero el contrato del servidor y crea el
-segundo comando con `netman mcp init -remote ./cmd/mcp`. Si ese destino está
-ocupado por el MCP propio, usa otro directorio. El comando copia
-`cmd/server/mcp.json` a `cmd/mcp/mcp.pinned.json` y genera el cliente HTTP.
-`-manifest` permite fijar otro archivo local. Configura en el segundo binario
-su autenticación, autorización, URL de API, URL del montaje MCP de A y
-delegación por destino. Ambas URLs deben compartir esquema, host y puerto
-y usar HTTPS, salvo en loopback (`localhost`, `127.0.0.0/8` y `::1`).
-A confirma en vivo la exposición, la decisión para
-el actor y tenant y los metadatos efectivos. Los guards de la API vuelven a
-autorizar cada petición. `Remove` compara patrones con el `routeId` y
-devuelve error si no coincide con ninguna ruta. La cabecera reservada
-`Netman-Route` permite a A comprobar que B sigue apuntando a la ruta
-expuesta y al patrón que eligió el router.
-
-Para actualizar el contrato, reemplaza la copia fijada con el manifiesto
-revisado y ejecuta `netman mcp generate -remote ./cmd/mcp`. En CI usa
-`netman mcp generate -remote -check ./cmd/mcp` para comprobar la copia y el generado
-sin acceder al servicio. La guía [MCP](https://gucodero.github.io/netman/mcp/binario-aparte/)
-detalla la configuración.
-
-Para servir también los structs de `internal/*/api` en el segundo binario,
-usa `netman mcp init -remote -local ./cmd/mcp`. En un binario remoto existente añade
-`-local` junto a `-remote` a su directiva `//go:generate` y regenera. Configura
-`Authenticate` y `Authorize` en el hook local `NetmanMCP`. Sus parámetros
-adicionales son módulos singleton de Newman. B autoriza y despacha las
-operaciones locales sin consultar la API ni delegarle credenciales. Si un
-listado o una llamada a una ruta confirma un renombre que colisiona con un
-tool local, B retira ambos para ese actor y tenant. La colisión se conserva
-en memoria hasta otra consulta exitosa o un reinicio. Los tools locales
-libres de colisiones siguen disponibles cuando falla la API. Una copia con
-`routes: []` permite arrancar sin `RemoteConfig`. Usa
-`netman mcp generate -remote -local -check ./cmd/mcp` para comprobar también los
-adaptadores y el grafo de B.
-
-### MCP como gateway
-
-`netman mcp gateway init ./mcp-gateway` crea un módulo para publicar
-herramientas a partir de operaciones HTTP de varios servicios. Para los
-servicios con netman, fija una copia local de sus manifiestos en
-`gateway.yaml` y configura en `NetmanMCP` la autenticación
-del gateway y la delegación por servicio. La política vigente confirma
-cada ruta por `routeId`, actor y tenant. Los filtros `include` y `exclude`
-operan sobre los IDs del servicio. Cada servicio debe tener un `prefix`
-único que cumpla `[a-z0-9_-]+`. El gateway publica `<prefix>.<nombre vigente>`
-cuando el nombre vigente no contiene puntos. Una llamada consulta únicamente
-al servicio dueño de ese prefijo. Con OAuth, configura `Delegate` en cada
-servicio.
-
-`netman mcp gateway generate` compila los contratos locales. En CI,
-`netman mcp gateway generate -check` comprueba la salida sin red. Desde
-una compuesta de `AddTool` en `tools.go`, `mcp.CallGatewayRoute` invoca
-un servicio por nombre e ID con un plazo propio por salto. Cada compuesta
-requiere esquemas de objeto de entrada y salida. Al propagar un fallo de disponibilidad
-previo al envío a la API, incluido el vencimiento del plazo del salto, el
-cliente recibe `route_unavailable`. La guía
-[MCP](https://gucodero.github.io/netman/mcp/gateway/) muestra la
-configuración completa.
-
-Para servicios HTTP sin netman, fija en `openapi` un contrato OpenAPI 3.0
-o 3.1 en JSON o YAML. En `operations`, declara cada `operationId` y su
-`id` estable. Configura en `NetmanMCP` el hook `GatewayService.Policy`,
-que confirma en cada listado y llamada la exposición y el acceso por actor
-y tenant. La API recibe la credencial de su servicio. La autorización final
-corresponde a sus guards. La base de `url` define el destino y el generador
-ignora `servers`. TRACE y CONNECT se rechazan al fijar la operación. Las
-respuestas 4xx se devuelven como errores de herramienta `http_<status>`.
-El detalle o título de un Problem válido se limpia de caracteres de
-control y se recorta a 512 bytes en UTF-8. Si el resultado serializado
-supera el límite de salida, se usa el texto HTTP estándar.
-[Servicios sin netman](https://gucodero.github.io/netman/mcp/gateway/#servicios-sin-netman)
+Para reunir varios proyectos netman detrás de un servidor MCP, usa
+[mcpman](https://github.com/gucodero/mcpman).
 
 ## Generador
 
@@ -912,7 +842,7 @@ netman [generate] [flags] [packages]
               muestra qué significa un código de netman y termina
 ```
 
-`netman mcp init ./cmd/mcp` crea el MCP propio.
+`netman mcp init ./cmd/mcp` crea el MCP propio y prepara sus dependencias de Go.
 `netman mcp generate [-check] [directory]` genera o comprueba su salida y
 `netman mcp inspect [directory]` imprime su catálogo JSON v1. Las herramientas
 derivadas de rutas incluyen el método, el patrón, el estado HTTP y los
@@ -920,13 +850,7 @@ bindings. El MCP propio analiza las fuentes con los patrones de paquetes
 y los tags de la directiva de generación de la API. `netman new` y la
 herramienta `check` del MCP de desarrollo también usan esa selección al
 planificar los generados.
-`netman mcp init -remote [-manifest file] [-local] ./cmd/mcp` crea el comando HTTP.
-`netman mcp generate -remote [-local] [-check] [directory]` genera o comprueba su contrato fijado.
-Con `-local` genera también los adaptadores, el scope y el grafo de Newman.
-`netman mcp gateway init <directory>` crea el módulo del gateway y
-`netman mcp gateway generate [-check] [directory]` compila los contratos
-de `gateway.yaml` o comprueba la salida. Ambos comandos `mcp … init`
-aceptan un directorio nuevo o uno existente vacío.
+El destino de `mcp init` puede ser un directorio nuevo o uno existente vacío.
 
 `netman mcp dev [-C dir]` sirve el [MCP de desarrollo](#mcp-de-desarrollo)
 por stdio desde el módulo de la aplicación.

@@ -45,27 +45,19 @@ func Handler(cfg Config, h http.Handler) http.Handler {
 	mux, _ := router.(*http.ServeMux)
 	h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		expected, synthetic := dispatch.ExpectedRoute(r)
-		ids := r.Header.Values(dispatch.RouteHeader)
-		if synthetic || len(ids) != 0 {
+		if synthetic {
 			var matched string
 			if mux != nil {
 				_, matched = mux.Handler(r)
 			}
-			valid := matched != "" && (!synthetic || matched == expected)
-			var remotePattern string
-			if len(ids) != 0 {
-				remotePattern = dispatch.RemotePattern(r, ids[0])
-				valid = valid && len(ids) == 1 && remotePattern == matched
-			}
-			if !valid {
-				failed(r, fmt.Errorf("mcp dispatch rejected: route ids %q, exposed pattern %q, expected pattern %q, selected pattern %q", ids, remotePattern, expected, matched))
+			if matched == "" || matched != expected {
+				failed(r, fmt.Errorf("mcp dispatch rejected: expected pattern %q, selected pattern %q", expected, matched))
 				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 				return
 			}
 			if r.Context().Err() != nil {
 				return
 			}
-			r.Header.Del(dispatch.RouteHeader)
 		}
 		router.ServeHTTP(w, r)
 	})

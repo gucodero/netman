@@ -15,7 +15,7 @@ import (
 
 func TestInProcessRequiresLocalPolicies(t *testing.T) {
 	api := http.NotFoundHandler()
-	for _, missing := range []string{"authenticate", "authorize", "remote", "gateway"} {
+	for _, missing := range []string{"authenticate", "authorize"} {
 		t.Run(missing, func(t *testing.T) {
 			cfg := oauthConfig(t)
 			cfg.Authenticate = func(*http.Request) (netmanmcp.Principal, string, error) {
@@ -26,12 +26,6 @@ func TestInProcessRequiresLocalPolicies(t *testing.T) {
 				cfg.Authenticate = nil
 			case "authorize":
 				cfg.Authorize = nil
-			case "remote":
-				cfg.Remote = &netmanmcp.RemoteConfig{}
-			case "gateway":
-				auth, policy := cfg.Authenticate, cfg.Authorize
-				cfg = netmanmcp.NewGateway("/mcp")
-				cfg.Authenticate, cfg.Authorize = auth, policy
 			}
 			if _, err := cfg.ComposeInProcess(api); err == nil {
 				t.Fatal("invalid config composed")
@@ -104,17 +98,9 @@ func testInProcessMount(t *testing.T, loopback bool) {
 			t.Errorf("metadata %s: %d, %+v", path, resp.StatusCode, metadata)
 		}
 	}
-	r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader("{}"))
-	r.Header.Set("Authorization", "Bearer valid")
-	r.Header.Set("Content-Type", "application/vnd.netman.mcp-policy+json")
-	resp := send(r)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("policy endpoint returned %d", resp.StatusCode)
-	}
-	r = httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	r := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 	r.Header.Set("Authorization", "Bearer wrong-audience")
-	resp = send(r)
+	resp := send(r)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("wrong audience returned %d", resp.StatusCode)

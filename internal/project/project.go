@@ -190,6 +190,10 @@ func Init(ctx context.Context, o Options) (err error) {
 		fmt.Fprintf(o.Log, "netman: written %s\n", f)
 	}
 
+	if err := prepareMCPDependencies(goCmd, "cmd/mcp"); err != nil {
+		return err
+	}
+
 	write := func(res *gen.Result, err error) error {
 		if err != nil {
 			return err
@@ -416,6 +420,21 @@ func readModule(dir string, goCmd func(...string) ([]byte, error)) (module, erro
 		m.Tools = append(m.Tools, t.Path)
 	}
 	return m, nil
+}
+
+// PrepareMCPDependencies resolves the imports of a scaffold already written
+// at rel, a package directory relative to the module root.
+func PrepareMCPDependencies(ctx context.Context, root, rel string) error {
+	return prepareMCPDependencies(func(args ...string) ([]byte, error) {
+		return runGo(ctx, root, args...)
+	}, rel)
+}
+
+func prepareMCPDependencies(goCmd func(...string) ([]byte, error), rel string) error {
+	// The MCP runtime brings imports such as jsonschema/v6 that installing
+	// the generator tool alone no longer loads.
+	_, err := goCmd("get", "./"+filepath.ToSlash(rel))
+	return err
 }
 
 // runGo runs the go command in dir and returns its output.

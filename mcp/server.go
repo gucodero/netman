@@ -11,9 +11,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"path"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gucodero/netman"
@@ -26,31 +24,25 @@ import (
 )
 
 type server struct {
-	cfg              Config
-	oauth            *oauthMount
-	api              http.Handler
-	remotes          []*remoteService
-	remoteCollisions sync.Map // Principal to immutable set of colliding tool names
-	gateway          bool
-	routesByID       map[string]Route
-	protocol         *sdk.Server
-	slots            chan struct{}
-	cursorKey        []byte
-	wireOverhead     int
-	tools            map[string]registeredTool
-	prompts          map[string]*sdk.Prompt
-	resources        map[string]*sdk.Resource
-	templates        map[string]registeredTemplate
-	structPrompts    map[string]structOperation
-	structResources  map[string]structOperation
+	cfg             Config
+	oauth           *oauthMount
+	api             http.Handler
+	protocol        *sdk.Server
+	slots           chan struct{}
+	cursorKey       []byte
+	wireOverhead    int
+	tools           map[string]registeredTool
+	prompts         map[string]*sdk.Prompt
+	resources       map[string]*sdk.Resource
+	templates       map[string]registeredTemplate
+	structPrompts   map[string]structOperation
+	structResources map[string]structOperation
 }
 
 type registeredTool struct {
 	info      *sdk.Tool
 	op        Operation
 	authorize Authorizer
-	remote    *remoteService
-	routeName string
 	run       sdk.ToolHandler
 }
 
@@ -63,7 +55,6 @@ type identity struct {
 	principal     Principal
 	authorization string
 	requestID     string
-	incoming      string
 }
 
 type identityKey struct{}
@@ -81,33 +72,16 @@ func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 }
 
 // Compose builds the MCP server. With embedded routes, api must be the
-// application's ServeMux wrapped by netman.Handler. A standalone server
-// configures Remote and can pass nil for api. A gateway uses AddService and
-// passes nil for api.
+// application's ServeMux wrapped by netman.Handler. It may be nil if no
+// routes are registered.
 func (c *Config) Compose(api http.Handler) (http.Handler, error) {
 	return c.ComposeWithRoutes(api)
-}
-
-// ComposeStandalone starts a server with local authentication and authorization.
-func (c *Config) ComposeStandalone() (http.Handler, error) {
-	if c.Authenticate == nil || c.Authorize == nil {
-		return nil, errors.New("netman/mcp: standalone local authenticate and authorize policies are required")
-	}
-	if len(c.routes) != 0 && c.Remote == nil {
-		return nil, errors.New("netman/mcp: pinned routes require remote configuration")
-	}
-	cfg := *c
-	cfg.standaloneLocal = true
-	return cfg.Compose(nil)
 }
 
 // ComposeInProcess mounts MCP and OAuth metadata with an internal API router.
 func (c *Config) ComposeInProcess(api http.Handler) (http.Handler, error) {
 	if api == nil || c.Authenticate == nil || c.Authorize == nil {
 		return nil, errors.New("netman/mcp: in-process router, authenticate and authorize policies are required")
-	}
-	if c.Remote != nil || c.gateway != nil {
-		return nil, errors.New("netman/mcp: in-process composition cannot use remote or gateway services")
 	}
 	s, err := c.build(api)
 	if err != nil {
@@ -130,11 +104,9 @@ func (c *Config) ComposeWithRoutes(api http.Handler, patterns ...string) (http.H
 				return nil, err
 			}
 		}
-		if len(s.remotes) == 0 && !s.gateway {
-			for _, route := range s.cfg.routes {
-				if err := s.oauth.checkAPIPattern(route.Pattern); err != nil {
-					return nil, err
-				}
+		for _, route := range s.cfg.routes {
+			if err := s.oauth.checkAPIPattern(route.Pattern); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -143,9 +115,6 @@ func (c *Config) ComposeWithRoutes(api http.Handler, patterns ...string) (http.H
 
 func (c *Config) build(api http.Handler) (*server, error) {
 	cfg := *c
-	if cfg.gateway != nil && (cfg.Remote != nil || api != nil || len(cfg.routes) != 0) {
-		return nil, errors.New("netman/mcp: gateway cannot be combined with embedded or standalone routes")
-	}
 	mount := cfg.Path
 	u, err := url.ParseRequestURI(mount)
 	if err != nil || mount == "/" || path.Clean(mount) != mount ||
@@ -180,40 +149,18 @@ func (c *Config) build(api http.Handler) (*server, error) {
 	if err := defaults(&cfg.Limits, max(minOutputBytes, len(failure)+wireOverhead)); err != nil {
 		return nil, err
 	}
-	if len(cfg.routes) != 0 && api == nil && cfg.Remote == nil {
+	if len(cfg.routes) != 0 && api == nil {
 		return nil, errors.New("netman/mcp: routes require a wrapped API handler")
 	}
-	remote, err := cfg.Remote.build(nil)
-	if err != nil {
-		return nil, err
-	}
 	s := &server{
-		cfg: cfg, oauth: oauth, api: api, routesByID: make(map[string]Route), slots: make(chan struct{}, cfg.Limits.MaxConcurrent),
+		cfg: cfg, oauth: oauth, api: api, slots: make(chan struct{}, cfg.Limits.MaxConcurrent),
 		cursorKey: make([]byte, 32), tools: make(map[string]registeredTool),
 		prompts: make(map[string]*sdk.Prompt), resources: make(map[string]*sdk.Resource),
 		templates: make(map[string]registeredTemplate), wireOverhead: wireOverhead,
 	}
 	rand.Read(s.cursorKey)
 	capabilities := &sdk.ServerCapabilities{}
-	if remote != nil {
-		s.remotes = append(s.remotes, remote)
-	}
-	s.gateway = cfg.gateway != nil
-	for _, service := range cfg.gateway {
-		if service.OpenAPI && service.Policy == nil {
-			return nil, fmt.Errorf("netman/mcp: service %q: OpenAPI requires a policy hook", service.Name)
-		}
-		if !service.OpenAPI && service.Policy != nil {
-			return nil, fmt.Errorf("netman/mcp: service %q: policy hook requires an OpenAPI service", service.Name)
-		}
-		remote, err := service.Remote.build(service.Policy)
-		if err != nil {
-			return nil, fmt.Errorf("netman/mcp: service %q: %w", service.Name, err)
-		}
-		remote.name, remote.prefix = service.Name, service.Prefix
-		s.remotes = append(s.remotes, remote)
-	}
-	if len(cfg.routes)+len(cfg.tools)+len(cfg.gateway) != 0 {
+	if len(cfg.routes)+len(cfg.tools) != 0 {
 		capabilities.Tools = &sdk.ToolCapabilities{}
 	}
 	for _, op := range cfg.structOperations {
@@ -288,27 +235,10 @@ func (s *server) register() error {
 		}
 		reserved[textproto.CanonicalMIMEHeaderKey(name)] = true
 	}
-	if s.gateway {
-		for i, service := range s.cfg.gateway {
-			if err := s.registerRoutes(service.Routes, s.remotes[i], reserved); err != nil {
-				return fmt.Errorf("netman/mcp: service %q: %w", service.Name, err)
-			}
-		}
-	} else {
-		var remote *remoteService
-		if len(s.remotes) != 0 {
-			remote = s.remotes[0]
-		}
-		if err := s.registerRoutes(s.cfg.routes, remote, reserved); err != nil {
-			return err
-		}
+	if err := s.registerRoutes(reserved); err != nil {
+		return err
 	}
 	for _, tool := range s.cfg.tools {
-		if s.cfg.Remote != nil && slices.ContainsFunc(s.cfg.routes, func(route Route) bool {
-			return route.Name == tool.Name
-		}) {
-			return fmt.Errorf("netman/mcp: invalid or duplicate tool name %q", tool.Name)
-		}
 		if len(tool.InputSchema) == 0 {
 			return fmt.Errorf("netman/mcp: composed tool %q requires an input schema", tool.Name)
 		}
@@ -316,20 +246,14 @@ func (s *server) register() error {
 			return fmt.Errorf("netman/mcp: composed tool %q requires an output schema", tool.Name)
 		}
 		op := Operation{Kind: "tool", ID: tool.Name, Name: tool.Name}
-		if err := s.registerTool(s.tools, op, tool.Description, tool.InputSchema, tool.OutputSchema, tool.Annotations, false,
+		if err := s.registerTool(op, tool.Description, tool.InputSchema, tool.OutputSchema, tool.Annotations, false,
 			func(ctx context.Context, op Operation, _ map[string]any, out *jsonschema.Schema, _ func() error) (*sdk.CallToolResult, error) {
 				p := requestIdentity(ctx).principal
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
-				if s.gateway {
-					ctx = context.WithValue(ctx, gatewayKey{}, s)
-				}
 				value, err := tool.Handler(ctx, p, op.Arguments)
 				if err != nil {
-					if errors.Is(err, errGatewayRouteUnavailable) {
-						return toolError("route_unavailable", "The route is unavailable."), nil
-					}
 					var problem *netman.Problem
 					if errors.As(err, &problem) && problem != nil && problem.Status >= 400 && problem.Status < 600 {
 						if problem.Status < 500 || (problem.Type != "" && problem.Type != "about:blank") {
@@ -356,19 +280,10 @@ func (s *server) register() error {
 	return nil
 }
 
-func (s *server) registerRoutes(routes []Route, remote *remoteService, reserved map[string]bool) error {
-	catalog := s.tools
-	if remote != nil {
-		catalog = make(map[string]registeredTool)
-		remote.tools = make(map[string]registeredTool)
-		remote.contracts = make(map[string]string)
-	}
+func (s *server) registerRoutes(reserved map[string]bool) error {
 	mount := s.cfg.Path
-	if remote != nil {
-		mount = ""
-	}
 	ids := make(map[string]bool)
-	for _, route := range routes {
+	for _, route := range s.cfg.routes {
 		if route.RouteID == "" || ids[route.RouteID] {
 			return fmt.Errorf("netman/mcp: missing or duplicate route id %q", route.RouteID)
 		}
@@ -385,33 +300,16 @@ func (s *server) registerRoutes(routes []Route, remote *remoteService, reserved 
 		if err := validateRoute(route, mount, reserved); err != nil {
 			return fmt.Errorf("netman/mcp: route %q: %w", route.RouteID, err)
 		}
-		if remote == nil {
-			s.routesByID[route.RouteID] = route
-		} else {
-			remote.contracts[route.RouteID] = contractHash(route)
-		}
 		op := Operation{Kind: "route", ID: route.RouteID, Name: route.Name}
-		if remote != nil {
-			op.Service = remote.name
-		}
-		if err := s.registerTool(catalog, op, route.Description, route.InputSchema, route.OutputSchema, routeAnnotations(route), false,
+		if err := s.registerTool(op, route.Description, route.InputSchema, route.OutputSchema, routeAnnotations(route), false,
 			func(ctx context.Context, op Operation, args map[string]any, out *jsonschema.Schema, _ func() error) (*sdk.CallToolResult, error) {
 				id := requestIdentity(ctx)
 				if !tenantMatches(args, id.principal.Tenant, route.TenantSelectors) {
-					if remote != nil {
-						return nil, s.remoteUnavailable(ctx, op.Name, "tenant_denied")
-					}
 					return nil, unavailable()
-				}
-				if remote != nil {
-					id.authorization = ""
 				}
 				req, err := route.request(ctx, args, op.Arguments, id)
 				if err != nil {
 					return toolError("invalid_arguments", "The arguments do not match the route bindings."), nil
-				}
-				if remote != nil {
-					return s.dispatchRemote(ctx, remote, op, route, req, out)
 				}
 				if req.URL.Path == s.cfg.Path {
 					return nil, unavailable()
@@ -425,18 +323,13 @@ func (s *server) registerRoutes(routes []Route, remote *remoteService, reserved 
 			}); err != nil {
 			return err
 		}
-		if remote != nil {
-			item := catalog[route.Name]
-			item.remote = remote
-			remote.tools[route.RouteID] = item
-		}
 	}
 	return nil
 }
 
-func (s *server) registerTool(catalog map[string]registeredTool, op Operation, desc string, in, out json.RawMessage, a Annotations, local bool,
+func (s *server) registerTool(op Operation, desc string, in, out json.RawMessage, a Annotations, local bool,
 	run func(context.Context, Operation, map[string]any, *jsonschema.Schema, func() error) (*sdk.CallToolResult, error)) error {
-	if !toolName.MatchString(op.Name) || catalog[op.Name].info != nil {
+	if !toolName.MatchString(op.Name) || s.tools[op.Name].info != nil {
 		return fmt.Errorf("netman/mcp: invalid or duplicate tool name %q", op.Name)
 	}
 	input, err := compileSchema(in)
@@ -455,7 +348,7 @@ func (s *server) registerTool(catalog map[string]registeredTool, op Operation, d
 		InputSchema: json.RawMessage(bytes.Clone(in)), OutputSchema: json.RawMessage(bytes.Clone(out))}
 	// Keep the tool catalog in netman so transport-level tool lookup cannot
 	// distinguish an unavailable tool from a name absent from the catalog.
-	catalog[op.Name] = registeredTool{info: info, op: op, run: func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+	s.tools[op.Name] = registeredTool{info: info, op: op, run: func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		op := op
 		op.Name = req.Params.Name
 		op.Action, op.Arguments = "call", req.Params.Arguments

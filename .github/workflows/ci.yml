@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [cli-catalog, cli-mcp, cli-mcp-local, cli-rest, generator-a, generator-b, other]
+        shard: [cli-catalog, cli-mcp, cli-mcp-dev, cli-rest, generator-a, generator-b, other]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -54,13 +54,13 @@ jobs:
         run: |
           catalog='^Test(Catalog|CatalogInitAndNew|CatalogOrders|NewControllerReusesGlob|NewFailures|NewFeature|NewPieces|NewPiecesAfterInit|NewRepositoryBuildConstraints|NewRepositoryPartialCoverage|NewUsage|NewYAMLValidation|ScaffoldRoute)$'
           mcp='^TestOwnMCPGeneration$'
-          mcp_local='^Test(MCPDevStdio|StandaloneLocalMCP)$'
+          mcp_dev='^TestMCPDevStdio$'
           generator='^Test(Diagnostics|MCPGeneration|SpecOwner|TagDescriptions|GeneratorBug)$'
           case "$SHARD" in
             cli-catalog)   go test -timeout 30m -run "$catalog" ./cmd/netman ;;
             cli-mcp)       go test -timeout 30m -run "$mcp" ./cmd/netman ;;
-            cli-mcp-local) go test -timeout 30m -run "$mcp_local" ./cmd/netman ;;
-            cli-rest)      go test -timeout 30m -skip "$catalog|$mcp|$mcp_local" ./cmd/netman ;;
+            cli-mcp-dev)   go test -timeout 30m -run "$mcp_dev" ./cmd/netman ;;
+            cli-rest)      go test -timeout 30m -skip "$catalog|$mcp|$mcp_dev" ./cmd/netman ;;
             generator-a) go test -timeout 30m -run "$generator" ./gen ;;
             generator-b) go test -timeout 30m -skip "$generator" ./gen ;;
             other)
